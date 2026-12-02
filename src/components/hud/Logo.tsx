@@ -34,7 +34,7 @@ export function Logo({
       <LogoMark className="size-8 shrink-0 text-hud md:size-9" />
       <div className="min-w-0">
         <p className="font-display text-base tracking-[0.25em] text-foreground md:text-lg">
-          GX <span className="text-hud">EARTH</span>
+          GX <span className="text-hud">SPACE</span>
         </p>
         <p className="hud-label mt-0.5 truncate text-[0.55rem] md:text-[0.6rem]">
           Planetary exploration system

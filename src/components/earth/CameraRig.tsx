@@ -21,7 +21,13 @@ import {
 import type { ExperienceMode } from "@/lib/earth-config";
 
 // Single stepper for camera framing: eases distance and screen shift per mode.
-export function CameraRig({ mode }: { mode: ExperienceMode }): ReactElement {
+export function CameraRig({
+  mode,
+  instant,
+}: {
+  mode: ExperienceMode;
+  instant: boolean;
+}): ReactElement {
   const size = useThree((s) => s.size);
   const cameraRef = useRef<PerspectiveCameraImpl>(null);
   const easing = useRef(true);
@@ -44,7 +50,7 @@ export function CameraRig({ mode }: { mode: ExperienceMode }): ReactElement {
     if (camera === null) {
       return;
     }
-    const k = 1 - Math.exp(-CAMERA_EASE * Math.min(delta, 0.05));
+    const k = instant ? 1 : 1 - Math.exp(-CAMERA_EASE * Math.min(delta, 0.05));
 
     if (easing.current) {
       const current = camera.position.length();

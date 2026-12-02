@@ -20,7 +20,7 @@ export function OrbitRing({ visible }: { visible: boolean }): ReactElement {
     <group visible={visible} rotation={[1.25, 0.32, 0.12]}>
       <mesh>
         <torusGeometry args={[RING_RADIUS, 0.0035, 8, 200]} />
-        <meshBasicMaterial color="#5fc4e8" transparent opacity={0.45} />
+        <meshBasicMaterial color="#00c8ff" transparent opacity={0.45} />
       </mesh>
       <group ref={satellite}>
         <mesh position={[RING_RADIUS, 0, 0]}>

@@ -19,7 +19,7 @@ const haloFragment = `
   void main() {
     float d = -dot(vNormal, vView);
     float i = smoothstep(0.05, 0.62, d);
-    gl_FragColor = vec4(uColor, 1.0) * i * i * i * 0.95;
+    gl_FragColor = vec4(uColor, 1.0) * i * i * i * 0.8;
   }
 `;
 
@@ -30,12 +30,12 @@ const rimFragment = `
   void main() {
     float d = dot(vNormal, vView);
     float i = pow(1.0 - clamp(d, 0.0, 1.0), 3.0);
-    gl_FragColor = vec4(uColor, 1.0) * i * 1.2;
+    gl_FragColor = vec4(uColor, 1.0) * i * 1.6;
   }
 `;
 
-const haloUniforms = { uColor: { value: new Color("#2f7dff") } };
-const rimUniforms = { uColor: { value: new Color("#4fb8ff") } };
+const haloUniforms = { uColor: { value: new Color("#168bff") } };
+const rimUniforms = { uColor: { value: new Color("#00c8ff") } };
 
 export function Atmosphere({ segments }: { segments: number }): ReactElement {
   return (

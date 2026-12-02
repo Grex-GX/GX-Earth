@@ -8,19 +8,18 @@ export const CAMERA_FOV = 45;
 // Fraction of the shorter screen side the Earth's diameter should cover.
 export const LANDING_FILL = 0.62;
 export const LANDING_FILL_PORTRAIT = 0.88;
-export const EXPLORE_FILL_DESKTOP = 1.3;
-export const EXPLORE_FILL_PORTRAIT = 1.05;
+export const EXPLORE_FILL_DESKTOP = 0.92;
+export const EXPLORE_FILL_PORTRAIT = 0.9;
 
 // Screen-space shift of the Earth while exploring (fraction of width / height).
-export const EXPLORE_SHIFT_X_DESKTOP = 0.08;
+export const EXPLORE_SHIFT_X_DESKTOP = 0.18;
 export const EXPLORE_SHIFT_Y_PORTRAIT = 0.17;
 
 export const CAMERA_EASE = 2.6;
 export const MIN_ZOOM_DISTANCE = 1.5;
 export const MAX_ZOOM_DISTANCE = 14;
 
-export const EARTH_SPIN = 0.06;
-export const CLOUD_SPIN = 0.075;
+export const EARTH_SPIN = 0.05;
 export const SATELLITE_SPEED = 0.35;
 
 export const PORTRAIT_BREAKPOINT = 768;
@@ -34,3 +33,16 @@ export function fitDistance(fill: number, aspect: number): number {
   const halfFov = ((CAMERA_FOV / 2) * Math.PI) / 180;
   return EARTH_RADIUS / (fill * Math.tan(halfFov) * Math.min(1, aspect));
 }
+
+// Holographic Earth. `detail` eases 0 (landing) -> 1 (exploring).
+export const DETAIL_EASE = 1.8;
+export const HOLO_CYAN = "#00c8ff";
+export const HOLO_BLUE = "#168bff";
+export const LAND_DOT_SIZE = 0.0062;
+export const OCEAN_DOT_SIZE = 0.0045;
+// Share of land dots shown on landing.
+export const LANDING_DOT_SHARE = 0.62;
+export const SCAN_SPEED = 0.35;
+// Faces Africa/Europe toward the camera.
+export const EARTH_START_YAW = -0.35;
+export const EARTH_TILT = 0.36;
