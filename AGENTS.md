@@ -52,3 +52,12 @@ belong to this project, so change one only when the user asks for a different
 standard. Only Oxlint loads `tools/oxlint/`, `@cloudflare/oxlint-config`,
 `@oxlint/plugins` and `oxlint-tsgolint`, so keep them even when a tool reports
 them unused.
+
+## GX EARTH architecture
+
+- One shared 3D scene (`src/components/earth/EarthScene`) under both screens; screens are HUD overlays in `src/components/hud/`. Why: no duplicate renderers, mode switch only re-frames the camera.
+- `src/routes/index.tsx` uses `ssr: false` and holds the `landing | exploring` mode. Why: WebGL is browser-only.
+- Feel/framing numbers and demo readouts live in `src/lib/earth-config.ts`. Why: one place to tune.
+- `CameraRig` is the single per-frame stepper for camera distance and screen shift (setViewOffset). Why: avoids competing useFrame writers.
+- Earth textures are local files in `public/textures/`; lighting uses local Lightformers. Why: no runtime CDN dependency.
+- `[data-scene-ready]` on `<main>` marks the first textured frame. Why: screenshot checks wait on it.

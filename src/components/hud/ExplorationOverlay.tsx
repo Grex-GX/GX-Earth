@@ -1,0 +1,43 @@
+import { ArrowLeft } from "lucide-react";
+import type { ReactElement } from "react";
+
+import { Logo } from "./Logo";
+import { ScanBar } from "./ScanBar";
+import { StatusDot } from "./StatusDot";
+
+export function ExplorationOverlay({ onExit }: { onExit: () => void }): ReactElement {
+  return (
+    <div className="pointer-events-none absolute inset-0 flex flex-col px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] duration-700 animate-in fade-in md:block md:p-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 md:absolute md:inset-x-14 md:top-12 md:flex md:justify-between">
+        <Logo align="start" />
+        <StatusDot label="Global feed active" />
+      </div>
+
+      <div className="hud-panel mt-auto flex flex-col gap-5 p-5 md:contents">
+        <section className="md:absolute md:left-20 md:top-1/2 md:-translate-y-1/2">
+          <p className="hud-label">GX / Orbital view</p>
+          <h1 className="mt-2 font-display text-[clamp(2.25rem,10vw,4.75rem)] font-normal leading-none tracking-wide text-foreground text-glow md:mt-4">
+            Planet Earth
+          </h1>
+          <div className="hud-label mt-3 space-y-1 text-muted-foreground md:mt-6">
+            <p>Live atmospheric visualization</p>
+            <p>12,742 km diameter</p>
+          </div>
+        </section>
+
+        <div className="md:absolute md:bottom-24 md:right-20">
+          <ScanBar />
+        </div>
+
+        <button
+          type="button"
+          onClick={onExit}
+          className="hud-label pointer-events-auto flex h-12 items-center justify-center gap-3 border border-hud/30 text-foreground transition-colors hover:border-hud hover:text-hud focus-visible:outline-2 focus-visible:outline-hud md:absolute md:bottom-12 md:left-20 md:h-10 md:justify-start md:border-transparent md:px-0"
+        >
+          <ArrowLeft className="size-4 text-hud" />
+          Exit orbit
+        </button>
+      </div>
+    </div>
+  );
+}

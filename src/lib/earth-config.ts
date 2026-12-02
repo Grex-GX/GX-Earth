@@ -1,0 +1,36 @@
+// Named constants for the Earth experience. Tune feel and framing here.
+
+export type ExperienceMode = "landing" | "exploring";
+
+export const EARTH_RADIUS = 1;
+export const CAMERA_FOV = 45;
+
+// Fraction of the shorter screen side the Earth's diameter should cover.
+export const LANDING_FILL = 0.62;
+export const LANDING_FILL_PORTRAIT = 0.88;
+export const EXPLORE_FILL_DESKTOP = 1.3;
+export const EXPLORE_FILL_PORTRAIT = 1.05;
+
+// Screen-space shift of the Earth while exploring (fraction of width / height).
+export const EXPLORE_SHIFT_X_DESKTOP = 0.08;
+export const EXPLORE_SHIFT_Y_PORTRAIT = 0.17;
+
+export const CAMERA_EASE = 2.6;
+export const MIN_ZOOM_DISTANCE = 1.5;
+export const MAX_ZOOM_DISTANCE = 14;
+
+export const EARTH_SPIN = 0.06;
+export const CLOUD_SPIN = 0.075;
+export const SATELLITE_SPEED = 0.35;
+
+export const PORTRAIT_BREAKPOINT = 768;
+
+// Decorative demo values: not live measurements or real positioning.
+export const DEMO_LAT = "34.0522° N";
+export const DEMO_LNG = "118.2437° W";
+export const DEMO_SCAN_PERCENT = 87.3;
+
+export function fitDistance(fill: number, aspect: number): number {
+  const halfFov = ((CAMERA_FOV / 2) * Math.PI) / 180;
+  return EARTH_RADIUS / (fill * Math.tan(halfFov) * Math.min(1, aspect));
+}

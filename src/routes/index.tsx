@@ -1,23 +1,62 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useState } from "react";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+import { EarthScene } from "@/components/earth/EarthScene";
+import { CornerBrackets } from "@/components/hud/CornerBrackets";
+import { ExplorationOverlay } from "@/components/hud/ExplorationOverlay";
+import { LandingOverlay } from "@/components/hud/LandingOverlay";
+import type { ExperienceMode } from "@/lib/earth-config";
+
+// WebGL is browser-only, so this page renders on the client.
 export const Route = createFileRoute("/")({
+  ssr: false,
+  head: () => ({
+    meta: [
+      { title: "GX EARTH — Explore Earth" },
+      {
+        name: "description",
+        content: "Explore a rotating 3D Earth in a futuristic planetary exploration interface.",
+      },
+      { property: "og:title", content: "GX EARTH — Explore Earth" },
+      {
+        property: "og:description",
+        content: "Explore a rotating 3D Earth in a futuristic planetary exploration interface.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
+  const [mode, setMode] = useState<ExperienceMode>("landing");
+  const [ready, setReady] = useState(false);
+  const handleReady = useCallback(() => {
+    setReady(true);
+  }, []);
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
+    <main
+      className="relative h-dvh w-full overflow-hidden bg-space text-foreground"
+      data-scene-ready={ready ? "true" : undefined}
     >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+      <EarthScene mode={mode} onReady={handleReady} />
+      <div aria-hidden="true" className="vignette pointer-events-none absolute inset-0" />
+      <CornerBrackets />
+      {mode === "landing" ? (
+        <LandingOverlay
+          onEnter={() => {
+            setMode("exploring");
+          }}
+        />
+      ) : (
+        <ExplorationOverlay
+          onExit={() => {
+            setMode("landing");
+          }}
+        />
+      )}
+    </main>
   );
 }
