@@ -14,9 +14,9 @@ export function ExplorationOverlay({ onExit }: { onExit: () => void }): ReactEle
       </div>
 
       <div className="hud-panel mt-auto flex flex-col gap-5 p-5 md:contents">
-        <section className="md:absolute md:left-20 md:top-1/2 md:-translate-y-1/2">
+        <section className="md:absolute md:bottom-28 md:left-14 md:max-w-[22rem]">
           <p className="hud-label">GX / Orbital view</p>
-          <h1 className="mt-2 font-display text-[clamp(2.25rem,10vw,4.75rem)] font-normal leading-none tracking-wide text-foreground text-glow md:mt-4">
+          <h1 className="mt-2 font-display text-[clamp(2.25rem,10vw,3.5rem)] font-normal leading-none tracking-wide text-foreground text-glow md:mt-4">
             Planet Earth
           </h1>
           <div className="hud-label mt-3 space-y-1 text-muted-foreground md:mt-6">
@@ -25,14 +25,14 @@ export function ExplorationOverlay({ onExit }: { onExit: () => void }): ReactEle
           </div>
         </section>
 
-        <div className="md:absolute md:bottom-24 md:right-20">
+        <div className="md:absolute md:bottom-12 md:right-14">
           <ScanBar />
         </div>
 
         <button
           type="button"
           onClick={onExit}
-          className="hud-label pointer-events-auto flex h-12 items-center justify-center gap-3 border border-hud/30 text-foreground transition-colors hover:border-hud hover:text-hud focus-visible:outline-2 focus-visible:outline-hud md:absolute md:bottom-12 md:left-20 md:h-10 md:justify-start md:border-transparent md:px-0"
+          className="hud-label pointer-events-auto flex h-12 items-center justify-center gap-3 border border-hud/30 text-foreground transition-colors hover:border-hud hover:text-hud focus-visible:outline-2 focus-visible:outline-hud md:absolute md:bottom-12 md:left-14 md:h-10 md:justify-start md:border-transparent md:px-0"
         >
           <ArrowLeft className="size-4 text-hud" />
           Exit orbit

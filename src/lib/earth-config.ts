@@ -8,11 +8,12 @@ export const CAMERA_FOV = 45;
 // Fraction of the shorter screen side the Earth's diameter should cover.
 export const LANDING_FILL = 0.62;
 export const LANDING_FILL_PORTRAIT = 0.88;
-export const EXPLORE_FILL_DESKTOP = 0.92;
+export const EXPLORE_FILL_DESKTOP = 0.86;
 export const EXPLORE_FILL_PORTRAIT = 0.9;
 
 // Screen-space shift of the Earth while exploring (fraction of width / height).
-export const EXPLORE_SHIFT_X_DESKTOP = 0.18;
+// Desktop stays 0: the Earth is centred on the full viewport, HUD sits in the corners.
+export const EXPLORE_SHIFT_X_DESKTOP = 0;
 export const EXPLORE_SHIFT_Y_PORTRAIT = 0.17;
 
 export const CAMERA_EASE = 2.6;
@@ -38,7 +39,7 @@ export function fitDistance(fill: number, aspect: number): number {
 export const DETAIL_EASE = 1.8;
 export const HOLO_CYAN = "#00c8ff";
 export const HOLO_BLUE = "#168bff";
-export const LAND_DOT_SIZE = 0.0062;
+export const LAND_DOT_SIZE = 0.0068;
 export const OCEAN_DOT_SIZE = 0.0045;
 // Share of land dots shown on landing.
 export const LANDING_DOT_SHARE = 0.62;

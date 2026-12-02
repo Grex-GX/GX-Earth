@@ -21,6 +21,8 @@ import { Atmosphere } from "./Atmosphere";
 import { DotLayer } from "./holo/DotLayer";
 import { FloatingParticles } from "./holo/FloatingParticles";
 import { GridLines } from "./holo/GridLines";
+import { HoloShells } from "./holo/HoloShells";
+import { OrbitalSystem } from "./holo/OrbitalSystem";
 import { PulseLines } from "./holo/PulseLines";
 import { createSharedUniforms } from "./holo/uniforms";
 import { useLandMask } from "./holo/useLandMask";
@@ -76,6 +78,7 @@ export function HoloEarth({
           <sphereGeometry args={[0.985, tier.segments, tier.segments]} />
           <meshBasicMaterial color="#020a18" />
         </mesh>
+        <HoloShells shared={shared} segments={tier.segments} geodesic={extras} />
         <GridLines shared={shared} fine={extras} />
         {mask === null ? null : (
           <>
@@ -110,6 +113,7 @@ export function HoloEarth({
         <>
           <PulseLines kind="orbits" shared={shared} />
           <FloatingParticles count={tier.particles} shared={shared} />
+          <OrbitalSystem shared={shared} />
         </>
       ) : null}
     </group>
