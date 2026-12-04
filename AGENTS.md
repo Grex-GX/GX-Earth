@@ -59,7 +59,7 @@ them unused.
 - `src/routes/index.tsx` uses `ssr: false` and holds the `landing | exploring` mode. Why: WebGL is browser-only.
 - Feel/framing numbers and demo readouts live in `src/lib/earth-config.ts`. Why: one place to tune.
 - `CameraRig` is the single per-frame stepper for camera distance and screen shift (setViewOffset). Why: avoids competing useFrame writers.
-- The Earth is one shared layered hologram (`HoloEarth` + `holo/`): `GeographicSurface` draws explicit rear/front transparent passes from a 2K RGBA Natural Earth atlas, with dim rear geography, sparse additive accents, and no bloom. Why: continuous accurate continents and city lighting without large point budgets or opaque depth occlusion.
+- The Earth is one shared layered hologram (`HoloEarth` + `holo/`): `GeographicSurface` draws explicit rear/front additive transparent passes from a 2K RGBA Natural Earth atlas, with attenuated rear geography, sparse accents, and no bloom. Why: accurate continents and population-weighted city lighting remain visible through the sphere without opaque blending or larger point budgets.
 - Holo materials share one uniform set (uTime, uDetail, uScale, uScanY) written only in HoloEarth's useFrame; `uDetail` 0→1 blends landing→exploring. Why: one planet, one stepper, no per-frame React state.
 - Point-sampling math lives in `src/lib/land-sampling.ts` (pure TS, unit-tested). Why: testable without WebGL.
 - Quality tiers (dot counts, dpr, reduced motion) live in `useQualityTier`; PerformanceMonitor steps down dpr, then exploration extras. Why: ordinary laptops and phones first.
