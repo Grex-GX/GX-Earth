@@ -1,17 +1,27 @@
 import { ArrowLeft } from "lucide-react";
 import type { ReactElement } from "react";
 
+import { GesturePanel } from "@/components/gesture/GesturePanel";
+import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { Logo } from "./Logo";
 import { ScanBar } from "./ScanBar";
 import { StatusDot } from "./StatusDot";
 
-export function ExplorationOverlay({ onExit }: { onExit: () => void }): ReactElement {
+export function ExplorationOverlay({
+  onExit,
+  gesture,
+}: {
+  onExit: () => void;
+  gesture: GestureInput;
+}): ReactElement {
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] duration-700 animate-in fade-in md:block md:p-0">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 md:absolute md:inset-x-14 md:top-12 md:flex md:justify-between">
         <Logo align="start" />
         <StatusDot label="Global feed active" />
       </div>
+
+      <GesturePanel input={gesture} />
 
       <div className="hud-panel mt-auto flex flex-col gap-5 p-5 md:contents">
         <section className="md:absolute md:bottom-28 md:left-14 md:max-w-[22rem]">

@@ -1,3 +1,8 @@
+# GX SPACE One-Hand Gesture Control
+- [x] Opt-in webcam, MediaPipe one-hand tracking, calibration, zoom/pinch/double pinch/swipe state machine, panel, cleanup and error states.
+- [x] Unit tests for gestures; browser check of panel states, camera release and denied permission.
+- [ ] Physical webcam test and threshold tuning (waits on the user trying it with a real camera).
+
 # GX SPACE Iteration 2.2
 - [x] Add population-weighted metropolitan gradient fields while retaining all existing city points and geography.
 - [x] Verify full globe, medium/close China, Japan, Europe, mobile, reduced motion, mouse/zoom/navigation, lint/tests and preview; deliver screenshots and report with physical-device and touch/pinch limits.

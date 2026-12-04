@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+
+import { createGestureMachine } from "@/lib/gestures/gesture-machine";
+import type { GestureMachine, GestureOutput, HandFrame } from "@/lib/gestures/gesture-machine";
+import { nextZoomDistance } from "@/lib/gestures/gesture-input";
+import { syntheticHand } from "./synthetic-hand";
+
+const FRAME = 33;
+const neutral = syntheticHand({ extension: 0.6, spread: 0.1 });
+
+type Run = { out: GestureOutput; t: number; all: Array<GestureOutput> };
+type Calibrated = { machine: GestureMachine; t: number };
+
+function frame(landmarks = neutral): HandFrame {
+  return { landmarks, confidence: 0.95 };
+}
+
+// Feeds `count` frames from time t; returns the last output and the end time.
+function run(
+  machine: GestureMachine,
+  t: number,
+  count: number,
+  make: (i: number) => HandFrame | null,
+): Run {
+  const all: Array<GestureOutput> = [];
+  let time = t;
+  for (let i = 0; i < count; i += 1) {
+    time += FRAME;
+    all.push(machine.update(make(i), time));
+  }
+  const out = all.at(-1);
+  if (out === undefined) {
+    throw new Error("no frames");
+  }
+  return { out, t: time, all };
+}
+
+function calibrated(): Calibrated {
+  const machine = createGestureMachine();
+  const { t } = run(machine, 0, 60, () => frame());
+  return { machine, t };
+}
+
+function peakSwipe(step: number): number {
+  const { machine, t } = calibrated();
+  const { all } = run(machine, t, 8, (i) =>
+    frame(syntheticHand({ spread: 0.3, x: 0.5 - i * step })),
+  );
+  return all.reduce((m, o) => (Math.abs(o.rotateVelocity) > Math.abs(m) ? o.rotateVelocity : m), 0);
+}
+
+describe("gesture machine", () => {
+  it("emits no Earth input during calibration", () => {
+    const machine = createGestureMachine();
+    const { all } = run(machine, 0, 40, () => frame(syntheticHand({ spread: 0.3 })));
+    expect(
+      all.every((o) => o.status === "calibrating" && o.zoomRate === 0 && o.rotateVelocity === 0),
+    ).toBe(true);
+  });
+
+  it("zoom eases in progressively instead of jumping", () => {
+    const { machine, t } = calibrated();
+    const { all } = run(machine, t, 30, () => frame(syntheticHand({ spread: 0.3 })));
+    const first = all[0]?.zoomRate ?? 1;
+    const last = all.at(-1)?.zoomRate ?? 0;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(0.3);
+    expect(last).toBeGreaterThan(first);
+  });
+
+  it("fingers together zoom out", () => {
+    const { machine, t } = calibrated();
+    const { out } = run(machine, t, 20, () => frame(syntheticHand({ spread: -0.06 })));
+    expect(out.gesture).toBe("zoom-out");
+    expect(out.zoomRate).toBeLessThan(0);
+  });
+
+  it("a held pinch rotates slowly with horizontal movement and never zooms", () => {
+    const { machine, t } = calibrated();
+    const { all } = run(machine, t, 30, (i) =>
+      frame(syntheticHand({ pinch: true, spread: 0.3, x: 0.5 - i * 0.004 })),
+    );
+    const late = all.slice(12);
+    expect(late.every((o) => o.gesture === "pinch" && o.zoomRate === 0)).toBe(true);
+    expect(late.every((o) => o.rotateVelocity > 0 && o.rotateVelocity <= 0.8)).toBe(true);
+  });
+
+  it("two short pinches with a release between are a double pinch", () => {
+    const { machine, t } = calibrated();
+    const tap = (start: number): Run => {
+      const down = run(machine, start, 4, () => frame(syntheticHand({ pinch: true })));
+      return run(machine, down.t, 3, () => frame());
+    };
+    const first = tap(t);
+    const second = run(machine, first.t, 2, () => frame(syntheticHand({ pinch: true })));
+    expect(first.all.some((o) => o.doublePinch)).toBe(false);
+    expect(second.all.some((o) => o.doublePinch)).toBe(true);
+    expect(second.all.every((o) => o.rotateVelocity === 0)).toBe(true);
+  });
+
+  it("one long pinch, or two without a release, is not a double pinch", () => {
+    const { machine, t } = calibrated();
+    const long = run(machine, t, 40, () => frame(syntheticHand({ pinch: true })));
+    expect(long.all.some((o) => o.doublePinch)).toBe(false);
+    const after = run(machine, long.t, 3, () => frame());
+    const again = run(machine, after.t, 3, () => frame(syntheticHand({ pinch: true })));
+    expect(again.all.some((o) => o.doublePinch)).toBe(false);
+  });
+
+  it("fast swipes rotate in their direction, faster for faster hands, capped", () => {
+    const right = peakSwipe(0.04);
+    const fasterRight = peakSwipe(0.07);
+    expect(right).toBeGreaterThan(0);
+    expect(peakSwipe(-0.04)).toBeLessThan(0);
+    expect(fasterRight).toBeGreaterThan(right);
+    expect(peakSwipe(0.2)).toBeLessThanOrEqual(3.5);
+  });
+
+  it("ignores small slow movements and keeps zoom off during a swipe", () => {
+    const { machine, t } = calibrated();
+    const slow = run(machine, t, 20, (i) =>
+      frame(syntheticHand({ extension: 0.6, spread: 0.1, x: 0.5 - i * 0.003 })),
+    );
+    expect(slow.all.every((o) => o.gesture !== "swipe")).toBe(true);
+    const fast = run(machine, slow.t, 6, (i) =>
+      frame(syntheticHand({ spread: 0.3, x: 0.44 - i * 0.05 })),
+    );
+    expect(fast.all.filter((o) => o.gesture === "swipe").every((o) => o.zoomRate === 0)).toBe(true);
+  });
+
+  it("rotation decelerates smoothly after the hand stops", () => {
+    const { machine, t } = calibrated();
+    const fast = run(machine, t, 6, (i) =>
+      frame(syntheticHand({ extension: 0.6, spread: 0.1, x: 0.5 - i * 0.05 })),
+    );
+    const stop = run(machine, fast.t, 30, () =>
+      frame(syntheticHand({ extension: 0.6, spread: 0.1, x: 0.25 })),
+    );
+    const speeds = stop.all.map((o) => o.rotateVelocity);
+    expect(speeds.at(-1) ?? 1).toBeLessThan(0.3 * (speeds[2] ?? 0));
+    expect(speeds.slice(3).every((v, i) => v <= (speeds[i + 2] ?? 0) + 1e-9)).toBe(true);
+  });
+
+  it("losing the hand zeroes zoom and only lets spin coast down", () => {
+    const { machine, t } = calibrated();
+    const open = run(machine, t, 20, () => frame(syntheticHand({ spread: 0.3 })));
+    expect(open.out.zoomRate).toBeGreaterThan(0);
+    const lost = run(machine, open.t, 5, () => null);
+    expect(lost.all.every((o) => o.zoomRate === 0 && o.status === "lost")).toBe(true);
+  });
+
+  it("zoom distance respects the existing limits", () => {
+    expect(nextZoomDistance(1.6, 1, 1, 2, 1.5, 14)).toBe(1.5);
+    expect(nextZoomDistance(13, -1, 1, 2, 1.5, 14)).toBe(14);
+  });
+});

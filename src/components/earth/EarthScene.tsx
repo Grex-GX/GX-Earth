@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { ExperienceMode } from "@/lib/earth-config";
+import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { CameraRig } from "./CameraRig";
 import { HoloEarth } from "./HoloEarth";
 import { OrbitRing } from "./OrbitRing";
@@ -11,9 +12,11 @@ import { useQualityTier } from "./useQualityTier";
 
 export function EarthScene({
   mode,
+  gesture,
   onReady,
 }: {
   mode: ExperienceMode;
+  gesture: GestureInput;
   onReady: () => void;
 }): ReactElement {
   const tier = useQualityTier();
@@ -51,7 +54,9 @@ export function EarthScene({
         onReady={onReady}
       />
       <OrbitRing visible={mode === "landing"} reducedMotion={tier.reducedMotion} />
-      <CameraRig mode={mode} instant={tier.reducedMotion} interacting={interacting} />
+      <CameraRig mode={mode} instant={tier.reducedMotion} interacting={interacting}
+        gesture={gesture}
+      />
     </Canvas>
   );
 }

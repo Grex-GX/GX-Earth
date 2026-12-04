@@ -6,6 +6,7 @@ import { CornerBrackets } from "@/components/hud/CornerBrackets";
 import { ExplorationOverlay } from "@/components/hud/ExplorationOverlay";
 import { LandingOverlay } from "@/components/hud/LandingOverlay";
 import type { ExperienceMode } from "@/lib/earth-config";
+import { createGestureInput } from "@/lib/gestures/gesture-input";
 
 // WebGL is browser-only, so this page renders on the client.
 export const Route = createFileRoute("/")({
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/")({
 function Index() {
   const [mode, setMode] = useState<ExperienceMode>("landing");
   const [ready, setReady] = useState(false);
+  const [gesture] = useState(createGestureInput);
   const handleReady = useCallback(() => {
     setReady(true);
   }, []);
@@ -41,7 +43,7 @@ function Index() {
       className="relative h-dvh w-full overflow-hidden bg-space text-foreground"
       data-scene-ready={ready ? "true" : undefined}
     >
-      <EarthScene mode={mode} onReady={handleReady} />
+      <EarthScene mode={mode} gesture={gesture} onReady={handleReady} />
       <div aria-hidden="true" className="vignette pointer-events-none absolute inset-0" />
       <CornerBrackets />
       {mode === "landing" ? (
@@ -52,6 +54,7 @@ function Index() {
         />
       ) : (
         <ExplorationOverlay
+          gesture={gesture}
           onExit={() => {
             setMode("landing");
           }}

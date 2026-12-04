@@ -200,3 +200,20 @@
 @utility vignette {
   background: radial-gradient(ellipse at center, transparent 55%, oklch(0.06 0.02 260 / 85%) 100%);
 }
+
+/* Gesture Control camera preview: slow scan line. */
+@keyframes gesture-scan {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(5.5rem);
+  }
+}
+
+@utility gesture-scan {
+  animation: gesture-scan 2.4s linear infinite alternate;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
