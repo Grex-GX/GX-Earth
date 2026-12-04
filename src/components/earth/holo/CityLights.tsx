@@ -4,6 +4,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
 import cityDataset from "@/assets/earth-cities.bin.asset.json";
 import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { expandCityClusters } from "@/lib/city-clusters";
 import { decodeCityLights } from "@/lib/city-lights";
 import type { CityLightData } from "@/lib/city-lights";
 import { cityLightFragment, cityLightVertex } from "./shaders";
@@ -13,9 +14,11 @@ import type { SharedUniforms } from "./uniforms";
 // One draw call for all populated places; population weights stay on the GPU.
 export function CityLights({
   shared,
+  compact,
   onLoaded,
 }: {
   shared: SharedUniforms;
+  compact: boolean;
   onLoaded: () => void;
 }): ReactElement | null {
   const [cities, setCities] = useState<CityLightData | null>(null);
@@ -29,7 +32,7 @@ export function CityLights({
         }
         const decoded = decodeCityLights(await response.arrayBuffer());
         if (!controller.signal.aborted) {
-          setCities(decoded);
+          setCities(expandCityClusters(decoded, compact ? 20 : 56));
           onLoaded();
         }
       } catch {
@@ -43,7 +46,7 @@ export function CityLights({
     return () => {
       controller.abort();
     };
-  }, [onLoaded]);
+  }, [onLoaded, compact]);
 
   const geometry = useMemo(() => {
     if (cities === null) {

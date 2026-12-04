@@ -9,10 +9,7 @@ function fixture(): ArrayBuffer {
     header.setUint32(offset, 6, true);
   }
   new Float32Array(buffer, 16).set([
-    0, 0, 1, 1, 0, 0,
-    0, 1, 0, 0, 0, 1,
-    0, 0, -1, -1, 0, 0,
-    0, -1, 0, 0, 0, -1,
+    0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1, -1, 0, 0, 0, -1, 0, 0, 0, -1,
   ]);
   return buffer;
 }

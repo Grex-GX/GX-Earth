@@ -19,13 +19,14 @@ const vertexShader = `
 
 const haloFragment = `
   uniform vec3 uColor;
+  uniform float uStrength;
   uniform float uTime;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float d = -dot(normalize(vNormal), normalize(vView));
-    float i = 1.0 - smoothstep(0.0, 0.38, d);
-    gl_FragColor = vec4(uColor, i * i * 0.44);
+    float i = 1.0 - smoothstep(0.0, 0.42, d);
+    gl_FragColor = vec4(uColor, pow(i, 2.4) * uStrength);
     #include <colorspace_fragment>
   }
 `;
@@ -37,9 +38,9 @@ const rimFragment = `
   varying vec3 vView;
   void main() {
     float d = dot(normalize(vNormal), normalize(vView));
-    float i = pow(1.0 - clamp(d, 0.0, 1.0), 8.0);
+    float i = pow(1.0 - clamp(d, 0.0, 1.0), 6.0);
     float breath = 0.97 + 0.03 * sin(uTime * 0.35);
-    gl_FragColor = vec4(uColor * breath * 1.85, i * 0.98);
+    gl_FragColor = vec4(mix(uColor, vec3(0.8, 0.97, 1.0), i * 0.4) * breath * 2.1, i);
     #include <colorspace_fragment>
   }
 `;
@@ -52,7 +53,11 @@ export function Atmosphere({
   shared: SharedUniforms;
 }): ReactElement {
   const haloUniforms = useMemo(
-    () => ({ uColor: colorUniform(HOLO_BLUE), uTime: shared.uTime }),
+    () => ({ uColor: colorUniform(HOLO_BLUE), uTime: shared.uTime, uStrength: { value: 0.32 } }),
+    [shared],
+  );
+  const innerHaloUniforms = useMemo(
+    () => ({ uColor: colorUniform(HOLO_CYAN), uTime: shared.uTime, uStrength: { value: 0.55 } }),
     [shared],
   );
   const rimUniforms = useMemo(
@@ -61,7 +66,19 @@ export function Atmosphere({
   );
   return (
     <group>
-      <mesh renderOrder={6} scale={1.052}>
+      <mesh renderOrder={6} scale={1.022}>
+        <sphereGeometry args={[1, segments, segments]} />
+        <shaderMaterial
+          vertexShader={vertexShader}
+          fragmentShader={haloFragment}
+          uniforms={innerHaloUniforms}
+          side={BackSide}
+          blending={AdditiveBlending}
+          transparent
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh renderOrder={6} scale={1.085}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}

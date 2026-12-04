@@ -147,7 +147,7 @@ export function HoloEarth({
           compact={tier.segments < 90}
           onLoaded={handleContoursLoaded}
         />
-        <CityLights shared={shared} onLoaded={handleCitiesLoaded} />
+        <CityLights shared={shared} compact={tier.segments < 90} onLoaded={handleCitiesLoaded} />
         <HoloShells shared={shared} segments={tier.segments} geodesic={false} />
         <GridLines shared={shared} fine={extras} />
         {mask === null ? null : (

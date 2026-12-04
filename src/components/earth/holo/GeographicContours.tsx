@@ -7,7 +7,7 @@ import mobile from "@/assets/earth-boundaries-mobile.bin.asset.json";
 import { HOLO_CYAN } from "@/lib/earth-config";
 
 // Borders share the coastline cyan family, slightly deeper.
-const HOLO_BORDER = "#3FB8E8";
+const HOLO_BORDER = "#22D2FF";
 import { decodeGeographicLines } from "@/lib/geographic-lines";
 import type { GeographicLines } from "@/lib/geographic-lines";
 import { geographicLineFragment, geographicLineVertex } from "./shaders";
@@ -115,6 +115,9 @@ export function GeographicContours({
         />
       )}
       <Contour positions={lines.borders} border shared={shared} />
+      {compact ? null : (
+        <Contour positions={lines.borders} border shared={shared} glow={0.22} scale={1.0015} />
+      )}
     </group>
   );
 }
