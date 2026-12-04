@@ -142,7 +142,11 @@ export function HoloEarth({
           segments={tier.segments}
           onLoaded={handleSurfaceLoaded}
         />
-        <GeographicContours shared={shared} compact={tier.segments < 90} onLoaded={handleContoursLoaded} />
+        <GeographicContours
+          shared={shared}
+          compact={tier.segments < 90}
+          onLoaded={handleContoursLoaded}
+        />
         <CityLights shared={shared} onLoaded={handleCitiesLoaded} />
         <HoloShells shared={shared} segments={tier.segments} geodesic={false} />
         <GridLines shared={shared} fine={extras} />
@@ -154,7 +158,7 @@ export function HoloEarth({
               land
               size={LAND_DOT_SIZE}
               share={LANDING_DOT_SHARE}
-              intensity={0.14}
+              intensity={0.04}
               color={HOLO_CYAN}
               hot={HOLO_CYAN}
               shared={shared}

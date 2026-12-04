@@ -9,6 +9,8 @@ import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
 
 const RADIUS = 1.003;
+// Fine cyan-white for the main graticule.
+const HOLO_GRID = "#BFEFFF";
 
 function buildGrid(stepDeg: number, skipDeg: number): BufferGeometry {
   const pts: Array<number> = [];
@@ -96,8 +98,15 @@ export function GridLines({
 }): ReactElement {
   return (
     <group>
-      <Grid step={30} skip={0} base={0.14} gain={0.035} color={HOLO_BLUE} shared={shared} />
-      <Grid step={fine ? 10 : 15} skip={30} base={0.018} gain={0.018} color={HOLO_BLUE} shared={shared} />
+      <Grid step={30} skip={0} base={0.2} gain={0.06} color={HOLO_GRID} shared={shared} />
+      <Grid
+        step={fine ? 10 : 15}
+        skip={30}
+        base={0.04}
+        gain={0.02}
+        color={HOLO_BLUE}
+        shared={shared}
+      />
     </group>
   );
 }

@@ -52,9 +52,13 @@ function buildEndpoints(): BufferGeometry {
       [route.fromLat, route.fromLng],
       [route.toLat, route.toLng],
     ]) {
-      if (lat === undefined || lng === undefined) { continue; }
+      if (lat === undefined || lng === undefined) {
+        continue;
+      }
       const key = `${lat},${lng}`;
-      if (cities.has(key)) { continue; }
+      if (cities.has(key)) {
+        continue;
+      }
       cities.add(key);
       const point = toVec(lat, lng, 1.006);
       positions.push(point.x, point.y, point.z);
@@ -121,27 +125,45 @@ export function PulseLines({
     [geometry],
   );
   const endpoints = useMemo(buildEndpoints, []);
-  const endpointUniforms = useMemo(() => ({
-    uColor: colorUniform(HOLO_CYAN), uDetail: shared.uDetail, uScale: shared.uScale,
-  }), [shared]);
-  useEffect(() => () => { endpoints.dispose(); }, [endpoints]);
+  const endpointUniforms = useMemo(
+    () => ({
+      uColor: colorUniform(HOLO_CYAN),
+      uDetail: shared.uDetail,
+      uScale: shared.uScale,
+    }),
+    [shared],
+  );
+  useEffect(
+    () => () => {
+      endpoints.dispose();
+    },
+    [endpoints],
+  );
   return (
     <group>
-    <lineSegments geometry={geometry} renderOrder={5} frustumCulled={false}>
-      <shaderMaterial
-        vertexShader={pulseLineVertex}
-        fragmentShader={pulseLineFragment}
-        uniforms={uniforms}
-        transparent
-        depthWrite={false}
-        depthTest={false}
-        blending={AdditiveBlending}
-      />
-    </lineSegments>
-    {kind === "connections" ? <points geometry={endpoints} renderOrder={5}>
-      <shaderMaterial vertexShader={endpointVertex} fragmentShader={endpointFragment}
-        uniforms={endpointUniforms} blending={AdditiveBlending} transparent depthWrite={false} />
-    </points> : null}
+      <lineSegments geometry={geometry} renderOrder={5} frustumCulled={false}>
+        <shaderMaterial
+          vertexShader={pulseLineVertex}
+          fragmentShader={pulseLineFragment}
+          uniforms={uniforms}
+          transparent
+          depthWrite={false}
+          depthTest={false}
+          blending={AdditiveBlending}
+        />
+      </lineSegments>
+      {kind === "connections" ? (
+        <points geometry={endpoints} renderOrder={5}>
+          <shaderMaterial
+            vertexShader={endpointVertex}
+            fragmentShader={endpointFragment}
+            uniforms={endpointUniforms}
+            blending={AdditiveBlending}
+            transparent
+            depthWrite={false}
+          />
+        </points>
+      ) : null}
     </group>
   );
 }

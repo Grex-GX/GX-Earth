@@ -38,17 +38,17 @@ export const geographicFragment = `
     float rim = pow(1.0 - facing, 3.5);
     // Stable fine digital grain, not large isolated point sprites.
     float grain = hash(floor(uv * vec2(2300.0, 1150.0)));
-    float textile = smoothstep(0.7, 1.0, grain) * land;
+    float textile = smoothstep(0.85, 1.0, grain) * land * 0.4;
     float scan = pow(0.5 + 0.5 * sin(p.y * 340.0 + uTime * 0.2), 18.0);
     float detail = 0.65 + 0.35 * uDetail;
-    float rear = mix(0.38, 1.0, front);
-    vec3 ocean = mix(uBlue, uCyan, 0.08) * (0.072 + rim * 0.075);
-    vec3 surface = mix(uBlue, uCyan, 0.55) * land *
-                   (0.34 + textile * 0.14 * detail + scan * 0.012);
+    float rear = mix(0.2, 1.0, front);
+    vec3 ocean = mix(vec3(0.01, 0.03, 0.08), uBlue, 0.12) * (0.35 + rim * 0.8);
+    vec3 surface = mix(vec3(0.045, 0.1, 0.17), uCyan, 0.1) * land *
+                   (0.75 + textile * 0.3 * detail + scan * 0.01);
     // The atlas supplies soft edge light; high-resolution vector lines supply the sharp core.
     vec3 lines = uCyan * (coast * 0.16 + border * 0.018);
-    float alpha = mix(0.24, 0.32, land) + coast * 0.08;
-    alpha *= mix(0.55, 1.0, front);
+    float alpha = mix(0.26, 0.42, land) + coast * 0.06;
+    alpha *= mix(0.4, 1.0, front);
     // City emission lives in CityLights, keeping populated places sharp at close zoom.
     gl_FragColor = vec4((ocean + surface + lines) * rear, alpha);
     #include <tonemapping_fragment>
@@ -194,13 +194,14 @@ export const geographicLineFragment = `
   uniform vec3 uColor;
   uniform float uDetail;
   uniform float uBorder;
+  uniform float uGlow;
   varying float vFront;
   varying float vDistance;
   void main() {
     float close = 1.0 - smoothstep(1.1, 3.5, vDistance);
-    float coast = 0.48 + 0.1 * uDetail;
-    float border = 0.045 + 0.03 * uDetail + 0.045 * close;
-    float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront);
+    float coast = 0.72 + 0.1 * uDetail;
+    float border = 0.2 + 0.05 * uDetail + 0.08 * close;
+    float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront) * uGlow;
     gl_FragColor = vec4(uColor, alpha);
     #include <colorspace_fragment>
   }
