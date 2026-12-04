@@ -1,4 +1,8 @@
-# GX SPACE 3.3
+# GX SPACE Iteration 2.2
+- [x] Add population-weighted metropolitan gradient fields while retaining all existing city points and geography.
+- [x] Verify full globe, medium/close China, Japan, Europe, mobile, reduced motion, mouse/zoom/navigation, lint/tests and preview; deliver screenshots and report with physical-device and touch/pinch limits.
+
+## GX SPACE 3.3
 - [x] Replace diffuse atlas city lighting with distinct population-weighted points from the existing 7,342 places.
 - [x] Strengthen the external atmosphere and slightly darken the translucent ocean.
 - [x] Reduce country-border and secondary-grid prominence without removing geographic detail.

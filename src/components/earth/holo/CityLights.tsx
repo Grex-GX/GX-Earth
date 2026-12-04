@@ -7,6 +7,7 @@ import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
 import { expandCityClusters } from "@/lib/city-clusters";
 import { decodeCityLights } from "@/lib/city-lights";
 import type { CityLightData } from "@/lib/city-lights";
+import { MetropolitanGlow } from "./MetropolitanGlow";
 import { cityLightFragment, cityLightVertex } from "./shaders";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
@@ -75,19 +76,22 @@ export function CityLights({
     [geometry],
   );
 
-  if (geometry === null) {
+  if (geometry === null || cities === null) {
     return null;
   }
   return (
-    <points geometry={geometry} renderOrder={5} frustumCulled={false}>
-      <shaderMaterial
-        vertexShader={cityLightVertex}
-        fragmentShader={cityLightFragment}
-        uniforms={uniforms}
-        transparent
-        depthWrite={false}
-        blending={AdditiveBlending}
-      />
-    </points>
+    <>
+      <MetropolitanGlow cities={cities} compact={compact} shared={shared} />
+      <points geometry={geometry} renderOrder={5} frustumCulled={false}>
+        <shaderMaterial
+          vertexShader={cityLightVertex}
+          fragmentShader={cityLightFragment}
+          uniforms={uniforms}
+          transparent
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </points>
+    </>
   );
 }
