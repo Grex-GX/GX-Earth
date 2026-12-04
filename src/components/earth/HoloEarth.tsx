@@ -25,7 +25,7 @@ import { GeographicContours } from "./holo/GeographicContours";
 import { GridLines } from "./holo/GridLines";
 import { HoloShells } from "./holo/HoloShells";
 import { OrbitalSystem } from "./holo/OrbitalSystem";
-import { PulseLines } from "./holo/PulseLines";
+import { GlobalNetwork } from "./holo/GlobalNetwork";
 import { createSharedUniforms } from "./holo/uniforms";
 import { useLandMask } from "./holo/useLandMask";
 import type { QualityTier } from "./useQualityTier";
@@ -182,7 +182,7 @@ export function HoloEarth({
             />
           </>
         )}
-        <PulseLines kind="connections" shared={shared} />
+        <GlobalNetwork shared={shared} compact={tier.segments < 90} />
       </group>
       <Atmosphere segments={tier.segments} shared={shared} />
       <OrbitalSystem shared={shared} />

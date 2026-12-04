@@ -136,6 +136,7 @@ export const cityLightVertex = `
 export const cityLightFragment = `
   uniform vec3 uColor;
   uniform vec3 uBlue;
+  uniform vec3 uCore;
   varying float vAlpha;
   varying float vWeight;
   void main() {
@@ -144,12 +145,12 @@ export const cityLightFragment = `
     if (d > 0.5) discard;
     float core = 1.0 - smoothstep(0.08, 0.22, d);
     float halo = exp(-d * d * 18.0) * (1.0 - smoothstep(0.28, 0.5, d));
-    float alpha = (core * 0.95 + halo * 0.45) * vAlpha * 0.65;
+    float alpha = (core * 0.95 + halo * 0.35) * vAlpha * 0.42;
     // Cyan-white core, electric cyan body, blue outer glow.
     vec3 glow = mix(uBlue, uColor, smoothstep(0.5, 0.15, d));
-    vec3 white = mix(uColor, vec3(0.85, 0.98, 1.0), 0.18);
+    vec3 white = mix(uColor, uCore, 0.35);
     vec3 color = mix(glow, white, core * (0.25 + 0.45 * vWeight));
-    gl_FragColor = vec4(color * (0.9 + 0.6 * vWeight), alpha);
+    gl_FragColor = vec4(color * (0.85 + 0.3 * vWeight), alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

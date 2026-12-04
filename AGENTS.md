@@ -69,4 +69,5 @@ them unused.
 - Satellites use three compact generated monitoring modules animated in the vertex shader, one per elliptical orbit. Why: discreet geometry without CPU per-object animation or extra models.
 - City lights expand each populated place into a deterministic population-weighted metro cluster plus lit corridors between nearby large cities at load (`src/lib/city-clusters.ts`, unit-tested), lighter density on mobile, still one Points draw call. Why: dense urban regions without a larger download.
 - Dev-only `window.earthDebug.face(lngDeg, latDeg)` turns a region to face the camera. Why: repeatable regional screenshots.
-- Metropolitan glow aggregates the existing expanded urban footprint into population-weighted surface cells and renders cyan fields plus blue falloff in one additional Points pass; keep original city points intact. Why: smooth geographically anchored illumination without independent objects or postprocessing bloom.
+- Metropolitan glow aggregates the full urban footprint into surface fields in one Points pass; reduce detail-point density separately. Why: point budgets must not weaken regional illumination.
+- GlobalNetwork batches configurable city nodes, great-circle routes and GPU pulses from city-connections/network-geometry. Why: anchored, testable geography without per-route React objects.
