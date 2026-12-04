@@ -44,6 +44,7 @@ declare global {
         drawCalls: number;
         triangles: number;
       };
+      face: (lngDeg: number, latDeg: number) => void;
     };
   }
 }
@@ -92,6 +93,22 @@ export function HoloEarth({
           drawCalls: sceneState.gl.info.render.calls,
           triangles: sceneState.gl.info.render.triangles,
         }),
+        // Turns the globe and tilts the camera so a longitude/latitude faces the viewer.
+        face: (lngDeg, latDeg) => {
+          const cam = sceneState.camera.position;
+          const len = cam.length();
+          const lat = (latDeg * Math.PI) / 180;
+          const theta = Math.atan2(cam.x, cam.z);
+          cam.set(
+            len * Math.cos(lat) * Math.sin(theta),
+            len * Math.sin(lat),
+            len * Math.cos(lat) * Math.cos(theta),
+          );
+          sceneState.camera.lookAt(0, 0, 0);
+          if (spin.current !== null) {
+            spin.current.rotation.y = theta - (lngDeg * Math.PI) / 180;
+          }
+        },
       };
     }
     return () => {

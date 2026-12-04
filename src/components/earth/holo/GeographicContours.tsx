@@ -116,7 +116,7 @@ export function GeographicContours({
       )}
       <Contour positions={lines.borders} border shared={shared} />
       {compact ? null : (
-        <Contour positions={lines.borders} border shared={shared} glow={0.22} scale={1.0015} />
+        <Contour positions={lines.borders} border shared={shared} glow={0.11} scale={1.0015} />
       )}
     </group>
   );

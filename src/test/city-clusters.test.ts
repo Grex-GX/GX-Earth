@@ -28,4 +28,20 @@ describe("city clusters", () => {
       expect(out.weights[i] ?? 1).toBeLessThan(1);
     }
   });
+  it("lights a corridor between nearby large cities but not distant ones", () => {
+    const base = {
+      weights: new Float32Array([1, 1]),
+      phases: new Float32Array([0, 0]),
+      count: 2,
+    };
+    const near = expandCityClusters(
+      { ...base, positions: new Float32Array([0, 0, 1.008, 0.03, 0, 1.0076]) },
+      40,
+    );
+    const far = expandCityClusters(
+      { ...base, positions: new Float32Array([0, 0, 1.008, 0.5, 0, 0.875]) },
+      40,
+    );
+    expect(near.count).toBeGreaterThan(far.count);
+  });
 });

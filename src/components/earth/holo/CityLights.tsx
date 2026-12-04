@@ -32,7 +32,7 @@ export function CityLights({
         }
         const decoded = decodeCityLights(await response.arrayBuffer());
         if (!controller.signal.aborted) {
-          setCities(expandCityClusters(decoded, compact ? 20 : 56));
+          setCities(expandCityClusters(decoded, compact ? 16 : 48));
           onLoaded();
         }
       } catch {

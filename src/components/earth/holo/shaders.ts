@@ -125,7 +125,7 @@ export const cityLightVertex = `
     float front = smoothstep(-0.08, 0.22, facing);
     float twinkle = 0.96 + 0.04 * sin(uTime * (0.35 + aPhase * 0.25) + aPhase * 6.2831853);
     float worldSize = 0.002 + 0.0085 * pow(aWeight, 1.4);
-    gl_PointSize = clamp(worldSize * uScale / -mv.z, 1.6, 12.0);
+    gl_PointSize = clamp(worldSize * uScale / -mv.z, 1.4, 14.0);
     vAlpha = mix(0.04, 1.0, front) * (0.6 + 0.9 * aWeight) *
              (0.72 + 0.28 * uDetail) * twinkle;
     vWeight = aWeight;
@@ -147,8 +147,8 @@ export const cityLightFragment = `
     float alpha = (core * 0.95 + halo * 0.45) * vAlpha;
     // Cyan-white core, electric cyan body, blue outer glow.
     vec3 glow = mix(uBlue, uColor, smoothstep(0.5, 0.15, d));
-    vec3 white = mix(uColor, vec3(0.85, 0.98, 1.0), 0.3);
-    vec3 color = mix(glow, white, core * (0.35 + 0.5 * vWeight));
+    vec3 white = mix(uColor, vec3(0.85, 0.98, 1.0), 0.18);
+    vec3 color = mix(glow, white, core * (0.25 + 0.45 * vWeight));
     gl_FragColor = vec4(color * (0.9 + 0.6 * vWeight), alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -203,7 +203,7 @@ export const geographicLineFragment = `
   void main() {
     float close = 1.0 - smoothstep(1.1, 3.5, vDistance);
     float coast = 0.72 + 0.1 * uDetail;
-    float border = 0.6 + 0.08 * uDetail + 0.06 * close;
+    float border = 0.3 + 0.04 * uDetail + 0.03 * close;
     float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront) * uGlow;
     gl_FragColor = vec4(uColor, alpha);
     #include <colorspace_fragment>
