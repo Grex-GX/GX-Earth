@@ -2,6 +2,8 @@ import { GESTURE_CONFIG } from "./gesture-config";
 import type { GestureConfig } from "./gesture-config";
 import {
   extendedFingerCount,
+  fingerExtension,
+  fingertipPalmDistance,
   handOpenness,
   handScale,
   palmCentre,
@@ -47,6 +49,12 @@ export function zoomTarget(openness: number, c: GestureConfig): number {
     return -Math.min(1, (c.zoomOutStart - openness) / (c.zoomOutStart - c.zoomOutFull));
   }
   return 0;
+}
+
+// Fist → full zoom-out; C-shape (fingertips farther from the palm) → gentle zoom-out.
+export function closedZoomTarget(tipPalm: number, c: GestureConfig): number {
+  const t = Math.min(1, Math.max(0, (c.closedStart - tipPalm) / (c.closedStart - c.closedFull)));
+  return -(c.closedGentle + (1 - c.closedGentle) * t);
 }
 
 export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): GestureMachine {
@@ -275,9 +283,24 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
       // Pinch has priority. Release is an immediate neutral frame with zero motion.
       // Raw thumb/index distance keeps taps responsive; on/off hysteresis rejects noise.
       const pd = pinchDistance(frame.landmarks);
+      // A fist also brings thumb and index together: pinch requires the other fingers extended.
+      let others = 0;
+      for (let finger = 1; finger < 4; finger += 1) {
+        // Raw landmarks, like the pinch distance, so a fast curl cannot lag into a pinch.
+        others +=
+          fingerExtension(hand, finger) >= 0.45 && fingerExtension(frame.landmarks, finger) >= 0.45
+            ? 1
+            : 0;
+      }
+      const pinchPose = others >= c.pinchMinOtherFingers;
       let doublePinch = false;
       let releasedPinch = false;
-      if (!pinched && pd < c.pinchOn) {
+      if (pinched && !pinchPose) {
+        // Curling into a fist ends the pinch without counting as a tap.
+        pinched = false;
+        releasedPinch = true;
+        lastTapWasShort = false;
+      } else if (!pinched && pinchPose && pd < c.pinchOn) {
         pinched = true;
         pinchStart = nowMs;
         suppressPinchRotate = false;
@@ -386,20 +409,18 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         candidateFrames = 0;
       }
 
-      // Only four extended fingers can zoom. This rejects fists and two/three
-      // finger poses; spread hysteresis prevents boundary flicker.
+      // Zoom in: four extended, spread fingers. Zoom out: no extended finger and
+      // fingertips near the palm (fist or C-shape). Anything between does nothing.
       const fingers = extendedFingerCount(hand);
+      const tipPalm = fingertipPalmDistance(hand);
       let desired: GestureName = "none";
-      if (fingers === 4 && nowMs - swipeEnded >= c.zoomFreezeAfterSwipeMs) {
-        if (state === "zoom-in" && openness > c.zoomInStop) {
-          desired = "zoom-in";
-        } else if (state === "zoom-out" && openness < c.zoomOutStop) {
-          desired = "zoom-out";
-        } else if (openness >= c.zoomInStart) {
-          desired = "zoom-in";
-        } else if (openness <= c.zoomOutStart) {
-          desired = "zoom-out";
-        }
+      const zoomAllowed = nowMs - swipeEnded >= c.zoomFreezeAfterSwipeMs;
+      const opened = state === "zoom-in" ? openness > c.zoomInStop : openness >= c.zoomInStart;
+      const closed = state === "zoom-out" ? tipPalm < c.closedStop : tipPalm <= c.closedStart;
+      if (zoomAllowed && fingers === 4 && opened) {
+        desired = "zoom-in";
+      } else if (zoomAllowed && fingers === 0 && closed) {
+        desired = "zoom-out";
       }
 
       if (desired === state) {
@@ -420,7 +441,8 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
       }
 
       if (state === "zoom-in" || state === "zoom-out") {
-        const target = zoomTarget(openness, c);
+        const target =
+          state === "zoom-in" ? Math.max(0, zoomTarget(openness, c)) : closedZoomTarget(tipPalm, c);
         zoom += (target - zoom) * (1 - Math.exp(-c.zoomEase * dt));
         return output("active", state, {
           confidence: frame.confidence,

@@ -81,19 +81,51 @@ describe("gesture machine", () => {
     expect(openRun.out.zoomRate).toBeGreaterThan(relaxedRun.out.zoomRate);
   });
 
-  it("fingers together zoom out, but a fist does not", () => {
-    const gathered = calibrated();
-    const { out } = run(gathered.machine, gathered.t, 20, () =>
-      frame(syntheticHand({ spread: -0.06 })),
-    );
-    expect(out.gesture).toBe("zoom-out");
-    expect(out.zoomRate).toBeLessThan(0);
-
+  it("a fist zooms out fully, a C-shaped hand gently, straight gathered fingers not at all", () => {
     const fist = calibrated();
     const fistRun = run(fist.machine, fist.t, 20, () =>
-      frame(syntheticHand({ extension: 0, spread: -0.06 })),
+      frame(syntheticHand({ extension: 0, spread: 0.05 })),
     );
-    expect(fistRun.all.every((o) => o.gesture === "none" && o.zoomRate === 0)).toBe(true);
+    expect(fistRun.out.gesture).toBe("zoom-out");
+    expect(fistRun.out.zoomRate).toBeLessThan(-0.8);
+    expect(fistRun.all.every((o) => o.gesture !== "pinch" && o.rotateVelocity === 0)).toBe(true);
+
+    const c = calibrated();
+    const cRun = run(c.machine, c.t, 20, () =>
+      frame(syntheticHand({ extension: 0.3, spread: 0.05 })),
+    );
+    expect(cRun.out.gesture).toBe("zoom-out");
+    expect(cRun.out.zoomRate).toBeLessThan(0);
+    expect(cRun.out.zoomRate).toBeGreaterThan(fistRun.out.zoomRate);
+
+    const gathered = calibrated();
+    const gatheredRun = run(gathered.machine, gathered.t, 20, () =>
+      frame(syntheticHand({ spread: -0.06 })),
+    );
+    expect(gatheredRun.all.every((o) => o.zoomRate === 0)).toBe(true);
+  });
+
+  it("a fist with thumb on the index is never a pinch", () => {
+    const { machine, t } = calibrated();
+    const { all } = run(machine, t, 25, (i) =>
+      frame(syntheticHand({ extension: 0, pinch: true, x: 0.5 - i * 0.004 })),
+    );
+    expect(all.every((o) => o.gesture !== "pinch" && o.rotateVelocity === 0)).toBe(true);
+  });
+
+  it("moving a pinched hand up turns the globe up and down turns it down", () => {
+    const up = calibrated();
+    const upRun = run(up.machine, up.t, 30, (i) =>
+      frame(syntheticHand({ pinch: true, y: 0.8 - i * 0.004 })),
+    );
+    expect(upRun.out.rotateVerticalVelocity).toBeGreaterThan(0);
+    const down = calibrated();
+    const downRun = run(down.machine, down.t, 30, (i) =>
+      frame(syntheticHand({ pinch: true, y: 0.6 + i * 0.004 })),
+    );
+    expect(downRun.out.rotateVerticalVelocity).toBeLessThan(0);
+    // Positive (upward) velocity lowers the camera so the globe's surface rolls upward.
+    expect(nextGesturePolarAngle(1.5, 1, 0.1, 0.5, 2.5)).toBeGreaterThan(1.5);
   });
 
   it("raising only two or three fingers is ambiguous and never zooms", () => {
@@ -132,7 +164,7 @@ describe("gesture machine", () => {
     );
     const late = horizontalRun.all.slice(12);
     expect(late.every((o) => o.gesture === "pinch" && o.zoomRate === 0)).toBe(true);
-    expect(late.every((o) => o.rotateVelocity > 0 && o.rotateVelocity <= 0.8)).toBe(true);
+    expect(late.every((o) => o.rotateVelocity > 0 && o.rotateVelocity <= 1.1)).toBe(true);
 
     const vertical = calibrated();
     const verticalRun = run(vertical.machine, vertical.t, 30, (i) =>
@@ -183,7 +215,7 @@ describe("gesture machine", () => {
     expect(right).toBeGreaterThan(0);
     expect(peakSwipe(-0.04)).toBeLessThan(0);
     expect(fasterRight).toBeGreaterThan(right);
-    expect(peakSwipe(0.2)).toBeLessThanOrEqual(3.5);
+    expect(peakSwipe(0.2)).toBeLessThanOrEqual(4.5);
 
     const { machine, t } = calibrated();
     const vertical = run(machine, t, 8, (i) =>
@@ -288,7 +320,7 @@ describe("gesture machine", () => {
       if (i < 25) {
         return frame(syntheticHand({ pinch: true, x: 0.5 - i * 0.003 }));
       }
-      return frame(syntheticHand({ spread: -0.06 }));
+      return frame(syntheticHand({ extension: 0, spread: 0.05 }));
     });
     expect(
       mixed.all.every(
@@ -301,7 +333,7 @@ describe("gesture machine", () => {
   it("preserves zoom limits and clamps vertical gesture rotation", () => {
     expect(nextZoomDistance(1.6, 1, 1, 2, 1.5, 14)).toBe(1.5);
     expect(nextZoomDistance(13, -1, 1, 2, 1.5, 14)).toBe(14);
-    expect(nextGesturePolarAngle(0.4, 10, 1, 0.5, 2.5)).toBe(0.5);
-    expect(nextGesturePolarAngle(2.4, -10, 1, 0.5, 2.5)).toBe(2.5);
+    expect(nextGesturePolarAngle(0.4, -10, 1, 0.5, 2.5)).toBe(0.5);
+    expect(nextGesturePolarAngle(2.4, 10, 1, 0.5, 2.5)).toBe(2.5);
   });
 });

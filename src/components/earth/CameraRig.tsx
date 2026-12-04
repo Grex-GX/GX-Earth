@@ -24,7 +24,7 @@ import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
 import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 
-const GESTURE_ZOOM_SPEED = 0.9;
+const GESTURE_ZOOM_SPEED = 1.3;
 const GESTURE_MIN_POLAR = Math.PI * 0.18;
 const GESTURE_MAX_POLAR = Math.PI * 0.82;
 const orbit = new Spherical();

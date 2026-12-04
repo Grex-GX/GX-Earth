@@ -48,5 +48,5 @@ export function nextGesturePolarAngle(
   min: number,
   max: number,
 ): number {
-  return Math.min(max, Math.max(min, phi - verticalVelocity * dt));
+  return Math.min(max, Math.max(min, phi + verticalVelocity * dt));
 }

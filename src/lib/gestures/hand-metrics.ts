@@ -103,3 +103,16 @@ export function handOpenness(hand: ReadonlyArray<Landmark>): number {
   const spread = clamp01((gap - 0.2) / (0.5 - 0.2));
   return spread * (0.6 + 0.4 * extension);
 }
+
+// Mean fingertip-to-palm-centre distance in hand sizes: low for a fist, middle
+// for a C-shaped hand, high for an open hand.
+export function fingertipPalmDistance(hand: ReadonlyArray<Landmark>): number {
+  const scale = handScale(hand);
+  const palm = palmCentre(hand);
+  let total = 0;
+  for (const tip of TIPS) {
+    const p = point(hand, tip);
+    total += Math.hypot(p.x - palm.x, p.y - palm.y) / scale;
+  }
+  return total / TIPS.length;
+}
