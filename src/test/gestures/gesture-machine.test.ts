@@ -81,14 +81,12 @@ describe("gesture machine", () => {
     expect(openRun.out.zoomRate).toBeGreaterThan(relaxedRun.out.zoomRate);
   });
 
-  it("a fist zooms out fully, a C-shaped hand gently, straight gathered fingers not at all", () => {
+  it("a fist is neutral and a C-shaped hand zooms out", () => {
     const fist = calibrated();
     const fistRun = run(fist.machine, fist.t, 20, () =>
       frame(syntheticHand({ extension: 0, spread: 0.05 })),
     );
-    expect(fistRun.out.gesture).toBe("zoom-out");
-    expect(fistRun.out.zoomRate).toBeLessThan(-0.8);
-    expect(fistRun.all.every((o) => o.gesture !== "pinch" && o.rotateVelocity === 0)).toBe(true);
+    expect(fistRun.all.every((o) => o.gesture === "none" && o.zoomRate === 0)).toBe(true);
 
     const c = calibrated();
     const cRun = run(c.machine, c.t, 20, () =>
@@ -96,7 +94,6 @@ describe("gesture machine", () => {
     );
     expect(cRun.out.gesture).toBe("zoom-out");
     expect(cRun.out.zoomRate).toBeLessThan(0);
-    expect(cRun.out.zoomRate).toBeGreaterThan(fistRun.out.zoomRate);
 
     const gathered = calibrated();
     const gatheredRun = run(gathered.machine, gathered.t, 20, () =>
@@ -320,7 +317,7 @@ describe("gesture machine", () => {
       if (i < 25) {
         return frame(syntheticHand({ pinch: true, x: 0.5 - i * 0.003 }));
       }
-      return frame(syntheticHand({ extension: 0, spread: 0.05 }));
+      return frame(syntheticHand({ extension: 0.3, spread: 0.05 }));
     });
     expect(
       mixed.all.every(
