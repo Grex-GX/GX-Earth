@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
 import cityDataset from "@/assets/earth-cities.bin.asset.json";
-import { CITY_CORE, CITY_CYAN, CITY_HALO, CITY_POINT_DENSITY } from "@/lib/earth-config";
+import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
 import { expandCityClusters } from "@/lib/city-clusters";
 import { decodeCityLights } from "@/lib/city-lights";
 import type { CityLightData } from "@/lib/city-lights";
@@ -23,7 +23,6 @@ export function CityLights({
   onLoaded: () => void;
 }): ReactElement | null {
   const [cities, setCities] = useState<CityLightData | null>(null);
-  const [footprint, setFootprint] = useState<CityLightData | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     async function load(): Promise<void> {
@@ -34,13 +33,7 @@ export function CityLights({
         }
         const decoded = decodeCityLights(await response.arrayBuffer());
         if (!controller.signal.aborted) {
-          setFootprint(expandCityClusters(decoded, compact ? 16 : 48));
-          setCities(
-            expandCityClusters(
-              decoded,
-              compact ? CITY_POINT_DENSITY.mobile : CITY_POINT_DENSITY.desktop,
-            ),
-          );
+          setCities(expandCityClusters(decoded, compact ? 16 : 48));
           onLoaded();
         }
       } catch {
@@ -71,9 +64,8 @@ export function CityLights({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
       uScale: shared.uScale,
-      uColor: colorUniform(CITY_CYAN),
-      uCore: colorUniform(CITY_CORE),
-      uBlue: colorUniform(CITY_HALO),
+      uColor: colorUniform(HOLO_CYAN),
+      uBlue: colorUniform(HOLO_BLUE),
     }),
     [shared],
   );
@@ -84,12 +76,12 @@ export function CityLights({
     [geometry],
   );
 
-  if (geometry === null || cities === null || footprint === null) {
+  if (geometry === null || cities === null) {
     return null;
   }
   return (
     <>
-      <MetropolitanGlow cities={footprint} compact={compact} shared={shared} />
+      <MetropolitanGlow cities={cities} compact={compact} shared={shared} />
       <points geometry={geometry} renderOrder={5} frustumCulled={false}>
         <shaderMaterial
           vertexShader={cityLightVertex}

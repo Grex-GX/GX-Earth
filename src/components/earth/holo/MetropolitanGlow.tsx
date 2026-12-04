@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
 import type { CityLightData } from "@/lib/city-lights";
-import { CITY_CORE, CITY_CYAN, CITY_HALO } from "@/lib/earth-config";
+import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
 import { createMetropolitanFields } from "@/lib/metropolitan-fields";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
@@ -27,7 +27,6 @@ const vertexShader = `
 const fragmentShader = `
   uniform vec3 uColor;
   uniform vec3 uBlue;
-  uniform vec3 uCore;
   uniform float uDetail;
   varying float vStrength;
   varying float vFacing;
@@ -36,9 +35,9 @@ const fragmentShader = `
     float edge = 1.0 - smoothstep(0.65, 1.0, d);
     float field = exp(-d * d * 6.0);
     float halo = exp(-d * d * 3.5) * 0.16;
-    vec3 core = mix(uColor, uCore, 0.42);
+    vec3 core = mix(uColor, vec3(0.8, 0.97, 1.0), 0.22);
     vec3 color = mix(uBlue, mix(uColor, core, field), sqrt(field));
-    float alpha = (field + halo) * edge * vStrength * 0.48;
+    float alpha = (field + halo) * edge * vStrength * 0.72;
     alpha *= mix(0.025, 1.0, vFacing) * mix(0.55, 1.0, uDetail);
     gl_FragColor = vec4(color, alpha);
   }
@@ -66,9 +65,8 @@ export function MetropolitanGlow({
     () => ({
       uScale: shared.uScale,
       uDetail: shared.uDetail,
-      uColor: colorUniform(CITY_CYAN),
-      uCore: colorUniform(CITY_CORE),
-      uBlue: colorUniform(CITY_HALO),
+      uColor: colorUniform(HOLO_CYAN),
+      uBlue: colorUniform(HOLO_BLUE),
     }),
     [shared],
   );

@@ -39,10 +39,6 @@ export function fitDistance(fill: number, aspect: number): number {
 export const DETAIL_EASE = 1.8;
 export const HOLO_CYAN = "#00c8ff";
 export const HOLO_BLUE = "#168bff";
-export const CITY_CYAN = "#59dcf2";
-export const CITY_CORE = "#b4f3f8";
-export const CITY_HALO = "#399bcc";
-export const CITY_POINT_DENSITY = { desktop: 22, mobile: 9 };
 export const LAND_DOT_SIZE = 0.0018;
 export const OCEAN_DOT_SIZE = 0.0045;
 // Share of land dots shown on landing.

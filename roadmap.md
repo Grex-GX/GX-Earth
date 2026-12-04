@@ -1,10 +1,4 @@
-# GX SPACE Iteration 3
-- [x] Remove the external atmospheric halo per the latest request; retain the thin cyan rim.
-- [x] Balance point density and cyan-white metropolitan lighting without changing oceans or geography.
-- [x] Add configurable 29-city, 42-route global network with anchored nodes, great-circle paths and staggered pulses.
-- [x] Verify desktop/global, China, Europe, North America, mobile, controls and reduced motion; run lint/tests and preview checks, deliver screenshots and limitations.
-
-## GX SPACE Iteration 2.2
+# GX SPACE Iteration 2.2
 - [x] Add population-weighted metropolitan gradient fields while retaining all existing city points and geography.
 - [x] Verify full globe, medium/close China, Japan, Europe, mobile, reduced motion, mouse/zoom/navigation, lint/tests and preview; deliver screenshots and report with physical-device and touch/pinch limits.
 
