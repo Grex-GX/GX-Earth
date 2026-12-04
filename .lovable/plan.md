@@ -25,15 +25,15 @@ Add webcam hand control for the existing Earth, without touching its look, HUD o
 1. Tracking off/lost → no input.
 2. Pinch (thumb–index tip distance relative to hand size, with separate on/off thresholds): blocks zoom. Holding pinch + moving horizontally rotates the Earth slowly and precisely. Release stops.
    Double pinch: two pinches each shorter than ~250 ms with a real release between, second starting within ~380 ms (adjustable). Rotation from those brief pinches is suppressed. Triggers the selection hook: there are no selectable cities/regions yet, so today it only shows the feedback flash and does nothing else; the hook is ready for future targets.
-3. Fast swipe (palm-centre horizontal speed above a threshold, not pinching): spins the Earth in the same direction, proportional to speed, capped at a max; decelerates with inertia when the hand stops. Zoom is frozen during and shortly after a swipe.
-4. Zoom: continuous openness 0..1 from fingertip spread and fingertip-to-palm distances, relative to the calibrated neutral. Above neutral + dead zone → zoom in, stronger the more open; below → zoom out, stronger the closer the fingers. Relaxed/semi-open hands count. Smoothly eased, never jumps; stops at existing zoom limits.
+3. Fast swipe (palm-centre horizontal speed above a threshold, any finger pose; only an active pinch takes precedence): spins the Earth in the same direction, proportional to speed, capped at a max; decelerates with inertia when the hand stops. Zoom is frozen during and shortly after a swipe.
+4. Zoom: continuous openness 0..1 from fingertip spread and fingertip-to-palm distances. Calibration only adjusts for hand size; the neutral band is narrow and sits just below a relaxed hand, so relaxed/semi-open hands already zoom in gently and zoom grows progressively up to a fully open hand. Fingers together → zoom out, stronger the closer they are. Smoothly eased, never jumps; stops at existing zoom limits.
 5. Neutral → nothing.
 Landmarks are smoothed with an adaptive filter (light smoothing when moving fast so swipes don't lag). Left and right hands both work; confidence below a threshold counts as lost.
 
 ## Earth integration
 - Gesture rotation turns the camera around the Earth through the existing OrbitControls (same object mouse drag uses), so there is no second camera state; zoom changes the same camera distance clamped to the existing min/max.
 - While a gesture is driving, the shared `interacting` flag pauses auto-spin, exactly like a mouse drag; it resumes after.
-- While gesture control is active, mouse/touch dragging is ignored over the canvas to avoid conflicts; the buttons still work. Stopping tracking restores them.
+- Mouse and touch stay enabled while tracking. Last input wins: when you touch, drag or scroll, gesture input pauses at once (shown as PHYSICAL CONTROL in the panel) and resumes ~1 s after the physical input ends. No simultaneous conflicting inputs, no need to stop the camera to switch.
 - The landing/explore camera transitions keep their priority: gestures are ignored while a transition is easing.
 
 ## Testing
@@ -51,6 +51,6 @@ Physical webcam: I cannot test it here (no real camera or hand in the sandbox). 
 - `src/lib/gestures/gesture-input.ts`: a plain mutable object `{ rotateVelocity, zoomRate, active }` shared by ref — the tracker writes, `CameraRig` reads in its existing useFrame. No per-frame React state.
 - `src/components/gesture/useHandTracker.ts`: getUserMedia, one requestVideoFrameCallback loop, adaptive resolution (640×480 → 320×240), full cleanup; React state updated only when status/gesture label changes (confidence throttled to ~4 Hz).
 - `src/components/gesture/GesturePanel.tsx` UI.
-- Edited: `CameraRig.tsx` (apply gesture input via OrbitControls azimuth + clamped distance; disable controls' pointer input while gestures active), `EarthScene.tsx` / `index.tsx` (pass the shared input ref), `ExplorationOverlay.tsx` (mount panel), `AGENTS.md`, project memory (hand tracking now in scope), `roadmap.md`.
+- Edited: `CameraRig.tsx` (apply gesture input via OrbitControls azimuth + clamped distance; pause gesture input while OrbitControls reports physical interaction), `EarthScene.tsx` / `index.tsx` (pass the shared input ref), `ExplorationOverlay.tsx` (mount panel), `AGENTS.md`, project memory (hand tracking now in scope), `roadmap.md`.
 - Tests in `src/test/gestures/*.test.ts` with synthetic 21-landmark hands.
 - Not touched: shaders, city lights, ocean, borders, atmosphere, orbits, HUD layout.
