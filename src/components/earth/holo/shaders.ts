@@ -43,15 +43,21 @@ export const geographicFragment = `
     float scan = pow(0.5 + 0.5 * sin(p.y * 340.0 + uTime * 0.2), 18.0);
     float twinkle = 0.94 + 0.06 * sin(uTime * 0.6 + grain * 12.0);
     float detail = 0.65 + 0.35 * uDetail;
-    float rear = mix(0.32, 1.0, front);
-    vec3 ocean = mix(uBlue, uCyan, 0.18) * (0.035 + rim * 0.07);
+    float rear = mix(0.38, 1.0, front);
+    vec3 ocean = mix(uBlue, uCyan, 0.12) * (0.105 + rim * 0.095);
     vec3 surface = mix(uBlue, uCyan, 0.55) * land *
-                   (0.27 + textile * 0.17 * detail + scan * 0.012);
-    vec3 lines = uCyan * (coast * 0.65 + border * (0.045 + 0.08 * uDetail));
-    vec3 urban = mix(uCyan, vec3(0.62, 0.88, 1.0), pow(city, 4.0) * 0.3) *
-                 pow(city, 1.2) * (1.8 + 0.6 * uDetail) * twinkle;
-    float alpha = mix(0.14, 0.27, land) + coast * 0.3 + city * 0.45;
-    alpha *= mix(0.5, 1.0, front);
+                   (0.34 + textile * 0.14 * detail + scan * 0.012);
+    // The atlas supplies soft edge light; high-resolution vector lines supply the sharp core.
+    vec3 lines = uCyan * (coast * 0.16 + border * 0.025);
+    vec2 texel = vec2(1.0 / 2048.0, 1.0 / 1024.0);
+    float cityHalo = (texture2D(uAtlas, uv + vec2(texel.x, 0.0)).a +
+                      texture2D(uAtlas, uv - vec2(texel.x, 0.0)).a +
+                      texture2D(uAtlas, uv + vec2(0.0, texel.y)).a +
+                      texture2D(uAtlas, uv - vec2(0.0, texel.y)).a) * 0.25;
+    vec3 urban = mix(uBlue, uCyan, 0.8) *
+                 (pow(city, 0.92) * (2.6 + 0.8 * uDetail) + cityHalo * 0.4) * twinkle;
+    float alpha = mix(0.24, 0.32, land) + coast * 0.08 + city * 0.42;
+    alpha *= mix(0.55, 1.0, front);
     // Bright emission is retained without opaque land; rear light is attenuated twice.
     gl_FragColor = vec4((ocean + surface + lines + urban) * rear, alpha);
     #include <tonemapping_fragment>
@@ -135,8 +141,59 @@ export const pulseLineFragment = `
   void main() {
     float p = fract(vT - uTime * uSpeed);
     float pulse = pow(1.0 - p, 8.0);
-    float a = (0.06 + pulse * 0.42) * (0.3 + 0.7 * uDetail) * mix(0.2, 1.0, vFront);
+    float a = (0.13 + pulse * 0.48) * (0.15 + 0.85 * uDetail) * mix(0.12, 1.0, vFront);
     gl_FragColor = vec4(uColor * (1.0 + pulse), a);
+  }
+`;
+
+export const geographicLineVertex = `
+  varying float vFront;
+  varying float vDistance;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vFront = smoothstep(-0.12, 0.18, dot(normalize(normalMatrix * position), normalize(-mv.xyz)));
+    vDistance = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+export const geographicLineFragment = `
+  uniform vec3 uColor;
+  uniform float uDetail;
+  uniform float uBorder;
+  varying float vFront;
+  varying float vDistance;
+  void main() {
+    float close = 1.0 - smoothstep(1.1, 3.5, vDistance);
+    float coast = 0.48 + 0.1 * uDetail;
+    float border = 0.09 + 0.065 * uDetail + 0.09 * close;
+    float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront);
+    gl_FragColor = vec4(uColor, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+
+export const endpointVertex = `
+  uniform float uScale;
+  varying float vAlpha;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    float facing = dot(normalize(normalMatrix * position), normalize(-mv.xyz));
+    vAlpha = mix(0.12, 1.0, smoothstep(-0.12, 0.2, facing));
+    gl_PointSize = clamp(0.009 * uScale / -mv.z, 2.5, 12.0);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+export const endpointFragment = `
+  uniform vec3 uColor;
+  uniform float uDetail;
+  varying float vAlpha;
+  void main() {
+    float d = length(gl_PointCoord - 0.5);
+    float core = 1.0 - smoothstep(0.05, 0.2, d);
+    float halo = exp(-d * d * 18.0) * (1.0 - smoothstep(0.35, 0.5, d));
+    gl_FragColor = vec4(uColor, (core * 0.7 + halo * 0.35) * vAlpha * uDetail);
   }
 `;
 

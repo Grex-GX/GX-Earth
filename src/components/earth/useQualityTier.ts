@@ -17,7 +17,7 @@ export type QualityTier = {
 const DESKTOP: QualityTier = {
   maxDpr: 1.75,
   antialias: true,
-  segments: 64,
+  segments: 96,
   stars: 2500,
   landTotal: 36_000,
   oceanTotal: 9000,
@@ -27,7 +27,7 @@ const DESKTOP: QualityTier = {
 const MOBILE: QualityTier = {
   maxDpr: 1.25,
   antialias: false,
-  segments: 48,
+  segments: 64,
   stars: 900,
   landTotal: 14_000,
   oceanTotal: 4000,

@@ -3,7 +3,8 @@ import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Vector3 } from "three";
 
 import { latLngToVector } from "@/lib/land-sampling";
-import { pulseLineFragment, pulseLineVertex } from "./shaders";
+import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { endpointFragment, endpointVertex, pulseLineFragment, pulseLineVertex } from "./shaders";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
 
@@ -54,6 +55,24 @@ function buildConnections(): BufferGeometry {
   return finish(pts, ts);
 }
 
+function buildEndpoints(): BufferGeometry {
+  const cities = new Set<string>();
+  const positions: Array<number> = [];
+  for (const [la, lo, lb, lob] of ROUTES) {
+    for (const [lat, lng] of [[la, lo], [lb, lob]]) {
+      if (lat === undefined || lng === undefined) { continue; }
+      const key = `${lat},${lng}`;
+      if (cities.has(key)) { continue; }
+      cities.add(key);
+      const point = toVec(lat, lng, 1.006);
+      positions.push(point.x, point.y, point.z);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  return geometry;
+}
+
 function buildOrbits(): BufferGeometry {
   const pts: Array<number> = [];
   const ts: Array<number> = [];
@@ -99,7 +118,7 @@ export function PulseLines({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
       uSpeed: { value: kind === "connections" ? 0.45 : 0.08 },
-      uColor: colorUniform(kind === "connections" ? "#7fe6ff" : "#2f9bff"),
+      uColor: colorUniform(kind === "connections" ? HOLO_CYAN : HOLO_BLUE),
     }),
     [shared, kind],
   );
@@ -109,16 +128,28 @@ export function PulseLines({
     },
     [geometry],
   );
+  const endpoints = useMemo(buildEndpoints, []);
+  const endpointUniforms = useMemo(() => ({
+    uColor: colorUniform(HOLO_CYAN), uDetail: shared.uDetail, uScale: shared.uScale,
+  }), [shared]);
+  useEffect(() => () => { endpoints.dispose(); }, [endpoints]);
   return (
-    <lineSegments geometry={geometry} frustumCulled={false}>
+    <group>
+    <lineSegments geometry={geometry} renderOrder={5} frustumCulled={false}>
       <shaderMaterial
         vertexShader={pulseLineVertex}
         fragmentShader={pulseLineFragment}
         uniforms={uniforms}
         transparent
         depthWrite={false}
+        depthTest={false}
         blending={AdditiveBlending}
       />
     </lineSegments>
+    {kind === "connections" ? <points geometry={endpoints} renderOrder={5}>
+      <shaderMaterial vertexShader={endpointVertex} fragmentShader={endpointFragment}
+        uniforms={endpointUniforms} blending={AdditiveBlending} transparent depthWrite={false} />
+    </points> : null}
+    </group>
   );
 }

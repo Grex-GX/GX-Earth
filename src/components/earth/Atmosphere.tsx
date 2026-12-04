@@ -23,9 +23,9 @@ const haloFragment = `
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
-    float d = -dot(vNormal, vView);
-    float i = 1.0 - smoothstep(0.0, 0.45, d);
-    gl_FragColor = vec4(uColor, i * i * 0.10);
+    float d = -dot(normalize(vNormal), normalize(vView));
+    float i = 1.0 - smoothstep(0.0, 0.38, d);
+    gl_FragColor = vec4(uColor, i * i * 0.30);
     #include <colorspace_fragment>
   }
 `;
@@ -36,10 +36,10 @@ const rimFragment = `
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
-    float d = dot(vNormal, vView);
-    float i = pow(1.0 - clamp(d, 0.0, 1.0), 6.0);
+    float d = dot(normalize(vNormal), normalize(vView));
+    float i = pow(1.0 - clamp(d, 0.0, 1.0), 8.0);
     float breath = 0.97 + 0.03 * sin(uTime * 0.35);
-    gl_FragColor = vec4(uColor * breath, i * 0.65);
+    gl_FragColor = vec4(uColor * breath * 1.65, i * 0.95);
     #include <colorspace_fragment>
   }
 `;
@@ -61,7 +61,7 @@ export function Atmosphere({
   );
   return (
     <group>
-      <mesh renderOrder={6} scale={1.065}>
+      <mesh renderOrder={6} scale={1.035}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}
@@ -73,7 +73,7 @@ export function Atmosphere({
           depthWrite={false}
         />
       </mesh>
-      <mesh renderOrder={6} scale={1.009}>
+      <mesh renderOrder={6} scale={1.006}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}

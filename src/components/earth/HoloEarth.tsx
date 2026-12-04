@@ -20,6 +20,7 @@ import { Atmosphere } from "./Atmosphere";
 import { DotLayer } from "./holo/DotLayer";
 import { FloatingParticles } from "./holo/FloatingParticles";
 import { GeographicSurface } from "./holo/GeographicSurface";
+import { GeographicContours } from "./holo/GeographicContours";
 import { GridLines } from "./holo/GridLines";
 import { HoloShells } from "./holo/HoloShells";
 import { OrbitalSystem } from "./holo/OrbitalSystem";
@@ -65,9 +66,13 @@ export function HoloEarth({
   const spin = useRef<Group>(null);
   const reported = useRef(false);
   const surfaceLoaded = useRef(false);
+  const contoursLoaded = useRef(false);
   const sceneState = useThree();
   const handleSurfaceLoaded = useCallback((): void => {
     surfaceLoaded.current = true;
+  }, []);
+  const handleContoursLoaded = useCallback((): void => {
+    contoursLoaded.current = true;
   }, []);
 
   useEffect(() => {
@@ -112,7 +117,7 @@ export function HoloEarth({
         tier.reducedMotion,
       );
     }
-    if (mask !== null && surfaceLoaded.current && !reported.current) {
+    if (mask !== null && surfaceLoaded.current && contoursLoaded.current && !reported.current) {
       reported.current = true;
       onReady();
     }
@@ -126,6 +131,7 @@ export function HoloEarth({
           segments={tier.segments}
           onLoaded={handleSurfaceLoaded}
         />
+        <GeographicContours shared={shared} compact={tier.segments < 90} onLoaded={handleContoursLoaded} />
         <HoloShells shared={shared} segments={tier.segments} geodesic={false} />
         <GridLines shared={shared} fine={extras} />
         {mask === null ? null : (

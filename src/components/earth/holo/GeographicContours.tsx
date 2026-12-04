@@ -1,0 +1,64 @@
+import { useEffect, useMemo, useState } from "react";
+import type { ReactElement } from "react";
+import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
+
+import desktop from "@/assets/earth-boundaries-desktop.bin.asset.json";
+import mobile from "@/assets/earth-boundaries-mobile.bin.asset.json";
+import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { decodeGeographicLines } from "@/lib/geographic-lines";
+import type { GeographicLines } from "@/lib/geographic-lines";
+import { geographicLineFragment, geographicLineVertex } from "./shaders";
+import { colorUniform } from "./uniforms";
+import type { SharedUniforms } from "./uniforms";
+
+function Contour({ positions, border, shared }: {
+  positions: Float32Array;
+  border: boolean;
+  shared: SharedUniforms;
+}): ReactElement {
+  const geometry = useMemo(() => {
+    const result = new BufferGeometry();
+    result.setAttribute("position", new BufferAttribute(positions, 3));
+    return result;
+  }, [positions]);
+  const uniforms = useMemo(() => ({
+    uColor: colorUniform(border ? HOLO_BLUE : HOLO_CYAN),
+    uDetail: shared.uDetail,
+    uBorder: { value: border ? 1 : 0 },
+  }), [border, shared]);
+  useEffect(() => () => { geometry.dispose(); }, [geometry]);
+  return (
+    <lineSegments geometry={geometry} renderOrder={4} frustumCulled={false}>
+      <shaderMaterial vertexShader={geographicLineVertex} fragmentShader={geographicLineFragment}
+        uniforms={uniforms} blending={AdditiveBlending} transparent depthWrite={false} />
+    </lineSegments>
+  );
+}
+
+// Separate native 1:10m coastline and land-boundary datasets, never inferred from texture pixels.
+export function GeographicContours({ compact, shared, onLoaded }: {
+  compact: boolean;
+  shared: SharedUniforms;
+  onLoaded: () => void;
+}): ReactElement | null {
+  const [lines, setLines] = useState<GeographicLines | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load(): Promise<void> {
+      try {
+        const response = await fetch(compact ? mobile.url : desktop.url, { signal: controller.signal });
+        if (!response.ok) { throw new Error("Geographic data unavailable"); }
+        const decoded = decodeGeographicLines(await response.arrayBuffer(), compact);
+        if (!controller.signal.aborted) { setLines(decoded); onLoaded(); }
+      } catch {
+        // Retain the existing atlas geography if a boundary download is unavailable.
+        if (!controller.signal.aborted) { onLoaded(); }
+      }
+    }
+    void load();
+    return () => { controller.abort(); };
+  }, [compact, onLoaded]);
+  if (lines === null) { return null; }
+  return <group><Contour positions={lines.coasts} border={false} shared={shared} />
+    <Contour positions={lines.borders} border shared={shared} /></group>;
+}

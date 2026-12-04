@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
 import { latLngToVector } from "@/lib/land-sampling";
+import { HOLO_BLUE } from "@/lib/earth-config";
 import { gridFragment, pulseLineVertex } from "./shaders";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
@@ -73,7 +74,7 @@ function Grid({
     [geometry],
   );
   return (
-    <lineSegments geometry={geometry}>
+    <lineSegments geometry={geometry} renderOrder={4}>
       <shaderMaterial
         vertexShader={pulseLineVertex}
         fragmentShader={gridFragment}
@@ -95,10 +96,8 @@ export function GridLines({
 }): ReactElement {
   return (
     <group>
-      <Grid step={15} skip={0} base={0.045} gain={0.015} color="#168bff" shared={shared} />
-      {fine ? (
-        <Grid step={5} skip={15} base={0} gain={0.018} color="#168bff" shared={shared} />
-      ) : null}
+      <Grid step={30} skip={0} base={0.14} gain={0.035} color={HOLO_BLUE} shared={shared} />
+      <Grid step={fine ? 10 : 15} skip={30} base={0.035} gain={0.035} color={HOLO_BLUE} shared={shared} />
     </group>
   );
 }
