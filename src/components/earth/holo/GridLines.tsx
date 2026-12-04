@@ -97,7 +97,7 @@ export function GridLines({
   return (
     <group>
       <Grid step={30} skip={0} base={0.14} gain={0.035} color={HOLO_BLUE} shared={shared} />
-      <Grid step={fine ? 10 : 15} skip={30} base={0.035} gain={0.035} color={HOLO_BLUE} shared={shared} />
+      <Grid step={fine ? 10 : 15} skip={30} base={0.018} gain={0.018} color={HOLO_BLUE} shared={shared} />
     </group>
   );
 }

@@ -1,4 +1,11 @@
-# GX SPACE 3.2
+# GX SPACE 3.3
+- [x] Replace diffuse atlas city lighting with distinct population-weighted points from the existing 7,342 places.
+- [x] Strengthen the external atmosphere and slightly darken the translucent ocean.
+- [x] Reduce country-border and secondary-grid prominence without removing geographic detail.
+- [x] Make existing city arcs visible in both modes and connect Shanghai with New York and Madrid.
+- [x] Verify desktop, Europe close-up, mobile, connections, controls, lint, tests, and preview build; deliver screenshots and limitations.
+
+## Completed: GX SPACE 3.2
 - [x] Build translucent geographic surface with dim opposite-side detail, coastlines, borders, and population-weighted city lights.
 - [x] Refine atmosphere, grid, connections, and at most three discreet satellites without changing the HUD.
 - [x] Pause automatic spin during manual rotation; preserve navigation, zoom, reduced motion, and adaptive quality.

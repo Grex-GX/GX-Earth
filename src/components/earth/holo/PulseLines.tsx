@@ -3,22 +3,11 @@ import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Vector3 } from "three";
 
 import { latLngToVector } from "@/lib/land-sampling";
+import { CITY_ROUTES } from "@/lib/city-connections";
 import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
 import { endpointFragment, endpointVertex, pulseLineFragment, pulseLineVertex } from "./shaders";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
-
-// Lat/lng pairs (degrees) for the decorative "connections" between cities.
-const ROUTES: Array<[number, number, number, number]> = [
-  [51.5, -0.1, 30.0, 31.2],
-  [30.0, 31.2, -1.3, 36.8],
-  [48.9, 2.4, 6.5, 3.4],
-  [-33.9, 18.4, -1.3, 36.8],
-  [40.4, -3.7, 33.6, -7.6],
-  [55.8, 37.6, 25.2, 55.3],
-  [25.2, 55.3, 19.1, 72.9],
-  [6.5, 3.4, -4.3, 15.3],
-];
 
 function toVec(lat: number, lng: number, r: number): Vector3 {
   const [x, y, z] = latLngToVector((lat * Math.PI) / 180, (lng * Math.PI) / 180);
@@ -40,9 +29,9 @@ function addSegments(pts: Array<number>, ts: Array<number>, path: Array<Vector3>
 function buildConnections(): BufferGeometry {
   const pts: Array<number> = [];
   const ts: Array<number> = [];
-  for (const [la, lo, lb, lob] of ROUTES) {
-    const a = toVec(la, lo, 1);
-    const b = toVec(lb, lob, 1);
+  for (const route of CITY_ROUTES) {
+    const a = toVec(route.fromLat, route.fromLng, 1);
+    const b = toVec(route.toLat, route.toLng, 1);
     const path: Array<Vector3> = [];
     const lift = 0.04 + a.distanceTo(b) * 0.18;
     for (let i = 0; i <= 40; i++) {
@@ -58,8 +47,11 @@ function buildConnections(): BufferGeometry {
 function buildEndpoints(): BufferGeometry {
   const cities = new Set<string>();
   const positions: Array<number> = [];
-  for (const [la, lo, lb, lob] of ROUTES) {
-    for (const [lat, lng] of [[la, lo], [lb, lob]]) {
+  for (const route of CITY_ROUTES) {
+    for (const [lat, lng] of [
+      [route.fromLat, route.fromLng],
+      [route.toLat, route.toLng],
+    ]) {
       if (lat === undefined || lng === undefined) { continue; }
       const key = `${lat},${lng}`;
       if (cities.has(key)) { continue; }
@@ -117,7 +109,7 @@ export function PulseLines({
     () => ({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
-      uSpeed: { value: kind === "connections" ? 0.45 : 0.08 },
+      uSpeed: { value: kind === "connections" ? 0.24 : 0.08 },
       uColor: colorUniform(kind === "connections" ? HOLO_CYAN : HOLO_BLUE),
     }),
     [shared, kind],

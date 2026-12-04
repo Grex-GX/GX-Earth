@@ -17,6 +17,7 @@ import {
 import type { ExperienceMode } from "@/lib/earth-config";
 import { automaticRotationDelta } from "@/lib/earth-motion";
 import { Atmosphere } from "./Atmosphere";
+import { CityLights } from "./holo/CityLights";
 import { DotLayer } from "./holo/DotLayer";
 import { FloatingParticles } from "./holo/FloatingParticles";
 import { GeographicSurface } from "./holo/GeographicSurface";
@@ -67,12 +68,16 @@ export function HoloEarth({
   const reported = useRef(false);
   const surfaceLoaded = useRef(false);
   const contoursLoaded = useRef(false);
+  const citiesLoaded = useRef(false);
   const sceneState = useThree();
   const handleSurfaceLoaded = useCallback((): void => {
     surfaceLoaded.current = true;
   }, []);
   const handleContoursLoaded = useCallback((): void => {
     contoursLoaded.current = true;
+  }, []);
+  const handleCitiesLoaded = useCallback((): void => {
+    citiesLoaded.current = true;
   }, []);
 
   useEffect(() => {
@@ -117,7 +122,13 @@ export function HoloEarth({
         tier.reducedMotion,
       );
     }
-    if (mask !== null && surfaceLoaded.current && contoursLoaded.current && !reported.current) {
+    if (
+      mask !== null &&
+      surfaceLoaded.current &&
+      contoursLoaded.current &&
+      citiesLoaded.current &&
+      !reported.current
+    ) {
       reported.current = true;
       onReady();
     }
@@ -132,6 +143,7 @@ export function HoloEarth({
           onLoaded={handleSurfaceLoaded}
         />
         <GeographicContours shared={shared} compact={tier.segments < 90} onLoaded={handleContoursLoaded} />
+        <CityLights shared={shared} onLoaded={handleCitiesLoaded} />
         <HoloShells shared={shared} segments={tier.segments} geodesic={false} />
         <GridLines shared={shared} fine={extras} />
         {mask === null ? null : (
