@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
 import cityDataset from "@/assets/earth-cities.bin.asset.json";
-import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { HOLO_CYAN } from "@/lib/earth-config";
 import { expandCityClusters } from "@/lib/city-clusters";
 import { decodeCityLights } from "@/lib/city-lights";
 import type { CityLightData } from "@/lib/city-lights";
@@ -65,7 +65,7 @@ export function CityLights({
       uDetail: shared.uDetail,
       uScale: shared.uScale,
       uColor: colorUniform(HOLO_CYAN),
-      uBlue: colorUniform(HOLO_BLUE),
+      uBlue: colorUniform("#8FEAFF"),
     }),
     [shared],
   );

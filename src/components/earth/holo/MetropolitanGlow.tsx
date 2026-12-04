@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
 import type { CityLightData } from "@/lib/city-lights";
-import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { HOLO_CYAN } from "@/lib/earth-config";
 import { createMetropolitanFields } from "@/lib/metropolitan-fields";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
@@ -66,7 +66,7 @@ export function MetropolitanGlow({
       uScale: shared.uScale,
       uDetail: shared.uDetail,
       uColor: colorUniform(HOLO_CYAN),
-      uBlue: colorUniform(HOLO_BLUE),
+      uBlue: colorUniform("#8FEAFF"),
     }),
     [shared],
   );
