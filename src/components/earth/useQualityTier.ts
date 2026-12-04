@@ -19,9 +19,9 @@ const DESKTOP: QualityTier = {
   antialias: true,
   segments: 64,
   stars: 2500,
-  landTotal: 200_000,
+  landTotal: 36_000,
   oceanTotal: 9000,
-  particles: 1500,
+  particles: 120,
   reducedMotion: false,
 };
 const MOBILE: QualityTier = {
@@ -29,9 +29,9 @@ const MOBILE: QualityTier = {
   antialias: false,
   segments: 48,
   stars: 900,
-  landTotal: 76_000,
+  landTotal: 14_000,
   oceanTotal: 4000,
-  particles: 400,
+  particles: 40,
   reducedMotion: false,
 };
 

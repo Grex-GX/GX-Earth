@@ -1,5 +1,64 @@
 // GLSL for the holographic layers. Everything animates on the GPU from uTime.
 
+export const geographicVertex = `
+  varying vec3 vPosition;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    vPosition = position;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vView = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+export const geographicFragment = `
+  uniform sampler2D uAtlas;
+  uniform vec3 uCyan;
+  uniform vec3 uBlue;
+  uniform float uTime;
+  uniform float uDetail;
+  varying vec3 vPosition;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  void main() {
+    vec3 p = normalize(vPosition);
+    vec2 uv = vec2((atan(p.x, p.z) + 3.14159265) / 6.2831853,
+                   (asin(clamp(p.y, -1.0, 1.0)) + 1.57079633) / 3.14159265);
+    vec4 data = texture2D(uAtlas, uv);
+    float land = data.r;
+    float coast = data.g;
+    float border = data.b;
+    float city = data.a;
+    float front = gl_FrontFacing ? 1.0 : 0.0;
+    float facing = abs(dot(normalize(vNormal), normalize(vView)));
+    float rim = pow(1.0 - facing, 3.5);
+    // Stable fine digital grain, not large isolated point sprites.
+    float grain = hash(floor(uv * vec2(2300.0, 1150.0)));
+    float textile = smoothstep(0.7, 1.0, grain) * land;
+    float scan = pow(0.5 + 0.5 * sin(p.y * 340.0 + uTime * 0.2), 18.0);
+    float twinkle = 0.94 + 0.06 * sin(uTime * 0.6 + grain * 12.0);
+    float detail = 0.65 + 0.35 * uDetail;
+    float rear = mix(0.32, 1.0, front);
+    vec3 ocean = mix(uBlue, uCyan, 0.18) * (0.035 + rim * 0.07);
+    vec3 surface = mix(uBlue, uCyan, 0.55) * land *
+                   (0.27 + textile * 0.17 * detail + scan * 0.012);
+    vec3 lines = uCyan * (coast * 0.65 + border * (0.045 + 0.08 * uDetail));
+    vec3 urban = mix(uCyan, vec3(0.62, 0.88, 1.0), pow(city, 4.0) * 0.3) *
+                 pow(city, 1.2) * (1.8 + 0.6 * uDetail) * twinkle;
+    float alpha = mix(0.14, 0.27, land) + coast * 0.3 + city * 0.45;
+    alpha *= mix(0.5, 1.0, front);
+    // Bright emission is retained without opaque land; rear light is attenuated twice.
+    gl_FragColor = vec4((ocean + surface + lines + urban) * rear, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
 export const pointsVertex = `
   uniform float uTime;
   uniform float uDetail;
@@ -76,7 +135,7 @@ export const pulseLineFragment = `
   void main() {
     float p = fract(vT - uTime * uSpeed);
     float pulse = pow(1.0 - p, 8.0);
-    float a = (0.22 + pulse * 1.4) * uDetail * mix(0.3, 1.0, vFront);
+    float a = (0.06 + pulse * 0.42) * (0.3 + 0.7 * uDetail) * mix(0.2, 1.0, vFront);
     gl_FragColor = vec4(uColor * (1.0 + pulse), a);
   }
 `;
@@ -152,7 +211,7 @@ export const shellFragment = `
     float fres = pow(f, 2.5);
     float bands = pow(abs(sin(vPos.y * 90.0 + uTime * 0.6)), 24.0);
     float sweep = exp(-pow((vPos.y - uScanY) * 5.0, 2.0));
-    float a = fres * 0.35 + bands * (0.02 + 0.05 * uDetail) * (0.3 + fres) + sweep * 0.05 * (0.5 + uDetail);
+    float a = fres * 0.035 + bands * (0.003 + 0.006 * uDetail) * (0.3 + fres) + sweep * 0.008 * uDetail;
     gl_FragColor = vec4(uColor, a);
   }
 `;
@@ -186,7 +245,7 @@ export const orbitFragment = `
   void main() {
     float p = fract(vT - uTime * uSpeed);
     float trail = pow(1.0 - p, 14.0);
-    float a = (uBase + trail * 0.9) * uDetail;
+    float a = (uBase + trail * 0.22) * (0.3 + 0.7 * uDetail);
     gl_FragColor = vec4(uColor * (1.0 + trail), a);
   }
 `;
@@ -202,9 +261,9 @@ export const satelliteVertex = `
   void main() {
     float t = (aPhase - uTime * uSpeed) * 6.2831853;
     vec3 p = vec3(cos(t) * uAxes.x, 0.0, sin(t) * uAxes.y);
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vec3 local = position * 0.014;
+    vec4 mv = modelViewMatrix * vec4(p + local, 1.0);
     vBlink = 0.7 + 0.3 * sin(uTime * 4.0 + aPhase * 30.0);
-    gl_PointSize = 0.03 * uScale / -mv.z;
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -214,10 +273,7 @@ export const satelliteFragment = `
   uniform float uDetail;
   varying float vBlink;
   void main() {
-    float d = length(gl_PointCoord - 0.5);
-    if (d > 0.5) discard;
-    float a = (smoothstep(0.15, 0.0, d) + pow(smoothstep(0.5, 0.0, d), 3.0) * 0.6) * vBlink * uDetail;
-    gl_FragColor = vec4(uColor * 1.4, a);
+    gl_FragColor = vec4(uColor * vBlink, 0.7 * uDetail);
   }
 `;
 

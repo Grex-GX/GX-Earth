@@ -1,6 +1,6 @@
 import { PerformanceMonitor, Stars } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { ExperienceMode } from "@/lib/earth-config";
@@ -17,6 +17,7 @@ export function EarthScene({
   onReady: () => void;
 }): ReactElement {
   const tier = useQualityTier();
+  const interacting = useRef(false);
   // 0 = full, 1 = lower pixel ratio, 2 = also drop exploration extras.
   const [degrade, setDegrade] = useState(0);
   const maxDpr = degrade > 0 ? 1 : tier.maxDpr;
@@ -42,9 +43,15 @@ export function EarthScene({
         fade
         speed={tier.reducedMotion ? 0 : 0.3}
       />
-      <HoloEarth mode={mode} tier={tier} extras={degrade < 2} onReady={onReady} />
-      <OrbitRing visible={mode === "landing"} />
-      <CameraRig mode={mode} instant={tier.reducedMotion} />
+      <HoloEarth
+        mode={mode}
+        tier={tier}
+        extras={degrade < 2}
+        interacting={interacting}
+        onReady={onReady}
+      />
+      <OrbitRing visible={mode === "landing"} reducedMotion={tier.reducedMotion} />
+      <CameraRig mode={mode} instant={tier.reducedMotion} interacting={interacting} />
     </Canvas>
   );
 }

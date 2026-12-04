@@ -35,7 +35,12 @@ export function HoloShells({
     }),
     [shared],
   );
-  const wire = useMemo(() => new WireframeGeometry(new IcosahedronGeometry(1.045, 4)), []);
+  const wire = useMemo(() => {
+    const source = new IcosahedronGeometry(1.045, 3);
+    const geometry = new WireframeGeometry(source);
+    source.dispose();
+    return geometry;
+  }, []);
   useEffect(
     () => () => {
       wire.dispose();

@@ -1,8 +1,10 @@
 import { useEffect, useMemo } from "react";
 import type { ReactElement } from "react";
-import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
+import { AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry } from "three";
 
-import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+import { HOLO_BLUE, HOLO_CYAN, HOLOGRAPHIC_SATELLITE_COUNT } from "@/lib/earth-config";
 import {
   orbitFragment,
   orbitVertex,
@@ -24,10 +26,9 @@ type Orbit = {
 
 // Elliptical monitoring orbits (exploration only; fade in with uDetail).
 const ORBITS: Array<Orbit> = [
-  { a: 1.32, b: 1.18, rot: [1.15, 0.2, 0.4], speed: 0.05, sats: 2, color: HOLO_CYAN },
-  { a: 1.5, b: 1.3, rot: [1.6, -0.5, -0.3], speed: 0.035, sats: 3, color: HOLO_BLUE },
-  { a: 1.7, b: 1.42, rot: [0.5, 0.9, 0.2], speed: 0.028, sats: 2, color: HOLO_CYAN },
-  { a: 1.95, b: 1.55, rot: [1.35, 0.6, -0.7], speed: 0.02, sats: 2, color: HOLO_BLUE },
+  { a: 1.18, b: 1.09, rot: [1.15, 0.2, 0.4], speed: 0.015, sats: 1, color: HOLO_CYAN },
+  { a: 1.32, b: 1.15, rot: [1.6, -0.5, -0.3], speed: 0.011, sats: 1, color: HOLO_BLUE },
+  { a: 1.45, b: 1.22, rot: [0.5, 0.9, 0.2], speed: 0.008, sats: 1, color: HOLO_CYAN },
 ];
 
 function ellipse(a: number, b: number): BufferGeometry {
@@ -46,14 +47,20 @@ function ellipse(a: number, b: number): BufferGeometry {
   return g;
 }
 
-function satellites(count: number): BufferGeometry {
-  const phase = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    phase[i] = i / count + 0.13 * i;
-  }
-  const g = new BufferGeometry();
-  g.setAttribute("position", new BufferAttribute(new Float32Array(count * 3), 3));
-  g.setAttribute("aPhase", new BufferAttribute(phase, 1));
+// A generated abstract sensor module: compact core and two thin solar-panel wings.
+function satellites(): BufferGeometry {
+  const core = new BoxGeometry(0.65, 0.6, 0.65);
+  const left = new BoxGeometry(1.4, 0.08, 0.65);
+  const right = new BoxGeometry(1.4, 0.08, 0.65);
+  left.translate(-1.05, 0, 0);
+  right.translate(1.05, 0, 0);
+  const merged = mergeGeometries([core, left, right]);
+  core.dispose();
+  left.dispose();
+  right.dispose();
+  const g = merged ?? new BufferGeometry();
+  const count = g.getAttribute("position")?.count ?? 0;
+  g.setAttribute("aPhase", new BufferAttribute(new Float32Array(count).fill(0.17), 1));
   return g;
 }
 
@@ -77,13 +84,13 @@ function ticks(radius: number): BufferGeometry {
 
 function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }): ReactElement {
   const line = useMemo(() => ellipse(orbit.a, orbit.b), [orbit]);
-  const sats = useMemo(() => satellites(orbit.sats), [orbit]);
+  const sats = useMemo(() => satellites(), [orbit]);
   const lineUniforms = useMemo(
     () => ({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
       uSpeed: { value: orbit.speed },
-      uBase: { value: 0.12 },
+      uBase: { value: 0.045 },
       uColor: colorUniform(orbit.color),
     }),
     [shared, orbit],
@@ -95,7 +102,7 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
       uScale: shared.uScale,
       uSpeed: { value: orbit.speed },
       uAxes: { value: [orbit.a, orbit.b] },
-      uColor: colorUniform("#bff1ff"),
+      uColor: colorUniform(HOLO_CYAN),
     }),
     [shared, orbit],
   );
@@ -107,7 +114,7 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
     [line, sats],
   );
   return (
-    <group rotation={orbit.rot}>
+    <group rotation={orbit.rot} renderOrder={5}>
       <lineLoop geometry={line}>
         <shaderMaterial
           vertexShader={orbitVertex}
@@ -118,7 +125,7 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
           blending={AdditiveBlending}
         />
       </lineLoop>
-      <points geometry={sats} frustumCulled={false}>
+      <mesh geometry={sats} frustumCulled={false}>
         <shaderMaterial
           vertexShader={satelliteVertex}
           fragmentShader={satelliteFragment}
@@ -127,7 +134,7 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
           depthWrite={false}
           blending={AdditiveBlending}
         />
-      </points>
+      </mesh>
     </group>
   );
 }
@@ -146,7 +153,7 @@ export function OrbitalSystem({ shared }: { shared: SharedUniforms }): ReactElem
   );
   return (
     <group>
-      {ORBITS.map((o) => (
+      {ORBITS.slice(0, HOLOGRAPHIC_SATELLITE_COUNT).map((o) => (
         <OrbitPath key={`${o.a}-${o.b}`} orbit={o} shared={shared} />
       ))}
       <lineSegments geometry={tickGeo}>

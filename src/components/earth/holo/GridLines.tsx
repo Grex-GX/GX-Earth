@@ -95,9 +95,9 @@ export function GridLines({
 }): ReactElement {
   return (
     <group>
-      <Grid step={15} skip={0} base={0.16} gain={0.08} color="#168bff" shared={shared} />
+      <Grid step={15} skip={0} base={0.045} gain={0.015} color="#168bff" shared={shared} />
       {fine ? (
-        <Grid step={5} skip={15} base={0} gain={0.07} color="#168bff" shared={shared} />
+        <Grid step={5} skip={15} base={0} gain={0.018} color="#168bff" shared={shared} />
       ) : null}
     </group>
   );

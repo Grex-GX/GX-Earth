@@ -1,6 +1,6 @@
-import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
-import type { ReactElement } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { ReactElement, RefObject } from "react";
 import type { Group } from "three";
 
 import {
@@ -9,17 +9,17 @@ import {
   EARTH_SPIN,
   EARTH_START_YAW,
   EARTH_TILT,
-  HOLO_BLUE,
   HOLO_CYAN,
   LANDING_DOT_SHARE,
   LAND_DOT_SIZE,
-  OCEAN_DOT_SIZE,
   SCAN_SPEED,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
+import { automaticRotationDelta } from "@/lib/earth-motion";
 import { Atmosphere } from "./Atmosphere";
 import { DotLayer } from "./holo/DotLayer";
 import { FloatingParticles } from "./holo/FloatingParticles";
+import { GeographicSurface } from "./holo/GeographicSurface";
 import { GridLines } from "./holo/GridLines";
 import { HoloShells } from "./holo/HoloShells";
 import { OrbitalSystem } from "./holo/OrbitalSystem";
@@ -30,22 +30,64 @@ import type { QualityTier } from "./useQualityTier";
 
 const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180);
 
+declare global {
+  interface Window {
+    earthDebug?: {
+      snapshot: () => {
+        yaw: number;
+        detail: number;
+        interacting: boolean;
+        distance: number;
+        camera: Array<number>;
+        drawCalls: number;
+        triangles: number;
+      };
+    };
+  }
+}
+
 // One holographic planet for both screens; `detail` eases in extra layers while exploring.
 export function HoloEarth({
   mode,
   tier,
   extras,
+  interacting,
   onReady,
 }: {
   mode: ExperienceMode;
   tier: QualityTier;
   extras: boolean;
+  interacting: RefObject<boolean>;
   onReady: () => void;
 }): ReactElement {
   const mask = useLandMask();
   const shared = useMemo(createSharedUniforms, []);
   const spin = useRef<Group>(null);
   const reported = useRef(false);
+  const surfaceLoaded = useRef(false);
+  const sceneState = useThree();
+  const handleSurfaceLoaded = useCallback((): void => {
+    surfaceLoaded.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      window.earthDebug = {
+        snapshot: () => ({
+          yaw: spin.current?.rotation.y ?? 0,
+          detail: shared.uDetail.value,
+          interacting: interacting.current,
+          distance: sceneState.camera.position.length(),
+          camera: sceneState.camera.position.toArray(),
+          drawCalls: sceneState.gl.info.render.calls,
+          triangles: sceneState.gl.info.render.triangles,
+        }),
+      };
+    }
+    return () => {
+      delete window.earthDebug;
+    };
+  }, [sceneState, shared, interacting]);
 
   useEffect(() => {
     if (tier.reducedMotion) {
@@ -63,9 +105,14 @@ export function HoloEarth({
     shared.uScanY.value = Math.sin(shared.uTime.value * SCAN_SPEED) * 1.05;
     shared.uScale.value = (state.size.height * state.viewport.dpr) / (2 * HALF_FOV_TAN);
     if (spin.current !== null) {
-      spin.current.rotation.y += EARTH_SPIN * dt * motion;
+      spin.current.rotation.y += automaticRotationDelta(
+        dt,
+        EARTH_SPIN,
+        interacting.current,
+        tier.reducedMotion,
+      );
     }
-    if (mask !== null && !reported.current) {
+    if (mask !== null && surfaceLoaded.current && !reported.current) {
       reported.current = true;
       onReady();
     }
@@ -74,11 +121,12 @@ export function HoloEarth({
   return (
     <group rotation={[EARTH_TILT * 0.4, 0, 0.08]}>
       <group ref={spin} rotation={[0, EARTH_START_YAW, 0]}>
-        <mesh>
-          <sphereGeometry args={[0.985, tier.segments, tier.segments]} />
-          <meshBasicMaterial color="#020a18" />
-        </mesh>
-        <HoloShells shared={shared} segments={tier.segments} geodesic={extras} />
+        <GeographicSurface
+          shared={shared}
+          segments={tier.segments}
+          onLoaded={handleSurfaceLoaded}
+        />
+        <HoloShells shared={shared} segments={tier.segments} geodesic={false} />
         <GridLines shared={shared} fine={extras} />
         {mask === null ? null : (
           <>
@@ -88,32 +136,20 @@ export function HoloEarth({
               land
               size={LAND_DOT_SIZE}
               share={LANDING_DOT_SHARE}
-              intensity={0.95}
+              intensity={0.14}
               color={HOLO_CYAN}
-              hot="#d8f6ff"
-              shared={shared}
-            />
-            <DotLayer
-              mask={mask}
-              total={tier.oceanTotal}
-              land={false}
-              size={OCEAN_DOT_SIZE}
-              share={0.35}
-              intensity={0.32}
-              color={HOLO_BLUE}
               hot={HOLO_CYAN}
               shared={shared}
             />
           </>
         )}
-        {extras ? <PulseLines kind="connections" shared={shared} /> : null}
+        <PulseLines kind="connections" shared={shared} />
       </group>
-      <Atmosphere segments={tier.segments} />
+      <Atmosphere segments={tier.segments} shared={shared} />
+      <OrbitalSystem shared={shared} />
       {extras ? (
         <>
-          <PulseLines kind="orbits" shared={shared} />
           <FloatingParticles count={tier.particles} shared={shared} />
-          <OrbitalSystem shared={shared} />
         </>
       ) : null}
     </group>

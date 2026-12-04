@@ -7,11 +7,17 @@ import { SATELLITE_SPEED } from "@/lib/earth-config";
 
 const RING_RADIUS = 1.75;
 
-export function OrbitRing({ visible }: { visible: boolean }): ReactElement {
+export function OrbitRing({
+  visible,
+  reducedMotion,
+}: {
+  visible: boolean;
+  reducedMotion: boolean;
+}): ReactElement {
   const satellite = useRef<Group>(null);
 
   useFrame((_, delta) => {
-    if (satellite.current !== null) {
+    if (satellite.current !== null && !reducedMotion) {
       satellite.current.rotation.z += SATELLITE_SPEED * Math.min(delta, 0.05);
     }
   });

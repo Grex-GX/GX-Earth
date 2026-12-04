@@ -59,8 +59,11 @@ them unused.
 - `src/routes/index.tsx` uses `ssr: false` and holds the `landing | exploring` mode. Why: WebGL is browser-only.
 - Feel/framing numbers and demo readouts live in `src/lib/earth-config.ts`. Why: one place to tune.
 - `CameraRig` is the single per-frame stepper for camera distance and screen shift (setViewOffset). Why: avoids competing useFrame writers.
-- The Earth is a holographic point cloud (`HoloEarth` + `holo/`): Fibonacci dots filtered by the local `public/textures/land_mask_1024.png`, unlit additive shaders, no bloom. Why: accurate continents at low GPU cost, no large textures.
+- The Earth is one shared layered hologram (`HoloEarth` + `holo/`): `GeographicSurface` draws explicit rear/front transparent passes from a 2K RGBA Natural Earth atlas, with dim rear geography, sparse additive accents, and no bloom. Why: continuous accurate continents and city lighting without large point budgets or opaque depth occlusion.
 - Holo materials share one uniform set (uTime, uDetail, uScale, uScanY) written only in HoloEarth's useFrame; `uDetail` 0→1 blends landing→exploring. Why: one planet, one stepper, no per-frame React state.
 - Point-sampling math lives in `src/lib/land-sampling.ts` (pure TS, unit-tested). Why: testable without WebGL.
 - Quality tiers (dot counts, dpr, reduced motion) live in `useQualityTier`; PerformanceMonitor steps down dpr, then exploration extras. Why: ordinary laptops and phones first.
 - `[data-scene-ready]` on `<main>` marks the first textured frame. Why: screenshot checks wait on it.
+- `CameraRig` writes the shared interaction ref on OrbitControls start/end; the pure `automaticRotationDelta` pauses the globe while interacting or under reduced motion. Why: manual movement must not compete with automatic spin.
+- Dev-only `window.earthDebug.snapshot()` reads yaw, detail, interaction state, camera position/distance, draw calls and triangles. Why: verify interaction and effect transitions without waiting for software WebGL to run at real speed.
+- Satellites use three compact generated monitoring modules animated in the vertex shader, one per elliptical orbit. Why: discreet geometry without CPU per-object animation or extra models.

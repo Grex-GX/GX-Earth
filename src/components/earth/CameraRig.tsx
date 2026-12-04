@@ -1,7 +1,7 @@
 import { OrbitControls, PerspectiveCamera } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 import type { PerspectiveCamera as PerspectiveCameraImpl } from "three";
 
 import {
@@ -24,9 +24,11 @@ import type { ExperienceMode } from "@/lib/earth-config";
 export function CameraRig({
   mode,
   instant,
+  interacting,
 }: {
   mode: ExperienceMode;
   instant: boolean;
+  interacting: RefObject<boolean>;
 }): ReactElement {
   const size = useThree((s) => s.size);
   const cameraRef = useRef<PerspectiveCameraImpl>(null);
@@ -92,6 +94,10 @@ export function CameraRig({
         maxDistance={MAX_ZOOM_DISTANCE}
         onStart={() => {
           easing.current = false;
+          interacting.current = true;
+        }}
+        onEnd={() => {
+          interacting.current = false;
         }}
       />
     </>

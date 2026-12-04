@@ -1,4 +1,9 @@
-import { AdditiveBlending, BackSide, Color, FrontSide } from "three";
+import { useMemo } from "react";
+import { AdditiveBlending, BackSide, FrontSide } from "three";
+
+import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { colorUniform } from "./holo/uniforms";
+import type { SharedUniforms } from "./holo/uniforms";
 import type { ReactElement } from "react";
 
 const vertexShader = `
@@ -14,46 +19,49 @@ const vertexShader = `
 
 const haloFragment = `
   uniform vec3 uColor;
+  uniform float uTime;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float d = -dot(vNormal, vView);
-    float i = smoothstep(0.05, 0.62, d);
-    gl_FragColor = vec4(uColor, 1.0) * i * i * i * 0.8;
+    float i = 1.0 - smoothstep(0.0, 0.45, d);
+    gl_FragColor = vec4(uColor, i * i * 0.10);
+    #include <colorspace_fragment>
   }
 `;
 
 const rimFragment = `
   uniform vec3 uColor;
+  uniform float uTime;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float d = dot(vNormal, vView);
-    float i = pow(1.0 - clamp(d, 0.0, 1.0), 3.0);
-    gl_FragColor = vec4(uColor, 1.0) * i * 2.0;
+    float i = pow(1.0 - clamp(d, 0.0, 1.0), 6.0);
+    float breath = 0.97 + 0.03 * sin(uTime * 0.35);
+    gl_FragColor = vec4(uColor * breath, i * 0.65);
+    #include <colorspace_fragment>
   }
 `;
 
-const haloUniforms = { uColor: { value: new Color("#168bff") } };
-const outerUniforms = { uColor: { value: new Color("#0a3d8f") } };
-const rimUniforms = { uColor: { value: new Color("#00c8ff") } };
-
-export function Atmosphere({ segments }: { segments: number }): ReactElement {
+export function Atmosphere({
+  segments,
+  shared,
+}: {
+  segments: number;
+  shared: SharedUniforms;
+}): ReactElement {
+  const haloUniforms = useMemo(
+    () => ({ uColor: colorUniform(HOLO_BLUE), uTime: shared.uTime }),
+    [shared],
+  );
+  const rimUniforms = useMemo(
+    () => ({ uColor: colorUniform(HOLO_CYAN), uTime: shared.uTime }),
+    [shared],
+  );
   return (
     <group>
-      <mesh scale={1.32}>
-        <sphereGeometry args={[1, segments, segments]} />
-        <shaderMaterial
-          vertexShader={vertexShader}
-          fragmentShader={haloFragment}
-          uniforms={outerUniforms}
-          side={BackSide}
-          blending={AdditiveBlending}
-          transparent
-          depthWrite={false}
-        />
-      </mesh>
-      <mesh scale={1.16}>
+      <mesh renderOrder={6} scale={1.065}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}
@@ -65,7 +73,7 @@ export function Atmosphere({ segments }: { segments: number }): ReactElement {
           depthWrite={false}
         />
       </mesh>
-      <mesh scale={1.012}>
+      <mesh renderOrder={6} scale={1.009}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}

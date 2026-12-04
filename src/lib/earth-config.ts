@@ -39,7 +39,7 @@ export function fitDistance(fill: number, aspect: number): number {
 export const DETAIL_EASE = 1.8;
 export const HOLO_CYAN = "#00c8ff";
 export const HOLO_BLUE = "#168bff";
-export const LAND_DOT_SIZE = 0.0068;
+export const LAND_DOT_SIZE = 0.0018;
 export const OCEAN_DOT_SIZE = 0.0045;
 // Share of land dots shown on landing.
 export const LANDING_DOT_SHARE = 0.62;
@@ -47,3 +47,4 @@ export const SCAN_SPEED = 0.35;
 // Faces Africa/Europe toward the camera.
 export const EARTH_START_YAW = -0.35;
 export const EARTH_TILT = 0.36;
+export const HOLOGRAPHIC_SATELLITE_COUNT = 3;
