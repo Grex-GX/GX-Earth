@@ -1,7 +1,15 @@
 import { GESTURE_CONFIG } from "./gesture-config";
 import type { GestureConfig } from "./gesture-config";
-import { handOpenness, handScale, palmCentre, pinchDistance } from "./hand-metrics";
-import type { Landmark } from "./hand-metrics";
+import {
+  extendedFingerCount,
+  handOpenness,
+  handScale,
+  palmCentre,
+  palmFacing,
+  pinchDistance,
+} from "./hand-metrics";
+import type { Landmark, PalmPoint } from "./hand-metrics";
+import { createHandSmoother } from "./smoothing";
 
 export type HandFrame = { landmarks: ReadonlyArray<Landmark>; confidence: number };
 export type TrackingStatus = "searching" | "calibrating" | "active" | "lost";
@@ -16,10 +24,16 @@ export type GestureOutput = {
   openness: number;
   zoomRate: number;
   rotateVelocity: number;
+  rotateVerticalVelocity: number;
   doublePinch: boolean;
 };
 
-export type GestureMachine = { update: (frame: HandFrame | null, nowMs: number) => GestureOutput };
+export type GestureMachine = {
+  update: (frame: HandFrame | null, nowMs: number, suspended?: boolean) => GestureOutput;
+};
+
+type AxisVelocity = { value: number; pendingSign: number; pendingFrames: number };
+type Rotation = { x: number; y: number };
 
 function decay(value: number, rate: number, dt: number): number {
   return value * Math.exp(-rate * dt);
@@ -36,16 +50,21 @@ export function zoomTarget(openness: number, c: GestureConfig): number {
 }
 
 export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): GestureMachine {
+  const smoother = createHandSmoother(c.landmarkMinCutoff, c.landmarkBeta);
   let calibrated = false;
   let calibStart = -1;
   let calibAnchor = { x: 0, y: 0 };
   let lastTime = -1;
   let lostSince = -1;
-  let lastX = -1;
-  let velocity = 0;
+  let recoveryUntil = -Infinity;
+  let lastPosition: PalmPoint | null = null;
+  const velocityX: AxisVelocity = { value: 0, pendingSign: 0, pendingFrames: 0 };
+  const velocityY: AxisVelocity = { value: 0, pendingSign: 0, pendingFrames: 0 };
+  let rotation: Rotation = { x: 0, y: 0 };
   let zoom = 0;
-  let swipeVelocity = 0;
-  let swiping = false;
+  let state: GestureName = "none";
+  let candidate: GestureName = "none";
+  let candidateFrames = 0;
   let swipeEnded = -Infinity;
   let pinched = false;
   let pinchStart = 0;
@@ -66,43 +85,130 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
     openness: 0,
     zoomRate: 0,
     rotateVelocity: 0,
+    rotateVerticalVelocity: 0,
     doublePinch: false,
     ...extra,
   });
 
+  const resetAxis = (axis: AxisVelocity): void => {
+    axis.value = 0;
+    axis.pendingSign = 0;
+    axis.pendingFrames = 0;
+  };
+
+  const resetMotion = (): void => {
+    lastPosition = null;
+    resetAxis(velocityX);
+    resetAxis(velocityY);
+    rotation = { x: 0, y: 0 };
+    zoom = 0;
+    state = "none";
+    candidate = "none";
+    candidateFrames = 0;
+  };
+
+  const updateAxis = (axis: AxisVelocity, raw: number, dt: number): number => {
+    const target = Math.abs(raw) < c.motionDeadZone ? 0 : raw;
+    const reversing =
+      Math.abs(axis.value) > c.motionDeadZone &&
+      Math.abs(target) > c.motionDeadZone &&
+      Math.sign(target) !== Math.sign(axis.value);
+    if (reversing) {
+      if (axis.pendingSign === Math.sign(target)) {
+        axis.pendingFrames += 1;
+      } else {
+        axis.pendingSign = Math.sign(target);
+        axis.pendingFrames = 1;
+      }
+      if (axis.pendingFrames < c.directionChangeFrames) {
+        axis.value = decay(axis.value, c.reversalBrake, dt);
+        return axis.value;
+      }
+    } else {
+      axis.pendingSign = 0;
+      axis.pendingFrames = 0;
+    }
+    const response =
+      Math.abs(target) > Math.abs(axis.value) ? c.velocitySmoothing : c.velocityReleaseSmoothing;
+    axis.value += (target - axis.value) * response;
+    if (Math.abs(axis.value) < c.motionDeadZone * 0.5) {
+      axis.value = 0;
+    }
+    return axis.value;
+  };
+
+  const pinchRotation = (velocity: number, gain: number): number => {
+    if (Math.abs(velocity) <= c.pinchDeadZone) {
+      return 0;
+    }
+    const magnitude = (Math.abs(velocity) - c.pinchDeadZone) * gain;
+    return Math.sign(velocity) * Math.min(c.pinchRotateMax, magnitude);
+  };
+
+  const swipeRotation = (velocity: number, gain: number): number => {
+    const speed = Math.abs(velocity);
+    if (speed <= c.swipeOff) {
+      return 0;
+    }
+    return Math.sign(velocity) * Math.min(c.swipeMax, (speed - c.swipeOff) * gain);
+  };
+
   return {
-    update(frame, nowMs) {
+    update(frame, nowMs, suspended = false) {
       const dt = lastTime < 0 ? 0 : Math.min(0.1, Math.max(0, (nowMs - lastTime) / 1000));
       lastTime = nowMs;
 
-      // 1. Tracking lost: freeze new input, let swipe inertia coast down.
+      // Loss is a hard stop: no stale zoom, pinch or swipe may coast into recovery.
       if (frame === null || frame.confidence < c.minConfidence || frame.landmarks.length < 21) {
-        zoom = 0;
-        velocity = 0;
-        lastX = -1;
+        resetMotion();
         pinched = false;
-        swiping = false;
-        calibStart = -1;
-        swipeVelocity = decay(swipeVelocity, c.swipeInertia, dt);
+        lastTapWasShort = false;
+        smoother.reset();
         if (lostSince < 0) {
           lostSince = nowMs;
         }
         if (calibrated && nowMs - lostSince > c.recalibrateAfterLostMs) {
           calibrated = false;
+          calibStart = -1;
         }
         return output(calibrated ? "lost" : "searching", "none", {
-          rotateVelocity: calibrated ? swipeVelocity : 0,
           confidence: frame?.confidence ?? 0,
         });
       }
-      lostSince = -1;
-      const hand = frame.landmarks;
-      const palm = palmCentre(hand);
-      // Mirror: moving the hand right moves right on screen.
-      const x = 1 - palm.x;
-      const openness = handOpenness(hand);
 
-      // Calibration: hold roughly still; no Earth input until it completes.
+      const returning = lostSince >= 0;
+      if (returning) {
+        lostSince = -1;
+        recoveryUntil = nowMs + c.recoveryMs;
+        resetMotion();
+      }
+      const hand = smoother.sample(frame.landmarks, nowMs);
+      const palm = palmCentre(hand);
+      // Mirror both axes: hand right/up produces positive screen-directed motion.
+      const position = { x: 1 - palm.x, y: 1 - palm.y };
+      const scale = handScale(hand);
+      const openness = handOpenness(hand);
+      const facing = palmFacing(hand);
+      const inside =
+        palm.x >= c.edgeMargin &&
+        palm.x <= 1 - c.edgeMargin &&
+        palm.y >= c.edgeMargin &&
+        palm.y <= 1 - c.edgeMargin;
+      const unambiguous = inside && scale >= c.minHandScale && facing >= c.minPalmFacing;
+
+      if (!unambiguous) {
+        resetMotion();
+        pinched = false;
+        recoveryUntil = nowMs + c.recoveryMs;
+        if (!calibrated) {
+          calibStart = -1;
+        }
+        return output(calibrated ? "active" : "calibrating", "none", {
+          confidence: frame.confidence,
+          openness,
+        });
+      }
+
       if (!calibrated) {
         if (
           calibStart < 0 ||
@@ -112,7 +218,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
           calibAnchor = palm;
         }
         const progress = Math.min(1, (nowMs - calibStart) / c.calibrationMs);
-        if (progress < 1 || handScale(hand) <= 1e-3) {
+        if (progress < 1) {
           return output("calibrating", "none", {
             calibration: progress,
             confidence: frame.confidence,
@@ -120,26 +226,65 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
           });
         }
         calibrated = true;
-        lastX = x;
+        resetMotion();
+        lastPosition = position;
+        return output("active", "none", {
+          confidence: frame.confidence,
+          openness,
+        });
       }
 
-      // Velocity with outlier rejection and light smoothing.
-      if (lastX >= 0 && dt > 0) {
-        const jump = x - lastX;
-        if (Math.abs(jump) <= c.maxJumpPerFrame) {
-          const raw = jump / dt;
-          velocity += (raw - velocity) * c.velocitySmoothing;
+      // Mouse/touch suspension clears recognition without disabling tracking.
+      if (suspended) {
+        resetMotion();
+        pinched = false;
+        lastPosition = position;
+        return output("active", "none", {
+          confidence: frame.confidence,
+          openness,
+        });
+      }
+
+      if (nowMs < recoveryUntil) {
+        resetMotion();
+        pinched = false;
+        lastPosition = position;
+        return output("active", "none", {
+          confidence: frame.confidence,
+          openness,
+        });
+      }
+
+      if (lastPosition !== null && dt > 0) {
+        const jump = Math.hypot(position.x - lastPosition.x, position.y - lastPosition.y) / scale;
+        if (jump > c.maxJumpPerFrame) {
+          resetMotion();
+          recoveryUntil = nowMs + c.recoveryMs;
+          return output("active", "none", {
+            confidence: frame.confidence,
+            openness,
+          });
         }
+        const rawX = (position.x - lastPosition.x) / scale / dt;
+        const rawY = (position.y - lastPosition.y) / scale / dt;
+        updateAxis(velocityX, rawX, dt);
+        updateAxis(velocityY, rawY, dt);
       }
-      lastX = x;
+      lastPosition = position;
 
-      // 2. Pinch with hysteresis and double pinch.
-      const pd = pinchDistance(hand);
+      // Pinch has priority. Release is an immediate neutral frame with zero motion.
+      // Raw thumb/index distance keeps taps responsive; on/off hysteresis rejects noise.
+      const pd = pinchDistance(frame.landmarks);
       let doublePinch = false;
+      let releasedPinch = false;
       if (!pinched && pd < c.pinchOn) {
         pinched = true;
         pinchStart = nowMs;
         suppressPinchRotate = false;
+        rotation = { x: 0, y: 0 };
+        zoom = 0;
+        resetAxis(velocityX);
+        resetAxis(velocityY);
         if (
           lastTapWasShort &&
           nowMs - lastTapEnd <= c.doublePinchWindowMs &&
@@ -152,68 +297,140 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         }
       } else if (pinched && pd > c.pinchOff) {
         pinched = false;
+        releasedPinch = true;
         lastTapWasShort = !suppressPinchRotate && nowMs - pinchStart <= c.pinchTapMaxMs;
         lastTapEnd = nowMs;
       }
+      if (releasedPinch) {
+        resetMotion();
+        lastPosition = position;
+        return output("active", "none", {
+          confidence: frame.confidence,
+          openness,
+        });
+      }
       if (pinched) {
+        state = "pinch";
+        candidate = "none";
+        candidateFrames = 0;
         zoom = 0;
-        swiping = false;
-        swipeVelocity = decay(swipeVelocity, c.swipeInertia * 3, dt);
+        rotation = { x: 0, y: 0 };
         const held = nowMs - pinchStart > c.pinchTapMaxMs && !suppressPinchRotate;
-        let rotate = 0;
-        if (held && Math.abs(velocity) > c.pinchDeadZone) {
-          rotate = Math.max(
-            -c.pinchRotateMax,
-            Math.min(c.pinchRotateMax, velocity * c.pinchRotateGain),
-          );
-        }
         return output("active", "pinch", {
           confidence: frame.confidence,
           openness,
-          rotateVelocity: rotate + swipeVelocity,
+          rotateVelocity: held ? pinchRotation(velocityX.value, c.pinchRotateGain) : 0,
+          rotateVerticalVelocity: held
+            ? pinchRotation(velocityY.value, c.pinchVerticalGain)
+            : 0,
           doublePinch,
         });
       }
 
-      // 3. Fast horizontal movement, independent of finger pose.
-      const speed = Math.abs(velocity);
-      if (!swiping && speed > c.swipeOn) {
-        swiping = true;
-      } else if (swiping && speed < c.swipeOff) {
-        swiping = false;
-        swipeEnded = nowMs;
+      const speed = Math.hypot(velocityX.value, velocityY.value);
+      const swipeResponse = 1 - Math.exp(-c.swipeResponse * 60 * dt);
+
+      // An active swipe either follows deliberate motion or decays to a full stop.
+      if (state === "swipe") {
+        if (speed > c.swipeOff) {
+          swipeEnded = -Infinity;
+          const targetX = swipeRotation(velocityX.value, c.swipeGain);
+          const targetY = swipeRotation(velocityY.value, c.swipeVerticalGain);
+          rotation.x += (targetX - rotation.x) * swipeResponse;
+          rotation.y += (targetY - rotation.y) * swipeResponse;
+        } else {
+          if (!Number.isFinite(swipeEnded)) {
+            swipeEnded = nowMs;
+          }
+          rotation.x = decay(rotation.x, c.swipeInertia, dt);
+          rotation.y = decay(rotation.y, c.swipeInertia, dt);
+        }
+        const settled = Math.hypot(rotation.x, rotation.y) < 0.025;
+        if (!settled || nowMs - swipeEnded < c.zoomFreezeAfterSwipeMs) {
+          return output("active", "swipe", {
+            confidence: frame.confidence,
+            openness,
+            rotateVelocity: rotation.x,
+            rotateVerticalVelocity: rotation.y,
+          });
+        }
+        resetMotion();
+        lastPosition = position;
       }
-      if (swiping) {
-        const target =
-          Math.sign(velocity) * Math.min(c.swipeMax, (speed - c.swipeOff) * c.swipeGain);
-        swipeVelocity =
-          Math.abs(target) > Math.abs(swipeVelocity) ||
-          Math.sign(target) !== Math.sign(swipeVelocity)
-            ? target
-            : decay(swipeVelocity, c.swipeInertia, dt);
+
+      // Swipe entry requires consecutive fast frames and excludes every other mode.
+      if (speed > c.swipeOn) {
+        candidateFrames = candidate === "swipe" ? candidateFrames + 1 : 1;
+        candidate = "swipe";
+        state = "none";
         zoom = 0;
+        rotation = { x: 0, y: 0 };
+        if (candidateFrames < c.swipeEnterFrames) {
+          return output("active", "none", { confidence: frame.confidence, openness });
+        }
+        state = "swipe";
+        candidate = "none";
+        candidateFrames = 0;
+        swipeEnded = -Infinity;
+        rotation.x = swipeRotation(velocityX.value, c.swipeGain) * swipeResponse;
+        rotation.y = swipeRotation(velocityY.value, c.swipeVerticalGain) * swipeResponse;
         return output("active", "swipe", {
           confidence: frame.confidence,
           openness,
-          rotateVelocity: swipeVelocity,
+          rotateVelocity: rotation.x,
+          rotateVerticalVelocity: rotation.y,
         });
       }
-      swipeVelocity = decay(swipeVelocity, c.swipeInertia, dt);
-
-      // 4. Continuous zoom, frozen briefly after a swipe.
-      const target = nowMs - swipeEnded < c.zoomFreezeAfterSwipeMs ? 0 : zoomTarget(openness, c);
-      zoom += (target - zoom) * (1 - Math.exp(-c.zoomEase * dt));
-      let gesture: GestureName = "none";
-      if (target > 0) {
-        gesture = "zoom-in";
-      } else if (target < 0) {
-        gesture = "zoom-out";
+      if (candidate === "swipe") {
+        candidate = "none";
+        candidateFrames = 0;
       }
-      return output("active", gesture, {
+
+      // Only four extended fingers can zoom. This rejects fists and two/three
+      // finger poses; spread hysteresis prevents boundary flicker.
+      const fingers = extendedFingerCount(hand);
+      let desired: GestureName = "none";
+      if (fingers === 4 && nowMs - swipeEnded >= c.zoomFreezeAfterSwipeMs) {
+        if (state === "zoom-in" && openness > c.zoomInStop) {
+          desired = "zoom-in";
+        } else if (state === "zoom-out" && openness < c.zoomOutStop) {
+          desired = "zoom-out";
+        } else if (openness >= c.zoomInStart) {
+          desired = "zoom-in";
+        } else if (openness <= c.zoomOutStart) {
+          desired = "zoom-out";
+        }
+      }
+
+      if (desired === state) {
+        candidate = "none";
+        candidateFrames = 0;
+      } else {
+        zoom = 0;
+        rotation = { x: 0, y: 0 };
+        if (desired === "none") {
+          state = "none";
+          candidate = "none";
+          candidateFrames = 0;
+        } else {
+          candidateFrames = candidate === desired ? candidateFrames + 1 : 1;
+          candidate = desired;
+          state = candidateFrames >= c.zoomEnterFrames ? desired : "none";
+        }
+      }
+
+      if (state === "zoom-in" || state === "zoom-out") {
+        const target = zoomTarget(openness, c);
+        zoom += (target - zoom) * (1 - Math.exp(-c.zoomEase * dt));
+        return output("active", state, {
+          confidence: frame.confidence,
+          openness,
+          zoomRate: zoom,
+        });
+      }
+      return output("active", "none", {
         confidence: frame.confidence,
         openness,
-        zoomRate: zoom,
-        rotateVelocity: swipeVelocity,
       });
     },
   };

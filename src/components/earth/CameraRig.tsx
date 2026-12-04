@@ -2,7 +2,7 @@ import { OrbitControls, PerspectiveCamera } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import type { ReactElement, RefObject } from "react";
-import { Vector3 } from "three";
+import { Spherical } from "three";
 import type { PerspectiveCamera as PerspectiveCameraImpl } from "three";
 
 import {
@@ -21,11 +21,13 @@ import {
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
-import { nextZoomDistance } from "@/lib/gestures/gesture-input";
+import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 
-const UP = new Vector3(0, 1, 0);
 const GESTURE_ZOOM_SPEED = 0.9;
+const GESTURE_MIN_POLAR = Math.PI * 0.18;
+const GESTURE_MAX_POLAR = Math.PI * 0.82;
+const orbit = new Spherical();
 
 // Single stepper for camera framing: eases distance and screen shift per mode.
 export function CameraRig({
@@ -45,7 +47,6 @@ export function CameraRig({
   const shift = useRef({ x: 0, y: 0 });
   const physical = useRef(false);
   const physicalUntil = useRef(0);
-  const gestureSpin = useRef(0);
 
   const aspect = size.width / size.height;
   const compact = size.width < PORTRAIT_BREAKPOINT || aspect < 1;
@@ -75,16 +76,26 @@ export function CameraRig({
       }
     }
 
-    // Gestures drive the same camera; mouse/touch wins and pauses them briefly.
+    // Gesture velocity is already filtered; a second camera smoother adds lag.
     const dt = Math.min(delta, 0.05);
     const paused = physical.current || performance.now() < physicalUntil.current;
     gesture.physical = gesture.enabled && paused;
     let driving = false;
     if (gesture.enabled && !paused && !easing.current) {
-      gestureSpin.current +=
-        (gesture.rotateVelocity - gestureSpin.current) * (1 - Math.exp(-10 * dt));
-      if (Math.abs(gestureSpin.current) > 0.005) {
-        camera.position.applyAxisAngle(UP, -gestureSpin.current * dt);
+      const horizontal = gesture.rotateVelocity;
+      const vertical = gesture.rotateVerticalVelocity;
+      if (Math.abs(horizontal) > 0.005 || Math.abs(vertical) > 0.005) {
+        orbit.setFromVector3(camera.position);
+        orbit.theta -= horizontal * dt;
+        orbit.phi = nextGesturePolarAngle(
+          orbit.phi,
+          vertical,
+          dt,
+          GESTURE_MIN_POLAR,
+          GESTURE_MAX_POLAR,
+        );
+        camera.position.setFromSpherical(orbit);
+        camera.lookAt(0, 0, 0);
         driving = true;
       }
       if (Math.abs(gesture.zoomRate) > 0.01) {
@@ -100,8 +111,6 @@ export function CameraRig({
         );
         driving = true;
       }
-    } else {
-      gestureSpin.current = 0;
     }
     interacting.current = physical.current || driving;
 
@@ -134,6 +143,8 @@ export function CameraRig({
         zoomSpeed={0.6}
         minDistance={MIN_ZOOM_DISTANCE}
         maxDistance={MAX_ZOOM_DISTANCE}
+        minPolarAngle={GESTURE_MIN_POLAR}
+        maxPolarAngle={GESTURE_MAX_POLAR}
         onStart={() => {
           easing.current = false;
           physical.current = true;

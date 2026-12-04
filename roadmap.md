@@ -1,6 +1,9 @@
 # GX SPACE One-Hand Gesture Control
 - [x] Opt-in webcam, MediaPipe one-hand tracking, calibration, zoom/pinch/double pinch/swipe state machine, panel, cleanup and error states.
 - [x] Unit tests for gestures; browser check of panel states, camera release and denied permission.
+- [x] Stabilize rotation with normalized filtered motion, exclusive states and clean tracking recovery.
+- [x] Add stable two-axis pinch/swipe rotation with vertical limits.
+- [x] Verify simulated noise/recovery/gesture tests, lint, build and existing physical controls.
 - [ ] Physical webcam test and threshold tuning (waits on the user trying it with a real camera).
 
 # GX SPACE Iteration 2.2

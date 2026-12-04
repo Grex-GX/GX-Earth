@@ -183,9 +183,14 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         slowEma += (performance.now() - now - slowEma) * 0.1;
         const landmarks = result.landmarks[0];
         const confidence = result.handedness[0]?.[0]?.score ?? 0;
-        const out = machine.update(landmarks === undefined ? null : { landmarks, confidence }, now);
+        const out = machine.update(
+          landmarks === undefined ? null : { landmarks, confidence },
+          now,
+          input.physical,
+        );
         input.enabled = out.status === "active" || out.status === "lost";
         input.rotateVelocity = out.rotateVelocity;
+        input.rotateVerticalVelocity = out.rotateVerticalVelocity;
         input.zoomRate = out.zoomRate;
         if (out.doublePinch) {
           selectCurrentTarget();

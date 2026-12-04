@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createGestureMachine } from "@/lib/gestures/gesture-machine";
 import type { GestureMachine, GestureOutput, HandFrame } from "@/lib/gestures/gesture-machine";
-import { nextZoomDistance } from "@/lib/gestures/gesture-input";
+import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
 import { syntheticHand } from "./synthetic-hand";
 
 const FRAME = 33;
@@ -15,7 +15,6 @@ function frame(landmarks = neutral): HandFrame {
   return { landmarks, confidence: 0.95 };
 }
 
-// Feeds `count` frames from time t; returns the last output and the end time.
 function run(
   machine: GestureMachine,
   t: number,
@@ -41,10 +40,10 @@ function calibrated(): Calibrated {
   return { machine, t };
 }
 
-function peakSwipe(step: number): number {
+function peakSwipe(step: number, size = 1): number {
   const { machine, t } = calibrated();
   const { all } = run(machine, t, 8, (i) =>
-    frame(syntheticHand({ spread: 0.3, x: 0.5 - i * step })),
+    frame(syntheticHand({ spread: 0.3, size, x: 0.5 - i * step })),
   );
   return all.reduce((m, o) => (Math.abs(o.rotateVelocity) > Math.abs(m) ? o.rotateVelocity : m), 0);
 }
@@ -54,35 +53,94 @@ describe("gesture machine", () => {
     const machine = createGestureMachine();
     const { all } = run(machine, 0, 40, () => frame(syntheticHand({ spread: 0.3 })));
     expect(
-      all.every((o) => o.status === "calibrating" && o.zoomRate === 0 && o.rotateVelocity === 0),
+      all.every(
+        (o) =>
+          o.status === "calibrating" &&
+          o.zoomRate === 0 &&
+          o.rotateVelocity === 0 &&
+          o.rotateVerticalVelocity === 0,
+      ),
     ).toBe(true);
   });
 
-  it("zoom eases in progressively instead of jumping", () => {
-    const { machine, t } = calibrated();
-    const { all } = run(machine, t, 30, () => frame(syntheticHand({ spread: 0.3 })));
-    const first = all[0]?.zoomRate ?? 1;
-    const last = all.at(-1)?.zoomRate ?? 0;
+  it("relaxed hands zoom progressively and fully open hands zoom faster", () => {
+    const relaxed = calibrated();
+    const relaxedRun = run(relaxed.machine, relaxed.t, 30, () =>
+      frame(syntheticHand({ spread: 0.3 })),
+    );
+    const rates = relaxedRun.all.map((o) => o.zoomRate);
+    const first = rates.find((rate) => rate > 0) ?? 0;
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThan(0.3);
-    expect(last).toBeGreaterThan(first);
+    expect(relaxedRun.out.zoomRate).toBeGreaterThan(first);
+
+    const open = calibrated();
+    const openRun = run(open.machine, open.t, 30, () =>
+      frame(syntheticHand({ spread: 0.65 })),
+    );
+    expect(openRun.out.zoomRate).toBeGreaterThan(relaxedRun.out.zoomRate);
   });
 
-  it("fingers together zoom out", () => {
-    const { machine, t } = calibrated();
-    const { out } = run(machine, t, 20, () => frame(syntheticHand({ spread: -0.06 })));
+  it("fingers together zoom out, but a fist does not", () => {
+    const gathered = calibrated();
+    const { out } = run(gathered.machine, gathered.t, 20, () =>
+      frame(syntheticHand({ spread: -0.06 })),
+    );
     expect(out.gesture).toBe("zoom-out");
     expect(out.zoomRate).toBeLessThan(0);
+
+    const fist = calibrated();
+    const fistRun = run(fist.machine, fist.t, 20, () =>
+      frame(syntheticHand({ extension: 0, spread: -0.06 })),
+    );
+    expect(fistRun.all.every((o) => o.gesture === "none" && o.zoomRate === 0)).toBe(true);
   });
 
-  it("a held pinch rotates slowly with horizontal movement and never zooms", () => {
+  it("raising only two or three fingers is ambiguous and never zooms", () => {
+    for (const extensions of [[1, 1, 0, 0], [1, 1, 1, 0]]) {
+      const { machine, t } = calibrated();
+      const { all } = run(machine, t, 25, () =>
+        frame(syntheticHand({ extensions, spread: 0.65 })),
+      );
+      expect(all.every((o) => o.gesture === "none" && o.zoomRate === 0)).toBe(true);
+    }
+  });
+
+  it("a stationary hand with landmark noise produces no intentional input", () => {
     const { machine, t } = calibrated();
-    const { all } = run(machine, t, 30, (i) =>
+    const { all } = run(machine, t, 45, (i) =>
+      frame(
+        neutral.map((landmark, index) => ({
+          ...landmark,
+          x: landmark.x + Math.sin(i * 1.7 + index) * 0.0008,
+          y: landmark.y + Math.cos(i * 1.3 + index) * 0.0008,
+        })),
+      ),
+    );
+    expect(
+      all.every(
+        (o) =>
+          o.rotateVelocity === 0 && o.rotateVerticalVelocity === 0 && o.zoomRate === 0,
+      ),
+    ).toBe(true);
+  });
+
+  it("held pinch rotates slowly on both axes and never zooms", () => {
+    const horizontal = calibrated();
+    const horizontalRun = run(horizontal.machine, horizontal.t, 30, (i) =>
       frame(syntheticHand({ pinch: true, spread: 0.3, x: 0.5 - i * 0.004 })),
     );
-    const late = all.slice(12);
+    const late = horizontalRun.all.slice(12);
     expect(late.every((o) => o.gesture === "pinch" && o.zoomRate === 0)).toBe(true);
     expect(late.every((o) => o.rotateVelocity > 0 && o.rotateVelocity <= 0.8)).toBe(true);
+
+    const vertical = calibrated();
+    const verticalRun = run(vertical.machine, vertical.t, 30, (i) =>
+      frame(syntheticHand({ pinch: true, spread: 0.3, y: 0.8 - i * 0.004 })),
+    );
+    expect(verticalRun.out.rotateVerticalVelocity).toBeGreaterThan(0);
+    expect(verticalRun.out.rotateVelocity).toBe(0);
+    expect(verticalRun.out.zoomRate).toBe(0);
   });
 
   it("two short pinches with a release between are a double pinch", () => {
@@ -107,13 +165,56 @@ describe("gesture machine", () => {
     expect(again.all.some((o) => o.doublePinch)).toBe(false);
   });
 
-  it("fast swipes rotate in their direction, faster for faster hands, capped", () => {
+  it("pinch release immediately clears rotation and zoom", () => {
+    const { machine, t } = calibrated();
+    const pinched = run(machine, t, 30, (i) =>
+      frame(syntheticHand({ pinch: true, spread: 0.3, x: 0.5 - i * 0.004 })),
+    );
+    const released = machine.update(frame(neutral), pinched.t + FRAME);
+    expect(released.gesture).toBe("none");
+    expect(released.rotateVelocity).toBe(0);
+    expect(released.rotateVerticalVelocity).toBe(0);
+    expect(released.zoomRate).toBe(0);
+  });
+
+  it("fast swipes follow direction and speed, remain capped, and support vertical motion", () => {
     const right = peakSwipe(0.04);
     const fasterRight = peakSwipe(0.07);
     expect(right).toBeGreaterThan(0);
     expect(peakSwipe(-0.04)).toBeLessThan(0);
     expect(fasterRight).toBeGreaterThan(right);
     expect(peakSwipe(0.2)).toBeLessThanOrEqual(3.5);
+
+    const { machine, t } = calibrated();
+    const vertical = run(machine, t, 8, (i) =>
+      frame(syntheticHand({ spread: 0.3, y: 0.8 - i * 0.05 })),
+    );
+    expect(vertical.out.gesture).toBe("swipe");
+    expect(vertical.out.rotateVerticalVelocity).toBeGreaterThan(0);
+    expect(vertical.out.zoomRate).toBe(0);
+  });
+
+  it("normalizes swipe speed relative to hand size", () => {
+    const small = Math.abs(peakSwipe(0.04, 1));
+    const large = Math.abs(peakSwipe(0.08, 2));
+    expect(large / small).toBeGreaterThan(0.55);
+    expect(large / small).toBeLessThan(1.45);
+  });
+
+  it("does not reverse rotation from one contradictory frame", () => {
+    const { machine, t } = calibrated();
+    const right = run(machine, t, 8, (i) =>
+      frame(syntheticHand({ spread: 0.3, x: 0.5 - i * 0.04 })),
+    );
+    const reversal = machine.update(
+      frame(syntheticHand({ spread: 0.3, x: 0.22 })),
+      right.t + FRAME,
+    );
+    expect(reversal.rotateVelocity).toBeGreaterThanOrEqual(0);
+    const confirmed = run(machine, right.t + FRAME, 5, (i) =>
+      frame(syntheticHand({ spread: 0.3, x: 0.22 + i * 0.04 })),
+    );
+    expect(confirmed.out.rotateVelocity).toBeLessThan(0);
   });
 
   it("ignores small slow movements and keeps zoom off during a swipe", () => {
@@ -128,7 +229,7 @@ describe("gesture machine", () => {
     expect(fast.all.filter((o) => o.gesture === "swipe").every((o) => o.zoomRate === 0)).toBe(true);
   });
 
-  it("rotation decelerates smoothly after the hand stops", () => {
+  it("rotation decelerates smoothly after a deliberate swipe stops", () => {
     const { machine, t } = calibrated();
     const fast = run(machine, t, 6, (i) =>
       frame(syntheticHand({ extension: 0.6, spread: 0.1, x: 0.5 - i * 0.05 })),
@@ -141,16 +242,66 @@ describe("gesture machine", () => {
     expect(speeds.slice(3).every((v, i) => v <= (speeds[i + 2] ?? 0) + 1e-9)).toBe(true);
   });
 
-  it("losing the hand zeroes zoom and only lets spin coast down", () => {
+  it("tracking loss immediately zeroes every input and recovery cannot jump", () => {
+    const { machine, t } = calibrated();
+    const fast = run(machine, t, 8, (i) =>
+      frame(syntheticHand({ spread: 0.3, x: 0.5 - i * 0.05 })),
+    );
+    const lost = run(machine, fast.t, 3, () => null);
+    expect(
+      lost.all.every(
+        (o) =>
+          o.status === "lost" &&
+          o.zoomRate === 0 &&
+          o.rotateVelocity === 0 &&
+          o.rotateVerticalVelocity === 0,
+      ),
+    ).toBe(true);
+    const recovered = run(machine, lost.t, 6, () =>
+      frame(syntheticHand({ extension: 0.6, spread: 0.1, x: 0.1 })),
+    );
+    expect(recovered.all[0]?.status).toBe("active");
+    expect(
+      recovered.all.every(
+        (o) => o.zoomRate === 0 && o.rotateVelocity === 0 && o.rotateVerticalVelocity === 0,
+      ),
+    ).toBe(true);
+  });
+
+  it("physical control suspension clears gestures without disabling tracking", () => {
     const { machine, t } = calibrated();
     const open = run(machine, t, 20, () => frame(syntheticHand({ spread: 0.3 })));
     expect(open.out.zoomRate).toBeGreaterThan(0);
-    const lost = run(machine, open.t, 5, () => null);
-    expect(lost.all.every((o) => o.zoomRate === 0 && o.status === "lost")).toBe(true);
+    const suspended = machine.update(frame(syntheticHand({ spread: 0.3 })), open.t + FRAME, true);
+    expect(suspended.status).toBe("active");
+    expect(suspended.gesture).toBe("none");
+    expect(suspended.zoomRate).toBe(0);
+    expect(suspended.rotateVelocity).toBe(0);
   });
 
-  it("zoom distance respects the existing limits", () => {
+  it("zoom and rotation are mutually exclusive across changing hand poses", () => {
+    const { machine, t } = calibrated();
+    const mixed = run(machine, t, 45, (i) => {
+      if (i < 12) {
+        return frame(syntheticHand({ spread: 0.5 }));
+      }
+      if (i < 25) {
+        return frame(syntheticHand({ pinch: true, x: 0.5 - i * 0.003 }));
+      }
+      return frame(syntheticHand({ spread: -0.06 }));
+    });
+    expect(
+      mixed.all.every(
+        (o) =>
+          o.zoomRate === 0 || (o.rotateVelocity === 0 && o.rotateVerticalVelocity === 0),
+      ),
+    ).toBe(true);
+  });
+
+  it("preserves zoom limits and clamps vertical gesture rotation", () => {
     expect(nextZoomDistance(1.6, 1, 1, 2, 1.5, 14)).toBe(1.5);
     expect(nextZoomDistance(13, -1, 1, 2, 1.5, 14)).toBe(14);
+    expect(nextGesturePolarAngle(0.4, 10, 1, 0.5, 2.5)).toBe(0.5);
+    expect(nextGesturePolarAngle(2.4, -10, 1, 0.5, 2.5)).toBe(2.5);
   });
 });
