@@ -1,4 +1,5 @@
-# GX SPACE 3.1
-- [x] Refine geographic transparency, rear-side visibility, fine continental illumination, city clusters, and atmosphere without changing the HUD or controls.
-- [x] Verify both screens at 1440 × 900 and 390 × 844, rotated views, controls, reduced motion, lint, and tests.
-- [x] Deliver screenshots, exact changes, and remaining visual/hardware limitations; mark the Earth visually locked.
+# GX SPACE 3.0
+- [x] Build translucent geographic surface with dim opposite-side detail, coastlines, borders, and population-weighted city lights.
+- [x] Refine atmosphere, grid, connections, and at most three discreet satellites without changing the HUD.
+- [x] Pause automatic spin during manual rotation; preserve navigation, zoom, reduced motion, and adaptive quality.
+- [x] Run lint/tests and verify both screens and interactions at desktop/mobile sizes; deliver screenshots and limitations.

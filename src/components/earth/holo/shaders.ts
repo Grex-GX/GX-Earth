@@ -36,30 +36,23 @@ export const geographicFragment = `
     float city = data.a;
     float front = gl_FrontFacing ? 1.0 : 0.0;
     float facing = abs(dot(normalize(vNormal), normalize(vView)));
-    float rim = pow(1.0 - facing, 4.5);
+    float rim = pow(1.0 - facing, 3.5);
     // Stable fine digital grain, not large isolated point sprites.
     float grain = hash(floor(uv * vec2(2300.0, 1150.0)));
-    float textile = smoothstep(0.62, 1.0, grain) * land;
-    float field = hash(floor(uv * vec2(580.0, 290.0)));
+    float textile = smoothstep(0.7, 1.0, grain) * land;
     float scan = pow(0.5 + 0.5 * sin(p.y * 340.0 + uTime * 0.2), 18.0);
-    float twinkle = 0.97 + 0.03 * sin(uTime * 0.45 + field * 12.0);
+    float twinkle = 0.94 + 0.06 * sin(uTime * 0.6 + grain * 12.0);
     float detail = 0.65 + 0.35 * uDetail;
-    // Additive passes preserve the far hemisphere instead of tinting it black.
-    // The back remains subordinate but legible through both ocean and land.
-    float rear = mix(0.52, 1.0, front);
-    vec3 ocean = mix(uBlue, uCyan, 0.28) * (0.016 + rim * 0.04);
+    float rear = mix(0.32, 1.0, front);
+    vec3 ocean = mix(uBlue, uCyan, 0.18) * (0.035 + rim * 0.07);
     vec3 surface = mix(uBlue, uCyan, 0.55) * land *
-                   (0.13 + textile * (0.12 + field * 0.10) * detail + scan * 0.008);
-    vec3 lines = mix(uBlue, uCyan, 0.8) *
-                 (coast * 0.54 + border * (0.04 + 0.055 * uDetail));
-    // Atlas alpha retains the original population-weighted cluster distribution.
-    // Soft outskirts and brighter cores share a restrained blue/cyan emission.
-    float urbanCore = pow(city, 1.6);
-    float urbanHalo = pow(city, 0.85) * 0.16;
-    vec3 urban = mix(uBlue, uCyan, 0.55 + city * 0.35) *
-                 (urbanCore + urbanHalo) * (1.25 + 0.35 * uDetail) * twinkle;
-    float alpha = 0.07 + land * (0.13 + textile * 0.035) + coast * 0.26 + city * 0.36;
-    alpha *= mix(0.78, 1.0, front);
+                   (0.27 + textile * 0.17 * detail + scan * 0.012);
+    vec3 lines = uCyan * (coast * 0.65 + border * (0.045 + 0.08 * uDetail));
+    vec3 urban = mix(uCyan, vec3(0.62, 0.88, 1.0), pow(city, 4.0) * 0.3) *
+                 pow(city, 1.2) * (1.8 + 0.6 * uDetail) * twinkle;
+    float alpha = mix(0.14, 0.27, land) + coast * 0.3 + city * 0.45;
+    alpha *= mix(0.5, 1.0, front);
+    // Bright emission is retained without opaque land; rear light is attenuated twice.
     gl_FragColor = vec4((ocean + surface + lines + urban) * rear, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -215,10 +208,10 @@ export const shellFragment = `
   varying vec3 vPos;
   void main() {
     float f = 1.0 - clamp(dot(vNormal, vView), 0.0, 1.0);
-    float fres = pow(f, 3.5);
+    float fres = pow(f, 2.5);
     float bands = pow(abs(sin(vPos.y * 90.0 + uTime * 0.6)), 24.0);
     float sweep = exp(-pow((vPos.y - uScanY) * 5.0, 2.0));
-    float a = fres * 0.020 + bands * (0.002 + 0.004 * uDetail) * (0.2 + fres) + sweep * 0.005 * uDetail;
+    float a = fres * 0.035 + bands * (0.003 + 0.006 * uDetail) * (0.3 + fres) + sweep * 0.008 * uDetail;
     gl_FragColor = vec4(uColor, a);
   }
 `;

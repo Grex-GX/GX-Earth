@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
-import { AdditiveBlending, BackSide, FrontSide, TextureLoader } from "three";
+import { BackSide, FrontSide, TextureLoader } from "three";
 import type { Texture } from "three";
 
 import geography from "@/assets/earth-geography.png.asset.json";
@@ -59,7 +59,6 @@ export function GeographicSurface({
           fragmentShader={geographicFragment}
           uniforms={uniforms}
           side={BackSide}
-          blending={AdditiveBlending}
           transparent
           depthWrite={false}
         />
@@ -71,7 +70,6 @@ export function GeographicSurface({
           fragmentShader={geographicFragment}
           uniforms={uniforms}
           side={FrontSide}
-          blending={AdditiveBlending}
           transparent
           depthWrite={false}
         />
