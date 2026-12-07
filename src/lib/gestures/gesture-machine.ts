@@ -51,7 +51,7 @@ export function zoomTarget(openness: number, c: GestureConfig): number {
   return 0;
 }
 
-// C-shape: tighter C → faster zoom-out. A fist never reaches here.
+// Fist → full zoom-out; C-shape (fingertips farther from the palm) → gentle zoom-out.
 export function closedZoomTarget(tipPalm: number, c: GestureConfig): number {
   const t = Math.min(1, Math.max(0, (c.closedStart - tipPalm) / (c.closedStart - c.closedFull)));
   return -(c.closedGentle + (1 - c.closedGentle) * t);
@@ -410,22 +410,16 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
       }
 
       // Zoom in: four extended, spread fingers. Zoom out: no extended finger and
-      // fingertips in the C-shape band (a fist is neutral). Anything between does nothing.
+      // fingertips near the palm (fist or C-shape). Anything between does nothing.
       const fingers = extendedFingerCount(hand);
       const tipPalm = fingertipPalmDistance(hand);
       let desired: GestureName = "none";
       const zoomAllowed = nowMs - swipeEnded >= c.zoomFreezeAfterSwipeMs;
       const opened = state === "zoom-in" ? openness > c.zoomInStop : openness >= c.zoomInStart;
-      const closed =
-        state === "zoom-out"
-          ? tipPalm < c.closedStop && tipPalm > c.fistEnter
-          : tipPalm <= c.closedStart && tipPalm >= c.fistExit;
-      // Raw landmarks too, so closing into a fist never passes through the C band.
-      const rawTipPalm = fingertipPalmDistance(frame.landmarks);
-      const fistNow = rawTipPalm < c.fistEnter;
+      const closed = state === "zoom-out" ? tipPalm < c.closedStop : tipPalm <= c.closedStart;
       if (zoomAllowed && fingers === 4 && opened) {
         desired = "zoom-in";
-      } else if (zoomAllowed && fingers === 0 && closed && !fistNow) {
+      } else if (zoomAllowed && fingers === 0 && closed) {
         desired = "zoom-out";
       }
 

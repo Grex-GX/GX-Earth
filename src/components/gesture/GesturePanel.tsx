@@ -20,7 +20,7 @@ const STATUS_LABEL: Record<TrackerState["status"], string> = {
 const GESTURE_LABEL: Record<GestureName, string> = {
   none: "Neutral",
   "zoom-in": "Open hand · zoom in",
-  "zoom-out": "C-shape · zoom out",
+  "zoom-out": "Fist · zoom out",
   pinch: "Pinch · slow rotation",
   swipe: "Fast swipe · rotation",
 };
