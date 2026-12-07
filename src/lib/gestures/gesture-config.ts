@@ -21,10 +21,13 @@ export const GESTURE_CONFIG = {
   zoomOutFull: 0.02,
   zoomEase: 12,
   zoomEnterFrames: 2,
-  // Fist / C-shape zoom-out: no extended finger and fingertips near the palm.
+  // C-shape zoom-out (a fist is neutral): no extended finger and fingertips near the palm.
   closedStart: 1.05,
   closedStop: 1.2,
-  closedFull: 0.55,
+  closedFull: 0.7,
+  // A fist (fingertips at the palm) is neutral, with hysteresis.
+  fistEnter: 0.6,
+  fistExit: 0.64,
   closedGentle: 0.35,
   // A pinch needs at least this many of middle/ring/pinky extended (never a fist).
   pinchMinOtherFingers: 2,
