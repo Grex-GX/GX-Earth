@@ -9,7 +9,7 @@ const CORNERS = [
 
 export function CornerBrackets(): ReactElement {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+    <div aria-hidden="true" className="corner-brackets pointer-events-none absolute inset-0">
       {CORNERS.map((c) => (
         <span key={c} className={`absolute size-5 border-hud/50 md:size-7 ${c}`} />
       ))}

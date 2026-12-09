@@ -8,16 +8,20 @@ import type { PerspectiveCamera as PerspectiveCameraImpl } from "three";
 import {
   CAMERA_EASE,
   EXPLORE_FILL_DESKTOP,
+  EXPLORE_FILL_MOBILE_LANDSCAPE,
   EXPLORE_FILL_PORTRAIT,
   EXPLORE_SHIFT_X_DESKTOP,
   EXPLORE_SHIFT_Y_PORTRAIT,
   LANDING_FILL,
+  LANDING_FILL_MOBILE_LANDSCAPE,
   LANDING_FILL_PORTRAIT,
   MAX_ZOOM_DISTANCE,
   MIN_ZOOM_DISTANCE,
+  MOBILE_LANDSCAPE_SHIFT_X,
   PORTRAIT_BREAKPOINT,
   CAMERA_FOV,
   fitDistance,
+  isMobileLandscape,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
@@ -50,11 +54,31 @@ export function CameraRig({
 
   const aspect = size.width / size.height;
   const compact = size.width < PORTRAIT_BREAKPOINT || aspect < 1;
-  const landingFill = compact ? LANDING_FILL_PORTRAIT : LANDING_FILL;
-  const exploreFill = compact ? EXPLORE_FILL_PORTRAIT : EXPLORE_FILL_DESKTOP;
+  const mobileLandscape = isMobileLandscape(
+    size.width,
+    size.height,
+    window.matchMedia("(pointer: coarse)").matches,
+  );
+  const landingFill = mobileLandscape
+    ? LANDING_FILL_MOBILE_LANDSCAPE
+    : compact
+      ? LANDING_FILL_PORTRAIT
+      : LANDING_FILL;
+  const exploreFill = mobileLandscape
+    ? EXPLORE_FILL_MOBILE_LANDSCAPE
+    : compact
+      ? EXPLORE_FILL_PORTRAIT
+      : EXPLORE_FILL_DESKTOP;
   const distance = fitDistance(mode === "landing" ? landingFill : exploreFill, aspect);
-  const targetShiftX = mode === "exploring" && !compact ? -EXPLORE_SHIFT_X_DESKTOP * size.width : 0;
-  const targetShiftY = mode === "exploring" && compact ? EXPLORE_SHIFT_Y_PORTRAIT * size.height : 0;
+  const targetShiftX = mobileLandscape
+    ? -MOBILE_LANDSCAPE_SHIFT_X * size.width
+    : mode === "exploring" && !compact
+      ? -EXPLORE_SHIFT_X_DESKTOP * size.width
+      : 0;
+  const targetShiftY =
+    !mobileLandscape && mode === "exploring" && compact
+      ? EXPLORE_SHIFT_Y_PORTRAIT * size.height
+      : 0;
 
   useEffect(() => {
     easing.current = true;

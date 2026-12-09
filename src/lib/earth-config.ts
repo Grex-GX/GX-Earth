@@ -10,11 +10,27 @@ export const LANDING_FILL = 0.62;
 export const LANDING_FILL_PORTRAIT = 0.88;
 export const EXPLORE_FILL_DESKTOP = 0.86;
 export const EXPLORE_FILL_PORTRAIT = 0.9;
+// Landscape phones use almost the full height while leaving lateral HUD lanes.
+export const LANDING_FILL_MOBILE_LANDSCAPE = 0.9;
+export const EXPLORE_FILL_MOBILE_LANDSCAPE = 0.94;
 
-// Screen-space shift of the Earth while exploring (fraction of width / height).
+// Screen-space shift of the Earth (fraction of width / height).
 // Desktop stays 0: the Earth is centred on the full viewport, HUD sits in the corners.
 export const EXPLORE_SHIFT_X_DESKTOP = 0;
-export const EXPLORE_SHIFT_Y_PORTRAIT = 0.17;
+export const EXPLORE_SHIFT_Y_PORTRAIT = 0.1;
+export const MOBILE_LANDSCAPE_SHIFT_X = 0.055;
+
+export const MOBILE_LANDSCAPE_MAX_WIDTH = 1024;
+export const MOBILE_LANDSCAPE_MAX_HEIGHT = 600;
+
+export function isMobileLandscape(width: number, height: number, coarse: boolean): boolean {
+  return (
+    coarse &&
+    width > height &&
+    width <= MOBILE_LANDSCAPE_MAX_WIDTH &&
+    height <= MOBILE_LANDSCAPE_MAX_HEIGHT
+  );
+}
 
 export const CAMERA_EASE = 2.6;
 export const MIN_ZOOM_DISTANCE = 1.5;

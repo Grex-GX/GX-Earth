@@ -78,7 +78,7 @@ export function GesturePanel({ input }: { input: GestureInput }): ReactElement {
   }, [state.selections]);
 
   return (
-    <div className="pointer-events-auto absolute right-5 top-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))] flex flex-col items-end gap-2 md:bottom-40 md:right-14 md:top-auto">
+    <div className="gesture-control pointer-events-auto absolute right-5 top-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))] flex flex-col items-end gap-2 md:bottom-40 md:right-14 md:top-auto">
       <button
         type="button"
         aria-expanded={open}
@@ -86,7 +86,7 @@ export function GesturePanel({ input }: { input: GestureInput }): ReactElement {
         onClick={() => {
           setOpen((v) => !v);
         }}
-        className="hud-label hud-panel flex h-9 items-center gap-2 px-3 text-foreground md:hidden"
+        className="gesture-toggle hud-label hud-panel flex h-9 items-center gap-2 px-3 text-foreground md:hidden"
       >
         <span className={`size-1.5 rounded-full ${ledClass(state)}`} />
         <Hand className="size-3.5 text-hud" />
@@ -96,7 +96,8 @@ export function GesturePanel({ input }: { input: GestureInput }): ReactElement {
       <section
         id="gesture-panel"
         aria-label="Gesture control"
-        className={`hud-panel w-56 p-3 transition-shadow ${open ? "block" : "hidden"} md:block ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+        data-open={open}
+        className={`gesture-details hud-panel w-56 p-3 transition-shadow ${open ? "block" : "hidden"} md:block ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
       >
         <div className="flex items-center justify-between gap-2">
           <p className="hud-label text-foreground">Gesture control</p>
@@ -109,10 +110,12 @@ export function GesturePanel({ input }: { input: GestureInput }): ReactElement {
         <p className="hud-label mt-2 text-hud" role="status">
           {STATUS_LABEL[state.status]}
         </p>
-        <p className="mt-1 min-h-8 text-[0.7rem] leading-4 text-muted-foreground">{hint(state)}</p>
+        <p className="gesture-hint mt-1 min-h-8 text-[0.7rem] leading-4 text-muted-foreground">
+          {hint(state)}
+        </p>
 
         <div
-          className={`relative mt-2 h-24 overflow-hidden border border-hud/20 bg-space ${running ? "block" : "hidden"}`}
+          className={`gesture-video relative mt-2 h-24 overflow-hidden border border-hud/20 bg-space ${running ? "block" : "hidden"}`}
         >
           <video
             ref={videoRef}
