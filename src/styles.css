@@ -482,9 +482,8 @@
   .mobile-landscape-landing-copy {
     position: absolute;
     top: max(4.5rem, calc(env(safe-area-inset-top) + 3.75rem));
-    left: 50%;
-    width: calc(100% - 2rem);
-    transform: translateX(-50%);
+    right: 1rem;
+    left: 1rem;
     text-align: center;
   }
 

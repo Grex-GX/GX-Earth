@@ -71,3 +71,4 @@ them unused.
 - Dev-only `window.earthDebug.face(lngDeg, latDeg)` turns a region to face the camera. Why: repeatable regional screenshots.
 - Metropolitan glow aggregates the existing expanded urban footprint into population-weighted surface cells and renders cyan fields plus blue falloff in one additional Points pass; keep original city points intact. Why: smooth geographically anchored illumination without independent objects or postprocessing bloom.
 - Gesture/hand-tracking rules: see `src/lib/gestures/AGENTS.md`.
+- Touch phones get separate `.mobile-hud` overlays (CSS media queries on orientation + `pointer: coarse`) and `isMobileLandscape` camera framing; desktop markup/framing untouched. Why: immersive phone layouts without desktop regressions.

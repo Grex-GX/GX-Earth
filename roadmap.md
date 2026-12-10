@@ -1,8 +1,8 @@
 # GX SPACE Mobile Landscape and Portrait
-- [ ] Add touch-phone-only landscape framing with a larger Earth and safe-area-aware lateral HUDs.
-- [ ] Simplify portrait landing/exploration HUDs so they no longer cover the Earth.
-- [ ] Make gesture status compact and collapsible while preserving camera controls and cleanup.
-- [ ] Verify landing/exploration at 16:9, 19.5:9 and portrait, gesture permission states, navigation, desktop parity, lint and tests.
+- [x] Add touch-phone-only landscape framing with a larger Earth and safe-area-aware lateral HUDs.
+- [x] Simplify portrait landing/exploration HUDs so they no longer cover the Earth.
+- [x] Make gesture status compact and collapsible while preserving camera controls and cleanup.
+- [x] Verify landing/exploration at 16:9, 19.5:9 and portrait, gesture permission states, navigation, desktop parity, lint and tests.
 
 # GX SPACE One-Hand Gesture Control
 - [x] Opt-in webcam, MediaPipe one-hand tracking, calibration, zoom/pinch/double pinch/swipe state machine, panel, cleanup and error states.
