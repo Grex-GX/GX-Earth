@@ -4,7 +4,12 @@ import { AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry } from "
 
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-import { HOLO_BLUE, HOLO_CYAN, HOLOGRAPHIC_SATELLITE_COUNT } from "@/lib/earth-config";
+import {
+  HOLO_BLUE,
+  HOLO_CYAN,
+  HOLOGRAPHIC_SATELLITE_COUNT,
+  SATELLITE_LOCAL_SCALE,
+} from "@/lib/earth-config";
 import {
   orbitFragment,
   orbitVertex,
@@ -20,22 +25,23 @@ type Orbit = {
   b: number;
   rot: [number, number, number];
   speed: number;
-  sats: number;
+  phase: number;
   color: string;
 };
 
-// Elliptical monitoring orbits (exploration only; fade in with uDetail).
+// Three tilted elliptical monitoring orbits combining the original orbital shell
+// spacing with the restored 3D sensor module geometry.
 const ORBITS: Array<Orbit> = [
-  { a: 1.18, b: 1.09, rot: [1.15, 0.2, 0.4], speed: 0.015, sats: 1, color: HOLO_CYAN },
-  { a: 1.32, b: 1.15, rot: [1.6, -0.5, -0.3], speed: 0.011, sats: 1, color: HOLO_BLUE },
-  { a: 1.45, b: 1.22, rot: [0.5, 0.9, 0.2], speed: 0.008, sats: 1, color: HOLO_CYAN },
+  { a: 1.2, b: 1.11, rot: [1.15, 0.2, 0.4], speed: 0.024, phase: 0.14, color: HOLO_CYAN },
+  { a: 1.33, b: 1.19, rot: [1.6, -0.5, -0.3], speed: 0.018, phase: 0.48, color: HOLO_BLUE },
+  { a: 1.46, b: 1.27, rot: [0.5, 0.9, 0.2], speed: 0.014, phase: 0.78, color: HOLO_CYAN },
 ];
 
 function ellipse(a: number, b: number): BufferGeometry {
   const n = 256;
   const pos = new Float32Array((n + 1) * 3);
   const t = new Float32Array(n + 1);
-  for (let i = 0; i <= n; i++) {
+  for (let i = 0; i <= n; i += 1) {
     const ang = (i / n) * Math.PI * 2;
     pos[i * 3] = Math.cos(ang) * a;
     pos[i * 3 + 2] = Math.sin(ang) * b;
@@ -47,20 +53,35 @@ function ellipse(a: number, b: number): BufferGeometry {
   return g;
 }
 
-// A generated abstract sensor module: compact core and two thin solar-panel wings.
-function satellites(): BufferGeometry {
+function tagPart(geometry: BufferGeometry, part: number): void {
+  const count = geometry.getAttribute("position")?.count ?? 0;
+  geometry.setAttribute("aPart", new BufferAttribute(new Float32Array(count).fill(part), 1));
+}
+
+// Restored 3D sensor module: compact core, subtle telemetry mast, and two thin solar-panel wings.
+function buildSatelliteGeometry(phase: number): BufferGeometry {
   const core = new BoxGeometry(0.65, 0.6, 0.65);
+  const mast = new BoxGeometry(0.16, 0.34, 0.16);
+  mast.translate(0, 0.42, 0);
   const left = new BoxGeometry(1.4, 0.08, 0.65);
   const right = new BoxGeometry(1.4, 0.08, 0.65);
   left.translate(-1.05, 0, 0);
   right.translate(1.05, 0, 0);
-  const merged = mergeGeometries([core, left, right]);
+
+  tagPart(core, 1);
+  tagPart(mast, 1);
+  tagPart(left, 0);
+  tagPart(right, 0);
+
+  const merged = mergeGeometries([core, mast, left, right]);
   core.dispose();
+  mast.dispose();
   left.dispose();
   right.dispose();
+
   const g = merged ?? new BufferGeometry();
   const count = g.getAttribute("position")?.count ?? 0;
-  g.setAttribute("aPhase", new BufferAttribute(new Float32Array(count).fill(0.17), 1));
+  g.setAttribute("aPhase", new BufferAttribute(new Float32Array(count).fill(phase), 1));
   return g;
 }
 
@@ -68,7 +89,7 @@ function ticks(radius: number): BufferGeometry {
   const n = 180;
   const pos: Array<number> = [];
   const t: Array<number> = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n; i += 1) {
     const ang = (i / n) * Math.PI * 2;
     const len = i % 15 === 0 ? 0.06 : i % 5 === 0 ? 0.03 : 0.014;
     const c = Math.cos(ang);
@@ -84,13 +105,14 @@ function ticks(radius: number): BufferGeometry {
 
 function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }): ReactElement {
   const line = useMemo(() => ellipse(orbit.a, orbit.b), [orbit]);
-  const sats = useMemo(() => satellites(), [orbit]);
+  const sats = useMemo(() => buildSatelliteGeometry(orbit.phase), [orbit.phase]);
   const lineUniforms = useMemo(
     () => ({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
       uSpeed: { value: orbit.speed },
-      uBase: { value: 0.045 },
+      uBase: { value: 0.085 },
+      uPhase: { value: orbit.phase },
       uColor: colorUniform(orbit.color),
     }),
     [shared, orbit],
@@ -101,8 +123,10 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
       uDetail: shared.uDetail,
       uScale: shared.uScale,
       uSpeed: { value: orbit.speed },
+      uSatScale: { value: SATELLITE_LOCAL_SCALE },
       uAxes: { value: [orbit.a, orbit.b] },
       uColor: colorUniform(HOLO_CYAN),
+      uCoreColor: colorUniform("#d6f7ff"),
     }),
     [shared, orbit],
   );
@@ -142,7 +166,11 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
 export function OrbitalSystem({ shared }: { shared: SharedUniforms }): ReactElement {
   const tickGeo = useMemo(() => ticks(1.24), []);
   const tickUniforms = useMemo(
-    () => ({ uTime: shared.uTime, uDetail: shared.uDetail, uColor: colorUniform(HOLO_CYAN) }),
+    () => ({
+      uTime: shared.uTime,
+      uDetail: shared.uDetail,
+      uColor: colorUniform(HOLO_CYAN),
+    }),
     [shared],
   );
   useEffect(

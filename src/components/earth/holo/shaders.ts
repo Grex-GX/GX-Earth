@@ -157,28 +157,43 @@ export const cityLightFragment = `
 
 export const pulseLineVertex = `
   attribute float aT;
+  attribute float aOffset;
+  attribute float aArcWeight;
   varying float vT;
   varying float vFront;
+  varying float vOffset;
+  varying float vWeight;
   void main() {
     vT = aT;
+    vOffset = aOffset;
+    vWeight = aArcWeight;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vFront = smoothstep(-0.2, 0.3, dot(normalize(normalMatrix * position), normalize(-mv.xyz)));
+    vFront = smoothstep(-0.18, 0.28, dot(normalize(normalMatrix * position), normalize(-mv.xyz)));
     gl_Position = projectionMatrix * mv;
   }
 `;
 
 export const pulseLineFragment = `
   uniform vec3 uColor;
+  uniform vec3 uHighlight;
   uniform float uTime;
   uniform float uDetail;
   uniform float uSpeed;
+  uniform float uGlow;
   varying float vT;
   varying float vFront;
+  varying float vOffset;
+  varying float vWeight;
   void main() {
-    float p = fract(vT - uTime * uSpeed);
-    float pulse = pow(1.0 - p, 8.0);
-    float a = (0.48 + pulse * 0.72) * (0.65 + 0.35 * uDetail) * mix(0.14, 1.0, vFront);
-    gl_FragColor = vec4(uColor * (1.0 + pulse * 0.8), a);
+    float p = fract(vT - uTime * uSpeed + vOffset);
+    float head = pow(1.0 - p, 14.0);
+    float trail = pow(1.0 - p, 4.5) * 0.45;
+    float wave = head + trail;
+    float base = 0.24 + 0.16 * vWeight;
+    float modeBoost = 0.48 + 0.52 * uDetail;
+    float a = (base + wave * (0.62 + 0.3 * vWeight)) * modeBoost * mix(0.1, 1.0, vFront) * uGlow;
+    vec3 col = mix(uColor, uHighlight, clamp(head * 1.15, 0.0, 1.0));
+    gl_FragColor = vec4(col * (1.0 + head * 0.85), clamp(a, 0.0, 1.0));
   }
 `;
 
@@ -216,8 +231,8 @@ export const endpointVertex = `
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     float facing = dot(normalize(normalMatrix * position), normalize(-mv.xyz));
-    vAlpha = mix(0.12, 1.0, smoothstep(-0.12, 0.2, facing));
-    gl_PointSize = clamp(0.006 * uScale / -mv.z, 2.0, 9.0);
+    vAlpha = mix(0.1, 1.0, smoothstep(-0.12, 0.22, facing));
+    gl_PointSize = clamp(0.008 * uScale / -mv.z, 2.5, 11.0);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -228,9 +243,12 @@ export const endpointFragment = `
   varying float vAlpha;
   void main() {
     float d = length(gl_PointCoord - 0.5);
-    float core = 1.0 - smoothstep(0.05, 0.2, d);
-    float halo = exp(-d * d * 18.0) * (1.0 - smoothstep(0.35, 0.5, d));
-    gl_FragColor = vec4(uColor, (core * 0.7 + halo * 0.35) * vAlpha * (0.45 + 0.55 * uDetail));
+    if (d > 0.5) discard;
+    float core = 1.0 - smoothstep(0.04, 0.18, d);
+    float ring = exp(-pow((d - 0.3) * 14.0, 2.0)) * 0.42;
+    float halo = exp(-d * d * 18.0) * (1.0 - smoothstep(0.32, 0.5, d));
+    float alpha = (core * 0.82 + halo * 0.38 + ring) * vAlpha * (0.5 + 0.5 * uDetail);
+    gl_FragColor = vec4(mix(uColor, vec3(0.88, 0.98, 1.0), core * 0.5), alpha);
   }
 `;
 
@@ -335,39 +353,53 @@ export const orbitFragment = `
   uniform float uDetail;
   uniform float uSpeed;
   uniform float uBase;
+  uniform float uPhase;
   varying float vT;
   void main() {
-    float p = fract(vT - uTime * uSpeed);
-    float trail = pow(1.0 - p, 14.0);
-    float a = (uBase + trail * 0.22) * (0.3 + 0.7 * uDetail);
-    gl_FragColor = vec4(uColor * (1.0 + trail), a);
+    float p = fract(vT - (uPhase - uTime * uSpeed));
+    float trail = pow(1.0 - p, 12.0);
+    float modeBoost = 0.36 + 0.64 * uDetail;
+    float a = (uBase + trail * 0.42) * modeBoost;
+    gl_FragColor = vec4(uColor * (1.0 + trail * 0.85), clamp(a, 0.0, 1.0));
   }
 `;
 
-// Satellites ride their ellipse entirely on the GPU.
+// Satellites ride their ellipse entirely on the GPU and align along the orbital tangent.
 export const satelliteVertex = `
   uniform float uTime;
   uniform float uScale;
   uniform float uSpeed;
+  uniform float uSatScale;
   uniform vec2 uAxes;
   attribute float aPhase;
+  attribute float aPart;
   varying float vBlink;
+  varying float vPart;
   void main() {
     float t = (aPhase - uTime * uSpeed) * 6.2831853;
-    vec3 p = vec3(cos(t) * uAxes.x, 0.0, sin(t) * uAxes.y);
-    vec3 local = position * 0.014;
-    vec4 mv = modelViewMatrix * vec4(p + local, 1.0);
-    vBlink = 0.7 + 0.3 * sin(uTime * 4.0 + aPhase * 30.0);
+    vec3 center = vec3(cos(t) * uAxes.x, 0.0, sin(t) * uAxes.y);
+    vec3 forward = normalize(vec3(sin(t) * uAxes.x, 0.0, -cos(t) * uAxes.y));
+    vec3 outward = normalize(center);
+    vec3 side = normalize(cross(outward, forward));
+    vec3 up = cross(forward, side);
+    vec3 oriented = side * position.x + up * position.y + forward * position.z;
+    vec4 mv = modelViewMatrix * vec4(center + oriented * uSatScale, 1.0);
+    vBlink = 0.78 + 0.22 * sin(uTime * 3.8 + aPhase * 30.0);
+    vPart = aPart;
     gl_Position = projectionMatrix * mv;
   }
 `;
 
 export const satelliteFragment = `
   uniform vec3 uColor;
+  uniform vec3 uCoreColor;
   uniform float uDetail;
   varying float vBlink;
+  varying float vPart;
   void main() {
-    gl_FragColor = vec4(uColor * vBlink, 0.7 * uDetail);
+    vec3 col = mix(uColor, uCoreColor, vPart) * (0.95 + 0.25 * vBlink);
+    float alpha = (0.42 + 0.52 * uDetail) * (0.72 + 0.24 * vPart);
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
   }
 `;
 

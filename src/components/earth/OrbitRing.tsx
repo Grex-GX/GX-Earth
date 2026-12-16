@@ -25,13 +25,17 @@ export function OrbitRing({
   return (
     <group visible={visible} rotation={[1.25, 0.32, 0.12]}>
       <mesh>
-        <torusGeometry args={[RING_RADIUS, 0.0035, 8, 200]} />
-        <meshBasicMaterial color="#00c8ff" transparent opacity={0.45} />
+        <torusGeometry args={[RING_RADIUS, 0.003, 8, 200]} />
+        <meshBasicMaterial color="#00c8ff" transparent opacity={0.5} />
       </mesh>
       <group ref={satellite}>
         <mesh position={[RING_RADIUS, 0, 0]}>
-          <sphereGeometry args={[0.028, 16, 16]} />
-          <meshBasicMaterial color="#9fe7ff" />
+          <sphereGeometry args={[0.024, 16, 16]} />
+          <meshBasicMaterial color="#d2f7ff" />
+        </mesh>
+        <mesh position={[RING_RADIUS, 0, 0]}>
+          <sphereGeometry args={[0.048, 16, 16]} />
+          <meshBasicMaterial color="#00c8ff" transparent opacity={0.28} />
         </mesh>
       </group>
     </group>

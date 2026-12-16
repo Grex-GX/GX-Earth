@@ -63,3 +63,4 @@ export const SCAN_SPEED = 0.35;
 export const EARTH_START_YAW = -0.35;
 export const EARTH_TILT = 0.36;
 export const HOLOGRAPHIC_SATELLITE_COUNT = 3;
+export const SATELLITE_LOCAL_SCALE = 0.024;
