@@ -1,15 +1,19 @@
 // Named constants for the Earth experience. Tune feel and framing here.
 
 export type ExperienceMode = "landing" | "exploring";
+export type ViewportKind = "desktop" | "mobile-portrait" | "mobile-landscape";
 
 export const EARTH_RADIUS = 1;
 export const CAMERA_FOV = 45;
+export const CAMERA_FAR = 500;
 
 // Fraction of the shorter screen side the Earth's diameter should cover.
 export const LANDING_FILL = 0.62;
 export const LANDING_FILL_PORTRAIT = 0.88;
+export const LANDING_FILL_LANDSCAPE = 0.76;
 export const EXPLORE_FILL_DESKTOP = 0.86;
 export const EXPLORE_FILL_PORTRAIT = 0.9;
+export const EXPLORE_FILL_LANDSCAPE = 0.9;
 
 // Screen-space shift of the Earth while exploring (fraction of width / height).
 // Desktop stays 0: the Earth is centred on the full viewport, HUD sits in the corners.
@@ -17,13 +21,24 @@ export const EXPLORE_SHIFT_X_DESKTOP = 0;
 export const EXPLORE_SHIFT_Y_PORTRAIT = 0.17;
 
 export const CAMERA_EASE = 2.6;
-export const MIN_ZOOM_DISTANCE = 1.5;
-export const MAX_ZOOM_DISTANCE = 14;
+export const MIN_ZOOM_DISTANCE = 1.38;
+export const MAX_ZOOM_DISTANCE = 5.6;
 
 export const EARTH_SPIN = 0.05;
 export const SATELLITE_SPEED = 0.35;
 
 export const PORTRAIT_BREAKPOINT = 768;
+export const LANDSCAPE_PHONE_MAX_HEIGHT = 520;
+
+export function viewportKind(width: number, height: number): ViewportKind {
+  if (width > height && height <= LANDSCAPE_PHONE_MAX_HEIGHT) {
+    return "mobile-landscape";
+  }
+  if (width < PORTRAIT_BREAKPOINT || width < height) {
+    return "mobile-portrait";
+  }
+  return "desktop";
+}
 
 // Decorative demo values: not live measurements or real positioning.
 export const DEMO_LAT = "34.0522° N";

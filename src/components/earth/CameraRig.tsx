@@ -7,24 +7,27 @@ import type { PerspectiveCamera as PerspectiveCameraImpl } from "three";
 
 import {
   CAMERA_EASE,
+  CAMERA_FAR,
+  CAMERA_FOV,
   EXPLORE_FILL_DESKTOP,
+  EXPLORE_FILL_LANDSCAPE,
   EXPLORE_FILL_PORTRAIT,
   EXPLORE_SHIFT_X_DESKTOP,
   EXPLORE_SHIFT_Y_PORTRAIT,
   LANDING_FILL,
+  LANDING_FILL_LANDSCAPE,
   LANDING_FILL_PORTRAIT,
   MAX_ZOOM_DISTANCE,
   MIN_ZOOM_DISTANCE,
-  PORTRAIT_BREAKPOINT,
-  CAMERA_FOV,
   fitDistance,
+  viewportKind,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
 import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 
-const GESTURE_ZOOM_SPEED = 1.3;
+const GESTURE_ZOOM_SPEED = 1.25;
 const GESTURE_MIN_POLAR = Math.PI * 0.18;
 const GESTURE_MAX_POLAR = Math.PI * 0.82;
 const orbit = new Spherical();
@@ -49,12 +52,26 @@ export function CameraRig({
   const physicalUntil = useRef(0);
 
   const aspect = size.width / size.height;
-  const compact = size.width < PORTRAIT_BREAKPOINT || aspect < 1;
-  const landingFill = compact ? LANDING_FILL_PORTRAIT : LANDING_FILL;
-  const exploreFill = compact ? EXPLORE_FILL_PORTRAIT : EXPLORE_FILL_DESKTOP;
+  const kind = viewportKind(size.width, size.height);
+  const landingFill =
+    kind === "mobile-landscape"
+      ? LANDING_FILL_LANDSCAPE
+      : kind === "mobile-portrait"
+        ? LANDING_FILL_PORTRAIT
+        : LANDING_FILL;
+  const exploreFill =
+    kind === "mobile-landscape"
+      ? EXPLORE_FILL_LANDSCAPE
+      : kind === "mobile-portrait"
+        ? EXPLORE_FILL_PORTRAIT
+        : EXPLORE_FILL_DESKTOP;
   const distance = fitDistance(mode === "landing" ? landingFill : exploreFill, aspect);
-  const targetShiftX = mode === "exploring" && !compact ? -EXPLORE_SHIFT_X_DESKTOP * size.width : 0;
-  const targetShiftY = mode === "exploring" && compact ? EXPLORE_SHIFT_Y_PORTRAIT * size.height : 0;
+  const targetShiftX =
+    mode === "exploring" && kind === "desktop" ? -EXPLORE_SHIFT_X_DESKTOP * size.width : 0;
+  const targetShiftY =
+    mode === "exploring" && kind === "mobile-portrait"
+      ? EXPLORE_SHIFT_Y_PORTRAIT * size.height
+      : 0;
 
   useEffect(() => {
     easing.current = true;
@@ -130,17 +147,17 @@ export function CameraRig({
         ref={cameraRef}
         makeDefault
         fov={CAMERA_FOV}
-        position={[0, 0.4, 9]}
+        position={[0, 0.35, 5.2]}
         near={0.1}
-        far={200}
+        far={CAMERA_FAR}
       />
       <OrbitControls
         makeDefault
         enablePan={false}
         enableDamping
-        dampingFactor={0.08}
-        rotateSpeed={0.5}
-        zoomSpeed={0.6}
+        dampingFactor={0.075}
+        rotateSpeed={0.55}
+        zoomSpeed={0.72}
         minDistance={MIN_ZOOM_DISTANCE}
         maxDistance={MAX_ZOOM_DISTANCE}
         minPolarAngle={GESTURE_MIN_POLAR}

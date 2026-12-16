@@ -1,4 +1,4 @@
-import { PerformanceMonitor, Stars } from "@react-three/drei";
+import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -8,6 +8,7 @@ import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { CameraRig } from "./CameraRig";
 import { HoloEarth } from "./HoloEarth";
 import { OrbitRing } from "./OrbitRing";
+import { SpaceEnvironment } from "./space/SpaceEnvironment";
 import { useQualityTier } from "./useQualityTier";
 
 export function EarthScene({
@@ -37,15 +38,7 @@ export function EarthScene({
         }}
       />
       <color attach="background" args={["#020409"]} />
-      <Stars
-        radius={80}
-        depth={40}
-        count={tier.stars}
-        factor={2.6}
-        saturation={0}
-        fade
-        speed={tier.reducedMotion ? 0 : 0.3}
-      />
+      <SpaceEnvironment tier={tier} extras={degrade < 2} />
       <HoloEarth
         mode={mode}
         tier={tier}
