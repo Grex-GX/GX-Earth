@@ -333,4 +333,38 @@ describe("gesture machine", () => {
     expect(nextGesturePolarAngle(0.4, -10, 1, 0.5, 2.5)).toBe(0.5);
     expect(nextGesturePolarAngle(2.4, 10, 1, 0.5, 2.5)).toBe(2.5);
   });
+
+  it("maintains active gesture through minor confidence dips and zeroes on hard drop", () => {
+    const { machine, t } = calibrated();
+    const open = run(machine, t, 10, () => frame(syntheticHand({ spread: 0.45 })));
+    expect(open.out.gesture).toBe("zoom-in");
+
+    // Confidence dip to 0.5 stays above keepConfidence (0.42), preserving smooth tracking.
+    const dipped = machine.update(
+      { landmarks: syntheticHand({ spread: 0.45 }), confidence: 0.5 },
+      open.t + FRAME,
+    );
+    expect(dipped.status).toBe("active");
+    expect(dipped.gesture).toBe("zoom-in");
+    expect(dipped.landmarks).toHaveLength(21);
+
+    // Dropping below keepConfidence triggers immediate hard stop and clears landmarks.
+    const dropped = machine.update(
+      { landmarks: syntheticHand({ spread: 0.45 }), confidence: 0.3 },
+      open.t + FRAME * 2,
+    );
+    expect(dropped.status).toBe("lost");
+    expect(dropped.zoomRate).toBe(0);
+    expect(dropped.landmarks).toBeNull();
+  });
+
+  it("exposes 21 smoothed landmarks while tracking and clears them when lost", () => {
+    const { machine, t } = calibrated();
+    const active = machine.update(frame(syntheticHand({ spread: 0.25 })), t + FRAME);
+    expect(active.status).toBe("active");
+    expect(active.landmarks).toHaveLength(21);
+    const lost = machine.update(null, t + FRAME * 2);
+    expect(lost.status).toBe("lost");
+    expect(lost.landmarks).toBeNull();
+  });
 });

@@ -28,6 +28,7 @@ export type GestureOutput = {
   rotateVelocity: number;
   rotateVerticalVelocity: number;
   doublePinch: boolean;
+  landmarks: ReadonlyArray<Landmark> | null;
 };
 
 export type GestureMachine = {
@@ -80,6 +81,8 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
   let lastTapWasShort = false;
   let cooldownUntil = -Infinity;
   let suppressPinchRotate = false;
+  let hadValidFrame = false;
+  let wasUnambiguous = false;
 
   const output = (
     status: TrackingStatus,
@@ -95,6 +98,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
     rotateVelocity: 0,
     rotateVerticalVelocity: 0,
     doublePinch: false,
+    landmarks: null,
     ...extra,
   });
 
@@ -167,10 +171,17 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
       lastTime = nowMs;
 
       // Loss is a hard stop: no stale zoom, pinch or swipe may coast into recovery.
-      if (frame === null || frame.confidence < c.minConfidence || frame.landmarks.length < 21) {
+      const confidenceThreshold = hadValidFrame ? c.keepConfidence : c.minConfidence;
+      if (
+        frame === null ||
+        frame.confidence < confidenceThreshold ||
+        frame.landmarks.length < 21
+      ) {
         resetMotion();
         pinched = false;
         lastTapWasShort = false;
+        hadValidFrame = false;
+        wasUnambiguous = false;
         smoother.reset();
         if (lostSince < 0) {
           lostSince = nowMs;
@@ -184,6 +195,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         });
       }
 
+      hadValidFrame = true;
       const returning = lostSince >= 0;
       if (returning) {
         lostSince = -1;
@@ -197,12 +209,12 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
       const scale = handScale(hand);
       const openness = handOpenness(hand);
       const facing = palmFacing(hand);
+      const margin = wasUnambiguous ? c.edgeMarginExit : c.edgeMargin;
+      const minFacing = wasUnambiguous ? c.minPalmFacingExit : c.minPalmFacing;
       const inside =
-        palm.x >= c.edgeMargin &&
-        palm.x <= 1 - c.edgeMargin &&
-        palm.y >= c.edgeMargin &&
-        palm.y <= 1 - c.edgeMargin;
-      const unambiguous = inside && scale >= c.minHandScale && facing >= c.minPalmFacing;
+        palm.x >= margin && palm.x <= 1 - margin && palm.y >= margin && palm.y <= 1 - margin;
+      const unambiguous = inside && scale >= c.minHandScale && facing >= minFacing;
+      wasUnambiguous = unambiguous;
 
       if (!unambiguous) {
         resetMotion();
@@ -214,6 +226,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         return output(calibrated ? "active" : "calibrating", "none", {
           confidence: frame.confidence,
           openness,
+          landmarks: hand,
         });
       }
 
@@ -231,6 +244,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
             calibration: progress,
             confidence: frame.confidence,
             openness,
+            landmarks: hand,
           });
         }
         calibrated = true;
@@ -239,6 +253,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         return output("active", "none", {
           confidence: frame.confidence,
           openness,
+          landmarks: hand,
         });
       }
 
@@ -250,6 +265,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         return output("active", "none", {
           confidence: frame.confidence,
           openness,
+          landmarks: hand,
         });
       }
 
@@ -260,6 +276,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         return output("active", "none", {
           confidence: frame.confidence,
           openness,
+          landmarks: hand,
         });
       }
 
@@ -271,6 +288,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
           return output("active", "none", {
             confidence: frame.confidence,
             openness,
+            landmarks: hand,
           });
         }
         const rawX = (position.x - lastPosition.x) / scale / dt;
@@ -330,6 +348,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         return output("active", "none", {
           confidence: frame.confidence,
           openness,
+          landmarks: hand,
         });
       }
       if (pinched) {
@@ -347,6 +366,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
             ? pinchRotation(velocityY.value, c.pinchVerticalGain)
             : 0,
           doublePinch,
+          landmarks: hand,
         });
       }
 
@@ -375,6 +395,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
             openness,
             rotateVelocity: rotation.x,
             rotateVerticalVelocity: rotation.y,
+            landmarks: hand,
           });
         }
         resetMotion();
@@ -389,7 +410,11 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         zoom = 0;
         rotation = { x: 0, y: 0 };
         if (candidateFrames < c.swipeEnterFrames) {
-          return output("active", "none", { confidence: frame.confidence, openness });
+          return output("active", "none", {
+            confidence: frame.confidence,
+            openness,
+            landmarks: hand,
+          });
         }
         state = "swipe";
         candidate = "none";
@@ -402,6 +427,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
           openness,
           rotateVelocity: rotation.x,
           rotateVerticalVelocity: rotation.y,
+          landmarks: hand,
         });
       }
       if (candidate === "swipe") {
@@ -454,11 +480,13 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
           confidence: frame.confidence,
           openness,
           zoomRate: zoom,
+          landmarks: hand,
         });
       }
       return output("active", "none", {
         confidence: frame.confidence,
         openness,
+        landmarks: hand,
       });
     },
   };

@@ -6,6 +6,7 @@ import { resetGestureInput } from "@/lib/gestures/gesture-input";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { createGestureMachine } from "@/lib/gestures/gesture-machine";
 import type { GestureName } from "@/lib/gestures/gesture-machine";
+import type { SkeletonFrame } from "@/lib/gestures/hand-skeleton";
 import { selectCurrentTarget } from "@/lib/gestures/selection";
 
 // Keep equal to the pinned package version.
@@ -13,11 +14,18 @@ const MEDIAPIPE_VERSION = "1.2.3";
 const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
 const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
-const UI_THROTTLE_MS = 250;
+const UI_THROTTLE_MS = 220;
 const SLOW_FRAME_MS = 35;
+const MAX_CONSECUTIVE_ERRORS = 8;
 
 export type TrackerStatus =
-  "off" | "initializing" | "searching" | "calibrating" | "active" | "lost" | "error";
+  | "off"
+  | "initializing"
+  | "searching"
+  | "calibrating"
+  | "active"
+  | "lost"
+  | "error";
 
 export type TrackerState = {
   status: TrackerStatus;
@@ -39,16 +47,31 @@ const OFF: TrackerState = {
   physical: false,
 };
 
+const EMPTY_SKELETON: SkeletonFrame = {
+  landmarks: null,
+  status: "off",
+  gesture: "none",
+  confidence: 0,
+  calibration: 0,
+  physical: false,
+  videoWidth: 0,
+  videoHeight: 0,
+  updatedAt: 0,
+};
+
 type Session = {
   stopped: boolean;
   stream: MediaStream | null;
   landmarker: HandLandmarker | null;
   frame: number;
+  cleanupTracks: Array<() => void>;
 };
 
 export type TrackerHandle = {
   state: TrackerState;
   videoRef: RefObject<HTMLVideoElement | null>;
+  skeletonRef: RefObject<SkeletonFrame>;
+  onSkeletonFrame: (listener: ((frame: SkeletonFrame) => void) | null) => void;
   start: () => Promise<void>;
   stop: () => void;
 };
@@ -74,7 +97,7 @@ function landmarkerOptions(delegate: "GPU" | "CPU"): LandmarkerOptions {
     runningMode: "VIDEO",
     numHands: 1,
     minHandDetectionConfidence: 0.6,
-    minHandPresenceConfidence: 0.6,
+    minHandPresenceConfidence: 0.55,
     minTrackingConfidence: 0.5,
   };
 }
@@ -90,21 +113,39 @@ async function createLandmarker(): Promise<HandLandmarker> {
 }
 
 // Webcam + MediaPipe loop, independent of the Earth renderer. Writes the shared
-// gesture input every frame; React state changes only when the readout changes.
+// gesture input and skeleton ref every frame; React state updates only when UI readout changes.
 export function useHandTracker(input: GestureInput): TrackerHandle {
   const [state, setState] = useState<TrackerState>(OFF);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const session = useRef<Session | null>(null);
+  const skeletonRef = useRef<SkeletonFrame>({ ...EMPTY_SKELETON });
+  const skeletonListener = useRef<((frame: SkeletonFrame) => void) | null>(null);
+
+  const publishSkeleton = useCallback((next: SkeletonFrame): void => {
+    skeletonRef.current = next;
+    skeletonListener.current?.(next);
+  }, []);
+
+  const onSkeletonFrame = useCallback(
+    (listener: ((frame: SkeletonFrame) => void) | null): void => {
+      skeletonListener.current = listener;
+    },
+    [],
+  );
 
   const release = useCallback((): void => {
     const current = session.current;
     session.current = null;
     resetGestureInput(input);
+    publishSkeleton({ ...EMPTY_SKELETON });
     if (current === null) {
       return;
     }
     current.stopped = true;
     cancelAnimationFrame(current.frame);
+    current.cleanupTracks.forEach((cleanup) => {
+      cleanup();
+    });
     current.stream?.getTracks().forEach((track) => {
       track.stop();
     });
@@ -114,7 +155,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       video.pause();
       video.srcObject = null;
     }
-  }, [input]);
+  }, [input, publishSkeleton]);
 
   const stop = useCallback((): void => {
     release();
@@ -125,7 +166,13 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
     if (session.current !== null) {
       return;
     }
-    const current: Session = { stopped: false, stream: null, landmarker: null, frame: 0 };
+    const current: Session = {
+      stopped: false,
+      stream: null,
+      landmarker: null,
+      frame: 0,
+      cleanupTracks: [],
+    };
     session.current = current;
     setState({ ...OFF, status: "initializing" });
     try {
@@ -148,6 +195,23 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         });
         return;
       }
+      for (const track of current.stream.getVideoTracks()) {
+        const handleEnded = (): void => {
+          if (current.stopped) {
+            return;
+          }
+          release();
+          setState({
+            ...OFF,
+            status: "error",
+            error: "Camera stream interrupted",
+          });
+        };
+        track.addEventListener("ended", handleEnded);
+        current.cleanupTracks.push(() => {
+          track.removeEventListener("ended", handleEnded);
+        });
+      }
       video.srcObject = current.stream;
       await video.play();
       const landmarker = await createLandmarker();
@@ -158,18 +222,25 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       current.landmarker = landmarker;
       const machine = createGestureMachine();
       let lastVideoTime = -1;
+      let lastDetectTs = 0;
       let lastUi = 0;
       let uiKey = "";
       let slowEma = 0;
       let skip = false;
       let selections = 0;
+      let consecutiveErrors = 0;
 
       const tick = (): void => {
         if (current.stopped) {
           return;
         }
         current.frame = requestAnimationFrame(tick);
-        if (video.readyState < 2 || video.currentTime === lastVideoTime) {
+        if (
+          video.readyState < 2 ||
+          video.videoWidth === 0 ||
+          video.videoHeight === 0 ||
+          video.currentTime === lastVideoTime
+        ) {
           return;
         }
         lastVideoTime = video.currentTime;
@@ -178,14 +249,34 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         if (skip) {
           return;
         }
-        const now = performance.now();
-        const result = landmarker.detectForVideo(video, now);
-        slowEma += (performance.now() - now - slowEma) * 0.1;
-        const landmarks = result.landmarks[0];
-        const confidence = result.handedness[0]?.[0]?.score ?? 0;
+        const rawNow = performance.now();
+        const detectTs = rawNow > lastDetectTs ? rawNow : lastDetectTs + 1;
+        lastDetectTs = detectTs;
+
+        let landmarks: ReadonlyArray<{ x: number; y: number; z: number }> | undefined;
+        let confidence: number;
+        try {
+          const result = landmarker.detectForVideo(video, detectTs);
+          slowEma += (performance.now() - rawNow - slowEma) * 0.1;
+          landmarks = result.landmarks[0];
+          confidence = result.handedness[0]?.[0]?.score ?? 0;
+          consecutiveErrors = 0;
+        } catch {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+            release();
+            setState({
+              ...OFF,
+              status: "error",
+              error: "Hand tracking stopped unexpectedly",
+            });
+          }
+          return;
+        }
+
         const out = machine.update(
           landmarks === undefined ? null : { landmarks, confidence },
-          now,
+          detectTs,
           input.physical,
         );
         input.enabled = out.status === "active" || out.status === "lost";
@@ -196,10 +287,23 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
           selectCurrentTarget();
           selections += 1;
         }
+
+        publishSkeleton({
+          landmarks: out.landmarks,
+          status: out.status,
+          gesture: out.gesture,
+          confidence: out.confidence,
+          calibration: out.calibration,
+          physical: input.physical,
+          videoWidth: video.videoWidth,
+          videoHeight: video.videoHeight,
+          updatedAt: detectTs,
+        });
+
         const key = `${out.status}:${out.gesture}:${selections}:${String(input.physical)}`;
-        if (key !== uiKey || now - lastUi > UI_THROTTLE_MS) {
+        if (key !== uiKey || detectTs - lastUi > UI_THROTTLE_MS) {
           uiKey = key;
-          lastUi = now;
+          lastUi = detectTs;
           setState({
             status: out.status,
             gesture: out.gesture,
@@ -224,9 +328,9 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         error: describeError(error instanceof DOMException ? error.name : ""),
       });
     }
-  }, [input, release]);
+  }, [input, publishSkeleton, release]);
 
   useEffect(() => release, [release]);
 
-  return { state, videoRef, start, stop };
+  return { state, videoRef, skeletonRef, onSkeletonFrame, start, stop };
 }

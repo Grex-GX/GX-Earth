@@ -2,13 +2,16 @@
 // Velocities are mirrored hand-widths per second, not screen widths per second.
 export const GESTURE_CONFIG = {
   minConfidence: 0.6,
+  keepConfidence: 0.42,
   calibrationMs: 1500,
   calibrationMaxDrift: 0.06,
   recalibrateAfterLostMs: 5000,
   recoveryMs: 140,
   edgeMargin: 0.035,
+  edgeMarginExit: 0.018,
   minHandScale: 0.025,
   minPalmFacing: 0.16,
+  minPalmFacingExit: 0.11,
   landmarkMinCutoff: 1.4,
   landmarkBeta: 1.8,
   // Openness 0 (fingers together) → 1 (fully open). Separate enter/exit

@@ -21,7 +21,9 @@ export function ExplorationOverlay({
         <StatusDot label="Global feed active" />
       </div>
 
-      <GesturePanel input={gesture} />
+      <div className="pointer-events-none absolute right-5 top-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))] md:right-14 md:top-24">
+        <GesturePanel input={gesture} />
+      </div>
 
       <div className="hud-panel mt-auto flex flex-col gap-5 p-5 md:contents">
         <section className="md:absolute md:bottom-28 md:left-14 md:max-w-[22rem]">
