@@ -19,18 +19,16 @@ export function ExplorationOverlay({
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
-      {/* Top bar */}
-      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 desktop:absolute desktop:inset-x-12 desktop:top-10 desktop:flex desktop:justify-between landscape-phone:absolute landscape-phone:inset-x-[max(1rem,env(safe-area-inset-left))] landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.65rem,env(safe-area-inset-top))] landscape-phone:flex landscape-phone:items-center landscape-phone:justify-between">
-        <Logo align="start" compact />
-        <div className="flex items-center gap-2 landscape-phone:mr-36">
-          <StatusDot label="Global feed active" />
+      {/* Top bar: Logo left; StatusDot + GesturePanel grouped right to prevent overlap */}
+      <header className="flex items-start justify-between gap-3 desktop:contents landscape-phone:absolute landscape-phone:inset-x-[max(1rem,env(safe-area-inset-left))] landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.6rem,env(safe-area-inset-top))] landscape-phone:z-20 landscape-phone:flex landscape-phone:items-start landscape-phone:justify-between">
+        <div className="desktop:absolute desktop:left-12 desktop:top-10">
+          <Logo align="start" compact />
+        </div>
+        <div className="z-20 flex flex-col items-end gap-2 desktop:absolute desktop:right-12 desktop:top-10 desktop:gap-2.5 landscape-phone:flex-row landscape-phone:items-start landscape-phone:gap-2">
+          <StatusDot label="Global feed active" className="landscape-phone:mt-1" />
+          <GesturePanel input={gesture} onOpenChange={setGestureOpen} />
         </div>
       </header>
-
-      {/* Discreet collapsible Gesture Control dock */}
-      <div className="pointer-events-none absolute right-5 top-[max(4.25rem,calc(env(safe-area-inset-top)+3rem))] z-20 desktop:right-12 desktop:top-22 landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.6rem,env(safe-area-inset-top))]">
-        <GesturePanel input={gesture} onOpenChange={setGestureOpen} />
-      </div>
 
       {/* Bottom planetary telemetry + Exit Orbit */}
       <div className="hud-panel mt-auto flex flex-col gap-3.5 rounded-sm p-4 desktop:contents landscape-phone:contents">

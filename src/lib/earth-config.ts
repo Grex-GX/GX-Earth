@@ -8,15 +8,17 @@ export const CAMERA_FOV = 45;
 export const CAMERA_FAR = 500;
 
 // Fraction of the shorter screen side the Earth's diameter should cover.
-export const LANDING_FILL = 0.62;
-export const LANDING_FILL_PORTRAIT = 0.88;
+export const LANDING_FILL = 0.52;
+export const LANDING_FILL_PORTRAIT = 0.82;
 export const LANDING_FILL_LANDSCAPE = 0.76;
 export const EXPLORE_FILL_DESKTOP = 0.86;
 export const EXPLORE_FILL_PORTRAIT = 0.9;
 export const EXPLORE_FILL_LANDSCAPE = 0.9;
 
-// Screen-space shift of the Earth while exploring (fraction of width / height).
-// Desktop stays 0: the Earth is centred on the full viewport, HUD sits in the corners.
+// Screen-space shift of the Earth (fraction of width / height).
+// Landing shifts Earth slightly downward on desktop/portrait so the hero title sits in clear space.
+export const LANDING_SHIFT_Y_DESKTOP = -0.075;
+export const LANDING_SHIFT_Y_PORTRAIT = -0.045;
 export const EXPLORE_SHIFT_X_DESKTOP = 0;
 export const EXPLORE_SHIFT_Y_PORTRAIT = 0.17;
 

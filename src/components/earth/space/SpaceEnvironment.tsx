@@ -1,12 +1,10 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import type { ReactElement } from "react";
-import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color } from "three";
+import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry } from "three";
 
 import type { QualityTier } from "../useQualityTier";
 import {
-  nebulaCloudFragment,
-  nebulaCloudVertex,
   nebulaDomeFragment,
   nebulaDomeVertex,
   starfieldFragment,
@@ -34,12 +32,6 @@ const STAR_PALETTE: ReadonlyArray<StarPaletteEntry> = [
   { color: [0.62, 0.89, 1.0], weight: 0.24 },
   { color: [0.98, 0.97, 0.94], weight: 0.22 },
   { color: [0.76, 0.72, 0.98], weight: 0.1 },
-];
-
-const NEBULA_PALETTE: ReadonlyArray<[number, number, number]> = [
-  [0.04, 0.18, 0.42],
-  [0.0, 0.44, 0.72],
-  [0.19, 0.12, 0.42],
 ];
 
 function createPrng(seed: number): () => number {
@@ -107,49 +99,7 @@ function buildStarLayerGeometry(spec: StarLayerSpec): BufferGeometry {
   return geometry;
 }
 
-function buildNebulaCloudGeometry(count: number): BufferGeometry {
-  const rng = createPrng(90_421);
-  const positions = new Float32Array(count * 3);
-  const sizes = new Float32Array(count);
-  const colors = new Float32Array(count * 3);
-  const opacities = new Float32Array(count);
-  const phases = new Float32Array(count);
-
-  for (let i = 0; i < count; i += 1) {
-    // Concentrate clouds gently around a tilted cosmic band while keeping full 3D depth.
-    const theta = rng() * Math.PI * 2;
-    const bandY = (rng() - 0.5) * 0.72 + (rng() - 0.5) * 0.45;
-    const radius = 38 + rng() * 76;
-    const tilt = 0.42;
-    const x0 = Math.cos(theta) * radius;
-    const y0 = bandY * radius * 0.55;
-    const z0 = Math.sin(theta) * radius;
-    positions[i * 3] = x0;
-    positions[i * 3 + 1] = y0 * Math.cos(tilt) - z0 * Math.sin(tilt);
-    positions[i * 3 + 2] = y0 * Math.sin(tilt) + z0 * Math.cos(tilt);
-
-    sizes[i] = 48 + rng() * 72;
-    const paletteIndex = Math.floor(rng() * NEBULA_PALETTE.length);
-    const chosen = NEBULA_PALETTE[paletteIndex] ?? [0.0, 0.44, 0.72];
-    const c = new Color(chosen[0], chosen[1], chosen[2]);
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-
-    opacities[i] = 0.03 + rng() * 0.04;
-    phases[i] = rng() * Math.PI * 2;
-  }
-
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  geometry.setAttribute("aSize", new BufferAttribute(sizes, 1));
-  geometry.setAttribute("aColor", new BufferAttribute(colors, 3));
-  geometry.setAttribute("aOpacity", new BufferAttribute(opacities, 1));
-  geometry.setAttribute("aPhase", new BufferAttribute(phases, 1));
-  return geometry;
-}
-
-// Layered 3D starfield + procedural galactic nebula dome + distant volumetric-feel clouds.
+// Layered 3D starfield + seamless procedural galactic nebula sky dome.
 export function SpaceEnvironment({
   tier,
   extras,
@@ -158,7 +108,7 @@ export function SpaceEnvironment({
   extras: boolean;
 }): ReactElement {
   const viewportDpr = useThree((s) => s.viewport.dpr);
-  const compact = tier.segments < 90;
+  const compact = tier.segments < 90 || !extras;
 
   const uniforms = useMemo(
     () => ({
@@ -243,11 +193,6 @@ export function SpaceEnvironment({
     return specs.map((spec) => buildStarLayerGeometry(spec));
   }, [compact]);
 
-  const nebulaGeo = useMemo(
-    () => (extras ? buildNebulaCloudGeometry(compact ? 26 : 52) : null),
-    [compact, extras],
-  );
-
   useEffect(() => {
     return () => {
       starLayers.forEach((geometry) => {
@@ -255,12 +200,6 @@ export function SpaceEnvironment({
       });
     };
   }, [starLayers]);
-
-  useEffect(() => {
-    return () => {
-      nebulaGeo?.dispose();
-    };
-  }, [nebulaGeo]);
 
   useFrame((_, delta) => {
     if (!tier.reducedMotion) {
@@ -271,7 +210,7 @@ export function SpaceEnvironment({
   return (
     <group>
       <mesh renderOrder={-20} frustumCulled={false}>
-        <sphereGeometry args={[240, 32, 24]} />
+        <sphereGeometry args={[240, 64, 48]} />
         <shaderMaterial
           vertexShader={nebulaDomeVertex}
           fragmentShader={nebulaDomeFragment}
@@ -281,21 +220,13 @@ export function SpaceEnvironment({
         />
       </mesh>
 
-      {nebulaGeo === null ? null : (
-        <points geometry={nebulaGeo} renderOrder={-15} frustumCulled={false}>
-          <shaderMaterial
-            vertexShader={nebulaCloudVertex}
-            fragmentShader={nebulaCloudFragment}
-            uniforms={uniforms}
-            transparent
-            depthWrite={false}
-            blending={AdditiveBlending}
-          />
-        </points>
-      )}
-
       {starLayers.map((geometry, index) => (
-        <points key={`stars-${String(index)}`} geometry={geometry} renderOrder={-10} frustumCulled={false}>
+        <points
+          key={`stars-${String(index)}`}
+          geometry={geometry}
+          renderOrder={-10}
+          frustumCulled={false}
+        >
           <shaderMaterial
             vertexShader={starfieldVertex}
             fragmentShader={starfieldFragment}

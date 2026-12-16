@@ -94,12 +94,12 @@ export function GesturePanel({
   const running = state.status !== "off" && state.status !== "error";
 
   const toggleOpen = useCallback((): void => {
-    setOpen((prev) => {
-      const next = !prev;
-      onOpenChange?.(next);
-      return next;
-    });
-  }, [onOpenChange]);
+    setOpen((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
 
   useEffect(() => {
     if (state.selections <= 0) {

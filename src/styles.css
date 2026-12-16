@@ -208,7 +208,7 @@
 }
 
 @utility vignette {
-  background: radial-gradient(ellipse at center, transparent 52%, oklch(0.05 0.02 260 / 88%) 100%);
+  background: radial-gradient(ellipse at center, transparent 42%, oklch(0.03 0.015 260 / 74%) 100%);
 }
 
 @keyframes hud-sweep {

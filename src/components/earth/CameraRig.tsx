@@ -17,6 +17,8 @@ import {
   LANDING_FILL,
   LANDING_FILL_LANDSCAPE,
   LANDING_FILL_PORTRAIT,
+  LANDING_SHIFT_Y_DESKTOP,
+  LANDING_SHIFT_Y_PORTRAIT,
   MAX_ZOOM_DISTANCE,
   MIN_ZOOM_DISTANCE,
   fitDistance,
@@ -71,7 +73,11 @@ export function CameraRig({
   const targetShiftY =
     mode === "exploring" && kind === "mobile-portrait"
       ? EXPLORE_SHIFT_Y_PORTRAIT * size.height
-      : 0;
+      : mode === "landing" && kind === "desktop"
+        ? LANDING_SHIFT_Y_DESKTOP * size.height
+        : mode === "landing" && kind === "mobile-portrait"
+          ? LANDING_SHIFT_Y_PORTRAIT * size.height
+          : 0;
 
   useEffect(() => {
     easing.current = true;

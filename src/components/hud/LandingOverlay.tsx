@@ -36,20 +36,20 @@ export function LandingOverlay({ onEnter }: { onEnter: () => void }): ReactEleme
       </header>
 
       {/* Hero title block: top-center on desktop/portrait, compact left rail on mobile landscape */}
-      <div className="mt-[6.5vh] text-center desktop:mt-[4.5vh] landscape-phone:my-auto landscape-phone:max-w-[16.5rem] landscape-phone:text-left">
+      <div className="mt-[2.5vh] text-center desktop:mt-[1.5vh] landscape-phone:my-auto landscape-phone:max-w-[16.5rem] landscape-phone:text-left">
         <p className="hud-label flex items-center justify-center gap-2.5 text-hud/85 landscape-phone:justify-start landscape-phone:text-[0.58rem]">
           <span className="h-px w-5 bg-hud/60 landscape-phone:w-4" />
           Orbital telemetry interface
         </p>
-        <h1 className="mt-2.5 font-display font-medium leading-[0.94] tracking-[0.14em] text-glow landscape-phone:mt-1.5">
-          <span className="block text-[clamp(2.5rem,11.5vw,5.4rem)] text-foreground landscape-phone:text-[clamp(1.55rem,7dvh,2.2rem)]">
-            EXPLORE
+        <h1 className="mt-2 font-display font-medium leading-[0.94] tracking-[0.14em] text-glow landscape-phone:mt-1.5">
+          <span className="block text-[clamp(2.2rem,9.5vw,3.6rem)] text-foreground desktop:inline landscape-phone:block landscape-phone:text-[clamp(1.55rem,7dvh,2.2rem)]">
+            EXPLORE{" "}
           </span>
-          <span className="block text-[clamp(2.5rem,11.5vw,5.4rem)] text-hud landscape-phone:text-[clamp(1.55rem,7dvh,2.2rem)]">
+          <span className="block text-[clamp(2.2rem,9.5vw,3.6rem)] text-hud desktop:inline landscape-phone:block landscape-phone:text-[clamp(1.55rem,7dvh,2.2rem)]">
             EARTH
           </span>
         </h1>
-        <p className="mt-2.5 text-xs tracking-[0.14em] text-muted-foreground desktop:text-sm landscape-phone:mt-1.5 landscape-phone:text-[0.7rem]">
+        <p className="mt-2 text-xs tracking-[0.14em] text-foreground/80 drop-shadow-[0_2px_10px_rgba(2,4,9,0.95)] desktop:text-sm landscape-phone:mt-1.5 landscape-phone:text-[0.7rem]">
           One planet. Infinite perspective.
         </p>
 
