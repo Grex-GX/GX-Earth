@@ -26,17 +26,14 @@ export function ScanBar(): ReactElement {
   }, []);
 
   return (
-    <div className="w-full md:w-56">
-      <p className="hud-label flex justify-between">
-        <span>Surface scan</span>
-        <span className="text-muted-foreground/70">Demo</span>
-      </p>
-      <div className="mt-2 h-px w-full bg-hud/15">
-        <div className="h-px bg-hud shadow-glow" style={{ width: `${value}%` }} />
+    <div className="w-full md:w-52 landscape-phone:w-40">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="hud-label text-foreground/80">Surface scan</p>
+        <p className="font-mono text-xs tracking-wider text-hud">{value.toFixed(1)}%</p>
       </div>
-      <p className="mt-2 font-display text-lg tracking-widest text-foreground">
-        {value.toFixed(1)}%
-      </p>
+      <div className="mt-1.5 h-0.5 w-full overflow-hidden bg-hud/15">
+        <div className="h-full bg-hud shadow-glow" style={{ width: `${value}%` }} />
+      </div>
     </div>
   );
 }

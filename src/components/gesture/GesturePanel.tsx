@@ -187,7 +187,7 @@ export function GesturePanel({
       <section
         id="gesture-panel"
         aria-label="Gesture control"
-        className={`hud-panel w-52 rounded-sm p-2.5 transition-shadow ${open ? "block" : "hidden"} ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+        className={`hud-panel w-52 rounded-sm p-2.5 transition-shadow landscape-phone:max-h-[calc(100dvh-3.75rem)] landscape-phone:w-48 landscape-phone:overflow-y-auto landscape-phone:p-2 ${open ? "block" : "hidden"} ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
       >
         <div className="flex items-center justify-between gap-2">
           <p className="hud-label text-hud" role="status">
@@ -203,7 +203,7 @@ export function GesturePanel({
         </p>
 
         <div
-          className={`relative mt-1.5 h-24 overflow-hidden border border-hud/25 bg-space ${running ? "block" : "hidden"}`}
+          className={`relative mt-1.5 h-24 overflow-hidden border border-hud/25 bg-space landscape-phone:h-18 ${running ? "block" : "hidden"}`}
         >
           <video
             ref={videoRef}
