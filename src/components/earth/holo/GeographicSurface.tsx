@@ -3,11 +3,12 @@ import type { ReactElement } from "react";
 import { BackSide, FrontSide, TextureLoader } from "three";
 import type { Texture } from "three";
 
-import geography from "@/assets/earth-geography.png.asset.json";
 import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
 import { geographicFragment, geographicVertex } from "./shaders";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
+
+const EARTH_GEOGRAPHY_URL = "/earth/earth-geography.png";
 
 // Two explicit passes avoid ambiguous double-sided transparent sorting.
 // Rear geometry is drawn first; neither pass occludes the far hemisphere.
@@ -23,7 +24,7 @@ export function GeographicSurface({
   const [atlas, setAtlas] = useState<Texture | null>(null);
   useEffect(() => {
     let cancelled = false;
-    const texture = new TextureLoader().load(geography.url, (loaded) => {
+    const texture = new TextureLoader().load(EARTH_GEOGRAPHY_URL, (loaded) => {
       if (cancelled) {
         loaded.dispose();
         return;

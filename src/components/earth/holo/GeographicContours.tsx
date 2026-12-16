@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
-import desktop from "@/assets/earth-boundaries-desktop.bin.asset.json";
-import mobile from "@/assets/earth-boundaries-mobile.bin.asset.json";
 import { HOLO_CYAN } from "@/lib/earth-config";
 
 // Borders share the coastline cyan family, slightly deeper.
 const HOLO_BORDER = "#22D2FF";
+const DESKTOP_BOUNDARIES_URL = "/earth/earth-boundaries-desktop.bin";
+const MOBILE_BOUNDARIES_URL = "/earth/earth-boundaries-mobile.bin";
 import { decodeGeographicLines } from "@/lib/geographic-lines";
 import type { GeographicLines } from "@/lib/geographic-lines";
 import { geographicLineFragment, geographicLineVertex } from "./shaders";
@@ -76,7 +76,7 @@ export function GeographicContours({
     const controller = new AbortController();
     async function load(): Promise<void> {
       try {
-        const response = await fetch(compact ? mobile.url : desktop.url, {
+        const response = await fetch(compact ? MOBILE_BOUNDARIES_URL : DESKTOP_BOUNDARIES_URL, {
           signal: controller.signal,
         });
         if (!response.ok) {

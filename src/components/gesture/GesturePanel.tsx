@@ -147,6 +147,36 @@ export function GesturePanel({ input }: { input: GestureInput }): ReactElement {
         >
           {running ? "Stop tracking" : "Activate camera"}
         </button>
+
+        <details className="mt-3 border-t border-hud/20 pt-2">
+          <summary
+            className="hud-label cursor-pointer py-1 text-foreground focus-visible:outline-2 focus-visible:outline-hud"
+          >
+            Gesture guide
+          </summary>
+          <ul aria-label="Gesture controls" className="mt-2 space-y-1.5">
+            <li className="flex justify-between gap-2 text-[0.65rem] leading-4">
+              <span className="text-muted-foreground">Open hand</span>
+              <span className="text-right text-foreground">Zoom in</span>
+            </li>
+            <li className="flex justify-between gap-2 text-[0.65rem] leading-4">
+              <span className="text-muted-foreground">C-shape</span>
+              <span className="text-right text-foreground">Zoom out</span>
+            </li>
+            <li className="flex justify-between gap-2 text-[0.65rem] leading-4">
+              <span className="text-muted-foreground">Pinch + move</span>
+              <span className="text-right text-foreground">Rotate slowly</span>
+            </li>
+            <li className="flex justify-between gap-2 text-[0.65rem] leading-4">
+              <span className="text-muted-foreground">Fast swipe</span>
+              <span className="text-right text-foreground">Rotate quickly</span>
+            </li>
+            <li className="flex justify-between gap-2 text-[0.65rem] leading-4">
+              <span className="text-muted-foreground">Fist</span>
+              <span className="text-right text-foreground">Neutral</span>
+            </li>
+          </ul>
+        </details>
       </section>
     </div>
   );

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import { AdditiveBlending, BufferAttribute, BufferGeometry } from "three";
 
-import cityDataset from "@/assets/earth-cities.bin.asset.json";
 import { HOLO_CYAN } from "@/lib/earth-config";
 import { expandCityClusters } from "@/lib/city-clusters";
 import { decodeCityLights } from "@/lib/city-lights";
@@ -11,6 +10,8 @@ import { MetropolitanGlow } from "./MetropolitanGlow";
 import { cityLightFragment, cityLightVertex } from "./shaders";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
+
+const EARTH_CITIES_URL = "/earth/earth-cities.bin";
 
 // One draw call for all populated places; population weights stay on the GPU.
 export function CityLights({
@@ -27,7 +28,7 @@ export function CityLights({
     const controller = new AbortController();
     async function load(): Promise<void> {
       try {
-        const response = await fetch(cityDataset.url, { signal: controller.signal });
+        const response = await fetch(EARTH_CITIES_URL, { signal: controller.signal });
         if (!response.ok) {
           throw new Error("City-light data unavailable");
         }
