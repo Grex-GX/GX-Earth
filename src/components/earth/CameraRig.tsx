@@ -29,7 +29,6 @@ import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
 import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 
-const GESTURE_ZOOM_SPEED = 1.25;
 const GESTURE_MIN_POLAR = Math.PI * 0.18;
 const GESTURE_MAX_POLAR = Math.PI * 0.82;
 const orbit = new Spherical();
@@ -105,8 +104,8 @@ export function CameraRig({
     gesture.physical = gesture.enabled && paused;
     let driving = false;
     if (gesture.enabled && !paused && !easing.current) {
-      const horizontal = gesture.rotateVelocity;
-      const vertical = gesture.rotateVerticalVelocity;
+      const horizontal = gesture.rotateVelocity * GESTURE_CONFIG.cameraHorizontalGain;
+      const vertical = gesture.rotateVerticalVelocity * GESTURE_CONFIG.cameraVerticalGain;
       if (Math.abs(horizontal) > 0.005 || Math.abs(vertical) > 0.005) {
         orbit.setFromVector3(camera.position);
         orbit.theta -= horizontal * dt;
@@ -127,7 +126,7 @@ export function CameraRig({
             camera.position.length(),
             gesture.zoomRate,
             dt,
-            GESTURE_ZOOM_SPEED,
+            GESTURE_CONFIG.cameraZoomSpeed,
             MIN_ZOOM_DISTANCE,
             MAX_ZOOM_DISTANCE,
           ),

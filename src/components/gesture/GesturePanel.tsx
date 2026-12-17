@@ -10,13 +10,13 @@ import { useHandTracker } from "./useHandTracker";
 import type { TrackerState } from "./useHandTracker";
 
 const STATUS_LABEL: Record<TrackerState["status"], string> = {
-  off: "Camera off",
+  off: "Sensor offline",
   initializing: "Initializing",
-  searching: "Searching hand",
+  searching: "Awaiting hands",
   calibrating: "Calibrating",
   active: "Tracking active",
-  lost: "Hand not detected",
-  error: "Camera error",
+  lost: "Hands lost",
+  error: "Sensor error",
 };
 
 const GESTURE_LABEL: Record<GestureName, string> = {
@@ -45,41 +45,66 @@ function hint(state: TrackerState): string {
     return state.error ?? "Camera error";
   }
   if (state.status === "searching") {
-    return "Hold one hand naturally in frame";
+    return "Show 1 or 2 hands · raw video hidden";
   }
   if (state.status === "calibrating") {
-    return `Hold steady · ${Math.round(state.calibration * 100)}%`;
+    return `Calibrating · ${Math.round(state.calibration * 100)}%`;
   }
   if (state.status === "lost") {
-    return "Show your hand to resume";
+    return "Show hands to resume";
   }
   if (state.status === "active") {
-    return state.physical ? "Physical input · paused" : GESTURE_LABEL[state.gesture];
+    return state.physical ? "Physical control · paused" : GESTURE_LABEL[state.gesture];
   }
   if (state.status === "initializing") {
-    return "Waiting for camera permission";
+    return "Requesting camera permission";
   }
-  return "On-device camera · opt-in only";
+  return "Digital skeleton only · local processing";
 }
 
 function compactPillLabel(state: TrackerState): string {
   if (state.status === "active") {
-    return state.gesture === "none" ? "Tracking" : GESTURE_LABEL[state.gesture];
+    const prefix = state.handCount > 1 ? `${state.handCount}H · ` : "";
+    return state.gesture === "none" ? `${prefix}Tracking` : `${prefix}${GESTURE_LABEL[state.gesture]}`;
   }
   if (state.status === "calibrating") {
     return `Calibrating ${Math.round(state.calibration * 100)}%`;
   }
   if (state.status === "searching") {
-    return "Searching";
+    return "Awaiting";
   }
   if (state.status === "error") {
-    return "Camera error";
+    return "Sensor error";
   }
   return "Gestures";
 }
 
-// Discreet, collapsible Gesture Control panel with futuristic cyan digital hand skeleton.
-// The camera never starts without an explicit click.
+function HandBadge({
+  label,
+  detected,
+  primary,
+}: {
+  label: string;
+  detected: boolean;
+  primary: boolean;
+}): ReactElement {
+  return (
+    <span
+      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-sm border px-1.5 font-mono text-[0.6rem] transition-colors ${
+        detected
+          ? primary
+            ? "border-hud bg-hud/20 text-foreground shadow-[0_0_8px_rgba(0,200,255,0.4)]"
+            : "border-hud/60 bg-hud/10 text-hud"
+          : "border-hud/15 bg-space/40 text-muted-foreground/45"
+      }`}
+    >
+      {label}
+    </span>
+  );
+}
+
+// Discreet, collapsible Digital Hand Interface. Video is processed purely offscreen;
+// only the holographic cyan/electric-blue 21-landmark skeletons are displayed.
 export function GesturePanel({
   input,
   onOpenChange,
@@ -163,6 +188,16 @@ export function GesturePanel({
 
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-2">
+      {/* Internal offscreen video capture for MediaPipe; never rendered visibly */}
+      <video
+        ref={videoRef}
+        muted
+        playsInline
+        aria-hidden="true"
+        tabIndex={-1}
+        className="pointer-events-none fixed -left-[9999px] top-0 size-px opacity-0"
+      />
+
       <button
         type="button"
         aria-expanded={open}
@@ -176,7 +211,7 @@ export function GesturePanel({
           className={`size-1.5 shrink-0 rounded-full ${ledClass(state)}`}
         />
         <Hand className="size-3.5 text-hud" />
-        <span className="max-w-28 truncate">{compactPillLabel(state)}</span>
+        <span className="max-w-32 truncate">{compactPillLabel(state)}</span>
         {open ? (
           <ChevronUp className="size-3 text-muted-foreground" />
         ) : (
@@ -186,41 +221,60 @@ export function GesturePanel({
 
       <section
         id="gesture-panel"
-        aria-label="Gesture control"
-        className={`hud-panel w-52 rounded-sm p-2.5 transition-shadow landscape-phone:max-h-[calc(100dvh-3.75rem)] landscape-phone:w-48 landscape-phone:overflow-y-auto landscape-phone:p-2 ${open ? "block" : "hidden"} ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+        aria-label="Digital hand tracking"
+        className={`hud-panel w-60 rounded-sm p-2.5 transition-shadow landscape-phone:max-h-[calc(100dvh-3.75rem)] landscape-phone:w-52 landscape-phone:overflow-y-auto landscape-phone:p-2 ${open ? "block" : "hidden"} ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
       >
         <div className="flex items-center justify-between gap-2">
           <p className="hud-label text-hud" role="status">
             {STATUS_LABEL[state.status]}
           </p>
-          <span className="font-mono text-[0.65rem] text-muted-foreground">
-            {running ? `${Math.round(state.confidence * 100)}%` : "OFF"}
+          <span className="font-mono text-[0.62rem] text-muted-foreground">
+            {running
+              ? `${Math.round(state.confidence * 100)}%${state.latencyMs > 0 ? ` · ${state.latencyMs}ms` : ""}`
+              : "OFF"}
           </span>
         </div>
 
-        <p className="mt-1 min-h-7 text-[0.68rem] leading-3.5 text-muted-foreground">
-          {hint(state)}
-        </p>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <HandBadge label="L" detected={state.leftDetected} primary={state.primarySide === "left"} />
+            <HandBadge
+              label="R"
+              detected={state.rightDetected}
+              primary={state.primarySide === "right"}
+            />
+            <span className="font-mono text-[0.62rem] text-muted-foreground">
+              {state.handCount}/2
+            </span>
+          </div>
+          <span className="truncate font-mono text-[0.6rem] uppercase tracking-wider text-foreground/85">
+            {state.status === "active" ? GESTURE_LABEL[state.gesture] : "Standby"}
+          </span>
+        </div>
 
+        <p className="mt-1 min-h-4 text-[0.66rem] leading-4 text-muted-foreground">{hint(state)}</p>
+
+        {/* Dedicated dark holographic skeleton viewport (zero raw webcam feed) */}
         <div
-          className={`relative mt-1.5 h-24 overflow-hidden border border-hud/25 bg-space landscape-phone:h-18 ${running ? "block" : "hidden"}`}
+          data-testid="digital-hand-viewport"
+          className={`relative mt-1.5 h-32 overflow-hidden rounded-sm border border-hud/30 bg-[radial-gradient(circle_at_center,rgba(0,42,84,0.34),rgba(2,6,15,0.96))] landscape-phone:h-22 ${running ? "block" : "hidden"}`}
         >
-          <video
-            ref={videoRef}
-            muted
-            playsInline
-            aria-label="Camera preview"
-            className="size-full -scale-x-100 object-cover opacity-75"
-          />
           <canvas
             ref={canvasRef}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 size-full"
+            aria-label="Digital dual-hand skeleton visualizer"
+            className="pointer-events-none absolute inset-0 size-full bg-transparent"
           />
           <span
             aria-hidden="true"
-            className="gesture-scan absolute inset-x-0 top-0 h-px bg-hud/45"
-          />
+            className="pointer-events-none absolute left-1.5 top-1 font-mono text-[0.52rem] tracking-widest text-hud/45"
+          >
+            MOCAP // 21-PT
+          </span>
+          {running && state.handCount === 0 ? (
+            <span className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center font-mono text-[0.56rem] tracking-widest text-hud/60">
+              AWAITING HAND SIGNAL
+            </span>
+          ) : null}
         </div>
 
         {running ? (
@@ -241,7 +295,7 @@ export function GesturePanel({
               void start();
             }
           }}
-          className="hud-label mt-2.5 flex h-8 w-full items-center justify-center border border-hud/40 text-foreground transition-colors hover:border-hud hover:bg-hud/10 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud"
+          className="hud-label mt-2.5 flex h-8 w-full items-center justify-center border border-hud/45 text-foreground transition-colors hover:border-hud hover:bg-hud/10 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud"
         >
           {running ? "Stop tracking" : "Activate camera"}
         </button>

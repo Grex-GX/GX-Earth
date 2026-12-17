@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { HandLandmarker } from "@mediapipe/tasks-vision";
 
+import { createDualHandTracker } from "@/lib/gestures/dual-hand-tracker";
+import type { HandSide, RawHandDetection } from "@/lib/gestures/dual-hand-tracker";
 import { resetGestureInput } from "@/lib/gestures/gesture-input";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { createGestureMachine } from "@/lib/gestures/gesture-machine";
@@ -14,7 +16,7 @@ const MEDIAPIPE_VERSION = "1.2.3";
 const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
 const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
-const UI_THROTTLE_MS = 220;
+const UI_THROTTLE_MS = 160;
 const SLOW_FRAME_MS = 35;
 const MAX_CONSECUTIVE_ERRORS = 8;
 
@@ -32,6 +34,11 @@ export type TrackerState = {
   gesture: GestureName;
   confidence: number;
   calibration: number;
+  handCount: number;
+  leftDetected: boolean;
+  rightDetected: boolean;
+  primarySide: HandSide | null;
+  latencyMs: number;
   error: string | null;
   selections: number;
   physical: boolean;
@@ -42,13 +49,18 @@ const OFF: TrackerState = {
   gesture: "none",
   confidence: 0,
   calibration: 0,
+  handCount: 0,
+  leftDetected: false,
+  rightDetected: false,
+  primarySide: null,
+  latencyMs: 0,
   error: null,
   selections: 0,
   physical: false,
 };
 
 const EMPTY_SKELETON: SkeletonFrame = {
-  landmarks: null,
+  hands: [],
   status: "off",
   gesture: "none",
   confidence: 0,
@@ -56,6 +68,7 @@ const EMPTY_SKELETON: SkeletonFrame = {
   physical: false,
   videoWidth: 0,
   videoHeight: 0,
+  latencyMs: 0,
   updatedAt: 0,
 };
 
@@ -63,7 +76,8 @@ type Session = {
   stopped: boolean;
   stream: MediaStream | null;
   landmarker: HandLandmarker | null;
-  frame: number;
+  rafId: number;
+  rvfcId: number | null;
   cleanupTracks: Array<() => void>;
 };
 
@@ -95,10 +109,10 @@ function landmarkerOptions(delegate: "GPU" | "CPU"): LandmarkerOptions {
   return {
     baseOptions: { modelAssetPath: MODEL_URL, delegate },
     runningMode: "VIDEO",
-    numHands: 1,
-    minHandDetectionConfidence: 0.6,
-    minHandPresenceConfidence: 0.55,
-    minTrackingConfidence: 0.5,
+    numHands: 2,
+    minHandDetectionConfidence: 0.55,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.45,
   };
 }
 
@@ -112,8 +126,9 @@ async function createLandmarker(): Promise<HandLandmarker> {
   }
 }
 
-// Webcam + MediaPipe loop, independent of the Earth renderer. Writes the shared
-// gesture input and skeleton ref every frame; React state updates only when UI readout changes.
+// Webcam + dual-hand MediaPipe loop, independent of the Earth renderer. Uses
+// requestVideoFrameCallback when supported for lowest frame-acquisition lag, keeps
+// raw video offscreen, and publishes landmarks directly to the digital canvas.
 export function useHandTracker(input: GestureInput): TrackerHandle {
   const [state, setState] = useState<TrackerState>(OFF);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -142,7 +157,15 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       return;
     }
     current.stopped = true;
-    cancelAnimationFrame(current.frame);
+    cancelAnimationFrame(current.rafId);
+    const video = videoRef.current;
+    if (
+      video !== null &&
+      current.rvfcId !== null &&
+      typeof video.cancelVideoFrameCallback === "function"
+    ) {
+      video.cancelVideoFrameCallback(current.rvfcId);
+    }
     current.cleanupTracks.forEach((cleanup) => {
       cleanup();
     });
@@ -150,7 +173,6 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       track.stop();
     });
     current.landmarker?.close();
-    const video = videoRef.current;
     if (video !== null) {
       video.pause();
       video.srcObject = null;
@@ -170,7 +192,8 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       stopped: false,
       stream: null,
       landmarker: null,
-      frame: 0,
+      rafId: 0,
+      rvfcId: null,
       cleanupTracks: [],
     };
     session.current = current;
@@ -184,8 +207,9 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         audio: false,
         video: {
           facingMode: "user",
-          width: { ideal: small ? 320 : 640 },
-          height: { ideal: small ? 240 : 480 },
+          width: { ideal: small ? 320 : 480 },
+          height: { ideal: small ? 240 : 360 },
+          frameRate: { ideal: 60, min: 30 },
         },
       });
       const video = videoRef.current;
@@ -220,21 +244,22 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         return;
       }
       current.landmarker = landmarker;
+      const dualTracker = createDualHandTracker();
       const machine = createGestureMachine();
       let lastVideoTime = -1;
       let lastDetectTs = 0;
       let lastUi = 0;
       let uiKey = "";
       let slowEma = 0;
+      let latencyEma = 0;
       let skip = false;
       let selections = 0;
       let consecutiveErrors = 0;
 
-      const tick = (): void => {
+      const processFrame = (): void => {
         if (current.stopped) {
           return;
         }
-        current.frame = requestAnimationFrame(tick);
         if (
           video.readyState < 2 ||
           video.videoWidth === 0 ||
@@ -244,7 +269,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
           return;
         }
         lastVideoTime = video.currentTime;
-        // Adaptive load: on slow devices process every other camera frame.
+        // Adaptive load: only skip alternate frames on genuinely slow devices.
         skip = slowEma > SLOW_FRAME_MS ? !skip : false;
         if (skip) {
           return;
@@ -253,14 +278,24 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         const detectTs = rawNow > lastDetectTs ? rawNow : lastDetectTs + 1;
         lastDetectTs = detectTs;
 
-        let landmarks: ReadonlyArray<{ x: number; y: number; z: number }> | undefined;
-        let confidence: number;
+        const detections: Array<RawHandDetection> = [];
         try {
           const result = landmarker.detectForVideo(video, detectTs);
-          slowEma += (performance.now() - rawNow - slowEma) * 0.1;
-          landmarks = result.landmarks[0];
-          confidence = result.handedness[0]?.[0]?.score ?? 0;
+          const inferMs = performance.now() - rawNow;
+          slowEma += (inferMs - slowEma) * 0.12;
           consecutiveErrors = 0;
+
+          for (let i = 0; i < result.landmarks.length; i += 1) {
+            const lm = result.landmarks[i];
+            const cat = result.handedness[i]?.[0];
+            if (lm !== undefined && lm.length >= 21) {
+              detections.push({
+                landmarks: lm,
+                handedness: cat?.categoryName ?? cat?.displayName ?? "",
+                confidence: cat?.score ?? 0,
+              });
+            }
+          }
         } catch {
           consecutiveErrors += 1;
           if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
@@ -274,11 +309,8 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
           return;
         }
 
-        const out = machine.update(
-          landmarks === undefined ? null : { landmarks, confidence },
-          detectTs,
-          input.physical,
-        );
+        const dual = dualTracker.update(detections, detectTs);
+        const out = machine.update(dual.primaryRawFrame, detectTs, input.physical);
         input.enabled = out.status === "active" || out.status === "lost";
         input.rotateVelocity = out.rotateVelocity;
         input.rotateVerticalVelocity = out.rotateVerticalVelocity;
@@ -288,8 +320,17 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
           selections += 1;
         }
 
+        const pipelineMs = performance.now() - rawNow;
+        latencyEma = latencyEma === 0 ? pipelineMs : latencyEma + (pipelineMs - latencyEma) * 0.2;
+        const measuredLatencyMs = Math.round(latencyEma);
+
         publishSkeleton({
-          landmarks: out.landmarks,
+          hands: dual.hands.map((hand) => ({
+            side: hand.side,
+            role: hand.role,
+            landmarks: hand.landmarks,
+            confidence: hand.confidence,
+          })),
           status: out.status,
           gesture: out.gesture,
           confidence: out.confidence,
@@ -297,10 +338,11 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
           physical: input.physical,
           videoWidth: video.videoWidth,
           videoHeight: video.videoHeight,
+          latencyMs: measuredLatencyMs,
           updatedAt: detectTs,
         });
 
-        const key = `${out.status}:${out.gesture}:${selections}:${String(input.physical)}`;
+        const key = `${out.status}:${out.gesture}:${dual.handCount}:${String(dual.leftDetected)}:${String(dual.rightDetected)}:${String(dual.primarySide)}:${selections}:${String(input.physical)}`;
         if (key !== uiKey || detectTs - lastUi > UI_THROTTLE_MS) {
           uiKey = key;
           lastUi = detectTs;
@@ -309,14 +351,39 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
             gesture: out.gesture,
             confidence: out.confidence,
             calibration: out.calibration,
+            handCount: dual.handCount,
+            leftDetected: dual.leftDetected,
+            rightDetected: dual.rightDetected,
+            primarySide: dual.primarySide,
+            latencyMs: measuredLatencyMs,
             error: null,
             selections,
             physical: input.physical,
           });
         }
       };
+
       setState({ ...OFF, status: "searching" });
-      current.frame = requestAnimationFrame(tick);
+
+      if (typeof video.requestVideoFrameCallback === "function") {
+        const onVideoFrame = (): void => {
+          if (current.stopped) {
+            return;
+          }
+          current.rvfcId = video.requestVideoFrameCallback(onVideoFrame);
+          processFrame();
+        };
+        current.rvfcId = video.requestVideoFrameCallback(onVideoFrame);
+      } else {
+        const tick = (): void => {
+          if (current.stopped) {
+            return;
+          }
+          current.rafId = requestAnimationFrame(tick);
+          processFrame();
+        };
+        current.rafId = requestAnimationFrame(tick);
+      }
     } catch (error) {
       if (current.stopped) {
         return;
