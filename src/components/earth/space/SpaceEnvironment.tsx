@@ -3,9 +3,12 @@ import { useEffect, useMemo } from "react";
 import type { ReactElement } from "react";
 import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry } from "three";
 
+import { DEFAULT_SPACE_THEME } from "@/lib/earth-config";
+import type { SpaceTheme } from "@/lib/earth-config";
 import type { QualityTier } from "../useQualityTier";
 import {
-  nebulaDomeFragment,
+  classicNebulaDomeFragment,
+  galacticNebulaDomeFragment,
   nebulaDomeVertex,
   starfieldFragment,
   starfieldVertex,
@@ -20,6 +23,7 @@ type StarLayerSpec = {
   brightness: number;
   heroChance: number;
   seed: number;
+  clustered: boolean;
 };
 
 type StarPaletteEntry = {
@@ -28,10 +32,18 @@ type StarPaletteEntry = {
 };
 
 const STAR_PALETTE: ReadonlyArray<StarPaletteEntry> = [
-  { color: [0.85, 0.94, 1.0], weight: 0.44 },
-  { color: [0.62, 0.89, 1.0], weight: 0.24 },
-  { color: [0.98, 0.97, 0.94], weight: 0.22 },
-  { color: [0.76, 0.72, 0.98], weight: 0.1 },
+  { color: [0.86, 0.95, 1.0], weight: 0.42 },
+  { color: [0.54, 0.92, 0.98], weight: 0.24 },
+  { color: [0.98, 0.97, 0.93], weight: 0.22 },
+  { color: [0.76, 0.68, 0.98], weight: 0.12 },
+];
+
+// Asymmetric galactic cluster directions aligned with the deep-space nebula pockets.
+const CLUSTER_CENTERS: ReadonlyArray<readonly [number, number, number]> = [
+  [-0.74, 0.26, -0.62],
+  [0.68, -0.34, -0.65],
+  [-0.2, -0.56, 0.8],
+  [0.42, 0.52, 0.74],
 ];
 
 function createPrng(seed: number): () => number {
@@ -52,7 +64,27 @@ function pickStarColor(rand: number): [number, number, number] {
       return entry.color;
     }
   }
-  return [0.85, 0.94, 1.0];
+  return [0.86, 0.95, 1.0];
+}
+
+function sampleDirection(rng: () => number, clustered: boolean): [number, number, number] {
+  if (clustered && rng() < 0.72) {
+    const center = CLUSTER_CENTERS[Math.floor(rng() * CLUSTER_CENTERS.length)] ?? [
+      -0.74, 0.26, -0.62,
+    ];
+    const spread = 0.28 + Math.pow(rng(), 1.6) * 0.48;
+    const dx = center[0] + (rng() * 2 - 1) * spread;
+    const dy = center[1] + (rng() * 2 - 1) * spread;
+    const dz = center[2] + (rng() * 2 - 1) * spread;
+    const len = Math.hypot(dx, dy, dz);
+    if (len > 1e-4) {
+      return [dx / len, dy / len, dz / len];
+    }
+  }
+  const u = rng() * 2 - 1;
+  const theta = rng() * Math.PI * 2;
+  const radial = Math.sqrt(Math.max(0, 1 - u * u));
+  return [radial * Math.cos(theta), u, radial * Math.sin(theta)];
 }
 
 function buildStarLayerGeometry(spec: StarLayerSpec): BufferGeometry {
@@ -65,20 +97,18 @@ function buildStarLayerGeometry(spec: StarLayerSpec): BufferGeometry {
   const hero = new Float32Array(spec.count);
 
   for (let i = 0; i < spec.count; i += 1) {
-    const u = rng() * 2 - 1;
-    const theta = rng() * Math.PI * 2;
-    const radial = Math.sqrt(Math.max(0, 1 - u * u));
+    const [nx, ny, nz] = sampleDirection(rng, spec.clustered);
     const radius = spec.minRadius + rng() * (spec.maxRadius - spec.minRadius);
 
-    positions[i * 3] = radial * Math.cos(theta) * radius;
-    positions[i * 3 + 1] = u * radius;
-    positions[i * 3 + 2] = radial * Math.sin(theta) * radius;
+    positions[i * 3] = nx * radius;
+    positions[i * 3 + 1] = ny * radius;
+    positions[i * 3 + 2] = nz * radius;
 
     const isHero = rng() < spec.heroChance;
     hero[i] = isHero ? 1 : 0;
-    const sizeCurve = Math.pow(rng(), 1.8);
+    const sizeCurve = Math.pow(rng(), 2.0);
     sizes[i] =
-      spec.minSize + sizeCurve * (spec.maxSize - spec.minSize) + (isHero ? 1.1 : 0);
+      spec.minSize + sizeCurve * (spec.maxSize - spec.minSize) + (isHero ? 1.05 : 0);
 
     const [r, g, b] = pickStarColor(rng());
     colors[i * 3] = r;
@@ -86,7 +116,7 @@ function buildStarLayerGeometry(spec: StarLayerSpec): BufferGeometry {
     colors[i * 3 + 2] = b;
 
     phases[i] = rng();
-    brightness[i] = spec.brightness * (0.55 + rng() * 0.45) * (isHero ? 1.15 : 1);
+    brightness[i] = spec.brightness * (0.45 + rng() * 0.55) * (isHero ? 1.15 : 1);
   }
 
   const geometry = new BufferGeometry();
@@ -99,13 +129,91 @@ function buildStarLayerGeometry(spec: StarLayerSpec): BufferGeometry {
   return geometry;
 }
 
-// Layered 3D starfield + seamless procedural galactic nebula sky dome.
+function getStarSpecs(compact: boolean, theme: SpaceTheme): Array<StarLayerSpec> {
+  const clustered = theme === "galactic";
+  if (compact) {
+    return [
+      {
+        count: 680,
+        minRadius: 145,
+        maxRadius: 200,
+        minSize: 0.95,
+        maxSize: 1.55,
+        brightness: 0.62,
+        heroChance: 0.012,
+        seed: 101,
+        clustered: false,
+      },
+      {
+        count: 460,
+        minRadius: 95,
+        maxRadius: 145,
+        minSize: 1.25,
+        maxSize: 2.15,
+        brightness: 0.82,
+        heroChance: 0.04,
+        seed: 202,
+        clustered,
+      },
+      {
+        count: 180,
+        minRadius: 55,
+        maxRadius: 95,
+        minSize: 1.65,
+        maxSize: 2.75,
+        brightness: 0.95,
+        heroChance: 0.11,
+        seed: 303,
+        clustered: false,
+      },
+    ];
+  }
+  return [
+    {
+      count: 1650,
+      minRadius: 145,
+      maxRadius: 200,
+      minSize: 0.95,
+      maxSize: 1.55,
+      brightness: 0.62,
+      heroChance: 0.012,
+      seed: 101,
+      clustered: false,
+    },
+    {
+      count: 1250,
+      minRadius: 95,
+      maxRadius: 145,
+      minSize: 1.25,
+      maxSize: 2.2,
+      brightness: 0.82,
+      heroChance: 0.042,
+      seed: 202,
+      clustered,
+    },
+    {
+      count: 420,
+      minRadius: 55,
+      maxRadius: 95,
+      minSize: 1.7,
+      maxSize: 2.85,
+      brightness: 0.96,
+      heroChance: 0.11,
+      seed: 303,
+      clustered: false,
+    },
+  ];
+}
+
+// Layered 3D starfield + switchable procedural sky dome ("galactic" default, "classic" preserved).
 export function SpaceEnvironment({
   tier,
   extras,
+  theme = DEFAULT_SPACE_THEME,
 }: {
   tier: QualityTier;
   extras: boolean;
+  theme?: SpaceTheme;
 }): ReactElement {
   const viewportDpr = useThree((s) => s.viewport.dpr);
   const compact = tier.segments < 90 || !extras;
@@ -125,73 +233,8 @@ export function SpaceEnvironment({
   }, [uniforms, viewportDpr, tier.reducedMotion]);
 
   const starLayers = useMemo(() => {
-    const specs: Array<StarLayerSpec> = compact
-      ? [
-          {
-            count: 700,
-            minRadius: 135,
-            maxRadius: 195,
-            minSize: 1.0,
-            maxSize: 1.65,
-            brightness: 0.68,
-            heroChance: 0.015,
-            seed: 101,
-          },
-          {
-            count: 420,
-            minRadius: 90,
-            maxRadius: 135,
-            minSize: 1.35,
-            maxSize: 2.2,
-            brightness: 0.84,
-            heroChance: 0.04,
-            seed: 202,
-          },
-          {
-            count: 180,
-            minRadius: 58,
-            maxRadius: 90,
-            minSize: 1.75,
-            maxSize: 2.8,
-            brightness: 0.96,
-            heroChance: 0.1,
-            seed: 303,
-          },
-        ]
-      : [
-          {
-            count: 1750,
-            minRadius: 135,
-            maxRadius: 195,
-            minSize: 1.0,
-            maxSize: 1.65,
-            brightness: 0.68,
-            heroChance: 0.015,
-            seed: 101,
-          },
-          {
-            count: 1050,
-            minRadius: 90,
-            maxRadius: 135,
-            minSize: 1.35,
-            maxSize: 2.25,
-            brightness: 0.84,
-            heroChance: 0.04,
-            seed: 202,
-          },
-          {
-            count: 400,
-            minRadius: 58,
-            maxRadius: 90,
-            minSize: 1.8,
-            maxSize: 2.9,
-            brightness: 0.98,
-            heroChance: 0.11,
-            seed: 303,
-          },
-        ];
-    return specs.map((spec) => buildStarLayerGeometry(spec));
-  }, [compact]);
+    return getStarSpecs(compact, theme).map((spec) => buildStarLayerGeometry(spec));
+  }, [compact, theme]);
 
   useEffect(() => {
     return () => {
@@ -207,13 +250,17 @@ export function SpaceEnvironment({
     }
   });
 
+  const domeFragment =
+    theme === "classic" ? classicNebulaDomeFragment : galacticNebulaDomeFragment;
+
   return (
     <group>
       <mesh renderOrder={-20} frustumCulled={false}>
         <sphereGeometry args={[240, 64, 48]} />
         <shaderMaterial
+          key={`dome-${theme}`}
           vertexShader={nebulaDomeVertex}
-          fragmentShader={nebulaDomeFragment}
+          fragmentShader={domeFragment}
           uniforms={uniforms}
           side={BackSide}
           depthWrite={false}
@@ -222,7 +269,7 @@ export function SpaceEnvironment({
 
       {starLayers.map((geometry, index) => (
         <points
-          key={`stars-${String(index)}`}
+          key={`stars-${theme}-${String(index)}`}
           geometry={geometry}
           renderOrder={-10}
           frustumCulled={false}

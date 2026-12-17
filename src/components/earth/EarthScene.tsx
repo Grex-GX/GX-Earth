@@ -3,6 +3,7 @@ import { Canvas } from "@react-three/fiber";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { DEFAULT_SPACE_THEME } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { CameraRig } from "./CameraRig";
@@ -37,8 +38,8 @@ export function EarthScene({
           setDegrade((d) => Math.min(2, d + 1));
         }}
       />
-      <color attach="background" args={["#020409"]} />
-      <SpaceEnvironment tier={tier} extras={degrade < 2} />
+      <color attach="background" args={["#010308"]} />
+      <SpaceEnvironment tier={tier} extras={degrade < 2} theme={DEFAULT_SPACE_THEME} />
       <HoloEarth
         mode={mode}
         tier={tier}

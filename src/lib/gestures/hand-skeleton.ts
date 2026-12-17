@@ -35,7 +35,42 @@ export type SkeletonFrame = {
 export type CanvasPoint = { x: number; y: number };
 export type ProjectionFit = "contain" | "cover";
 
-// 20 anatomical rays from wrist (0) through each digit matching the reference layout.
+// Centralized visual configuration for the digital hand skeleton renderer.
+// Adjust diameter, stroke width, glow intensity, and colors here without changing rendering logic.
+export type HandSkeletonStyle = {
+  landmarkRadius: number;
+  lineWidth: number;
+  glowWidth: number;
+  glowBlur: number;
+  glowAlpha: number;
+  primaryStroke: string;
+  secondaryStroke: string;
+  glowColor: string;
+  jointFill: string;
+  jointStroke: string;
+  jointStrokeWidth: number;
+};
+
+export const HAND_SKELETON_STYLE: HandSkeletonStyle = {
+  landmarkRadius: 2.5,
+  lineWidth: 1.3,
+  glowWidth: 2.5,
+  glowBlur: 6,
+  glowAlpha: 0.42,
+  primaryStroke: "rgba(130, 238, 255, 0.94)",
+  secondaryStroke: "rgba(56, 188, 255, 0.86)",
+  glowColor: "rgba(22, 139, 255, 0.62)",
+  jointFill: "#030b18",
+  jointStroke: "rgba(195, 248, 255, 0.96)",
+  jointStrokeWidth: 1.2,
+};
+
+export type DrawSkeletonOptions = {
+  clear?: boolean;
+  showBackdrop?: boolean;
+};
+
+// 20 anatomical rays from wrist (0) through each digit.
 export const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
   // Thumb
   [0, 1],
@@ -65,7 +100,6 @@ export const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 export const FINGERTIP_INDICES: ReadonlyArray<number> = [4, 8, 12, 16, 20];
-export const RING_NODE_INDICES: ReadonlyArray<number> = [0, 4, 8, 12, 16, 20];
 
 // Projects normalized [0..1] MediaPipe landmark coordinates onto the digital canvas.
 export function projectLandmarkToCanvas(
@@ -98,7 +132,7 @@ export function projectLandmarkToCanvas(
   };
 }
 
-function drawHolographicBackdrop(
+export function drawHolographicBackdrop(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -108,10 +142,9 @@ function drawHolographicBackdrop(
   reducedMotion: boolean,
 ): void {
   ctx.save();
-  // Subtle micro-grid lines.
-  ctx.strokeStyle = "rgba(0, 200, 255, 0.05)";
+  ctx.strokeStyle = "rgba(0, 200, 255, 0.045)";
   ctx.lineWidth = 0.75;
-  const step = 22;
+  const step = 24;
   ctx.beginPath();
   for (let x = step; x < width; x += step) {
     ctx.moveTo(x, 0);
@@ -123,28 +156,27 @@ function drawHolographicBackdrop(
   }
   ctx.stroke();
 
-  // Subtle center crosshair ticks.
   const cx = width / 2;
   const cy = height / 2;
   ctx.strokeStyle = "rgba(0, 200, 255, 0.14)";
-  ctx.lineWidth = 0.9;
+  ctx.lineWidth = 0.85;
   ctx.beginPath();
-  ctx.moveTo(cx - 8, cy);
+  ctx.moveTo(cx - 7, cy);
   ctx.lineTo(cx - 3, cy);
   ctx.moveTo(cx + 3, cy);
-  ctx.lineTo(cx + 8, cy);
-  ctx.moveTo(cx, cy - 8);
+  ctx.lineTo(cx + 7, cy);
+  ctx.moveTo(cx, cy - 7);
   ctx.lineTo(cx, cy - 3);
   ctx.moveTo(cx, cy + 3);
-  ctx.lineTo(cx, cy + 8);
+  ctx.lineTo(cx, cy + 7);
   ctx.stroke();
 
   if (active && !hasHands) {
-    const breathe = reducedMotion ? 0.45 : 0.35 + 0.35 * Math.sin(nowMs * 0.004);
+    const breathe = reducedMotion ? 0.45 : 0.32 + 0.32 * Math.sin(nowMs * 0.004);
     ctx.strokeStyle = `rgba(0, 200, 255, ${breathe.toFixed(2)})`;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 15, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -152,6 +184,8 @@ function drawHolographicBackdrop(
 
 function drawControlGestureFeedback(
   ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
   points: ReadonlyArray<CanvasPoint>,
   rawLandmarks: ReadonlyArray<Landmark>,
   frame: SkeletonFrame,
@@ -164,21 +198,21 @@ function drawControlGestureFeedback(
     { x: rawPalm.x, y: rawPalm.y, z: 0 },
     frame.videoWidth,
     frame.videoHeight,
-    ctx.canvas.width / (window.devicePixelRatio > 0 ? Math.min(2, window.devicePixelRatio) : 1),
-    ctx.canvas.height / (window.devicePixelRatio > 0 ? Math.min(2, window.devicePixelRatio) : 1),
+    width,
+    height,
     true,
     "contain",
   );
 
   if (frame.status === "calibrating") {
     ctx.save();
-    ctx.strokeStyle = "rgba(0, 200, 255, 0.88)";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "rgba(0, 200, 255, 0.85)";
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(
       palmCenter.x,
       palmCenter.y,
-      14,
+      13,
       -Math.PI / 2,
       -Math.PI / 2 + Math.PI * 2 * Math.min(1, Math.max(0.06, frame.calibration)),
     );
@@ -194,16 +228,16 @@ function drawControlGestureFeedback(
       const mx = (thumb.x + index.x) / 2;
       const my = (thumb.y + index.y) / 2;
       ctx.save();
-      ctx.strokeStyle = "rgba(196, 248, 255, 0.94)";
-      ctx.lineWidth = 1.7;
-      ctx.shadowColor = "rgba(0, 200, 255, 0.85)";
-      ctx.shadowBlur = 7;
+      ctx.strokeStyle = "rgba(196, 248, 255, 0.92)";
+      ctx.lineWidth = 1.5;
+      ctx.shadowColor = "rgba(0, 200, 255, 0.8)";
+      ctx.shadowBlur = 6;
       ctx.beginPath();
       ctx.moveTo(thumb.x, thumb.y);
       ctx.lineTo(index.x, index.y);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(mx, my, 4.5 + pulse * 1.4, 0, Math.PI * 2);
+      ctx.arc(mx, my, 4 + pulse * 1.2, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -212,13 +246,13 @@ function drawControlGestureFeedback(
 
   if (frame.gesture === "zoom-in") {
     ctx.save();
-    ctx.strokeStyle = `rgba(0, 200, 255, ${(0.5 + pulse * 0.35).toFixed(2)})`;
-    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = `rgba(0, 200, 255, ${(0.48 + pulse * 0.3).toFixed(2)})`;
+    ctx.lineWidth = 1.05;
     for (const tipIdx of FINGERTIP_INDICES) {
       const pt = points[tipIdx];
       if (pt !== undefined) {
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 6 + pulse * 2.2, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, 4.5 + pulse * 1.8, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -228,9 +262,9 @@ function drawControlGestureFeedback(
 
   if (frame.gesture === "zoom-out") {
     ctx.save();
-    ctx.strokeStyle = "rgba(22, 139, 255, 0.85)";
-    ctx.lineWidth = 1.35;
-    const radius = 12 - pulse * 2.2;
+    ctx.strokeStyle = "rgba(22, 139, 255, 0.82)";
+    ctx.lineWidth = 1.25;
+    const radius = 11 - pulse * 2;
     ctx.beginPath();
     ctx.arc(palmCenter.x, palmCenter.y, radius, 0.28, Math.PI - 0.28);
     ctx.stroke();
@@ -243,10 +277,10 @@ function drawControlGestureFeedback(
 
   if (frame.gesture === "swipe") {
     ctx.save();
-    ctx.strokeStyle = "rgba(155, 240, 255, 0.78)";
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = "rgba(155, 240, 255, 0.75)";
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(palmCenter.x, palmCenter.y, 12 + pulse * 2.8, 0, Math.PI * 2);
+    ctx.arc(palmCenter.x, palmCenter.y, 11 + pulse * 2.4, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -260,6 +294,7 @@ function drawSingleHand(
   frame: SkeletonFrame,
   nowMs: number,
   reducedMotion: boolean,
+  style: HandSkeletonStyle,
 ): void {
   if (hand.landmarks.length < 21) {
     return;
@@ -277,19 +312,18 @@ function drawSingleHand(
   );
 
   const isControl = hand.role === "control";
-  const baseAlpha = frame.physical ? 0.42 : isControl ? 0.94 : 0.76;
-  const lineAlpha = (baseAlpha * 0.92).toFixed(2);
-  const glowAlpha = (baseAlpha * 0.45).toFixed(2);
+  const baseAlpha = frame.physical ? 0.42 : isControl ? 0.95 : 0.78;
 
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
   // Pass 1: subtle electric-blue neon outer glow.
-  ctx.strokeStyle = `rgba(22, 139, 255, ${glowAlpha})`;
-  ctx.lineWidth = 2.6;
-  ctx.shadowColor = "rgba(0, 200, 255, 0.65)";
-  ctx.shadowBlur = 7;
+  ctx.globalAlpha = baseAlpha * style.glowAlpha;
+  ctx.strokeStyle = style.glowColor;
+  ctx.lineWidth = style.glowWidth;
+  ctx.shadowColor = style.glowColor;
+  ctx.shadowBlur = style.glowBlur;
   ctx.beginPath();
   for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
     const a = points[startIdx];
@@ -301,12 +335,11 @@ function drawSingleHand(
   }
   ctx.stroke();
 
-  // Pass 2: crisp inner cyan-white skeleton rays.
+  // Pass 2: consistent-thickness crisp cyan anatomical skeleton lines.
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = isControl
-    ? `rgba(140, 240, 255, ${lineAlpha})`
-    : `rgba(56, 186, 255, ${lineAlpha})`;
-  ctx.lineWidth = 1.35;
+  ctx.globalAlpha = baseAlpha;
+  ctx.strokeStyle = isControl ? style.primaryStroke : style.secondaryStroke;
+  ctx.lineWidth = style.lineWidth;
   ctx.beginPath();
   for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
     const a = points[startIdx];
@@ -318,60 +351,36 @@ function drawSingleHand(
   }
   ctx.stroke();
 
-  // Intermediate joints: compact bright cyan dots.
-  for (let i = 0; i < points.length; i += 1) {
-    if (RING_NODE_INDICES.includes(i)) {
-      continue;
-    }
-    const pt = points[i];
-    if (pt === undefined) {
-      continue;
-    }
-    ctx.fillStyle = `rgba(196, 248, 255, ${baseAlpha.toFixed(2)})`;
+  // All 21 landmarks rendered with uniform diameter (no oversized fingertip circles).
+  ctx.shadowColor = style.glowColor;
+  ctx.shadowBlur = style.glowBlur * 0.65;
+  ctx.lineWidth = style.jointStrokeWidth;
+  for (const pt of points) {
+    ctx.fillStyle = style.jointFill;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 1.9, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Wrist (0) and fingertips (4, 8, 12, 16, 20): clean hollow glowing rings (reference design).
-  ctx.shadowColor = "rgba(0, 200, 255, 0.75)";
-  ctx.shadowBlur = 5;
-  for (const idx of RING_NODE_INDICES) {
-    const pt = points[idx];
-    if (pt === undefined) {
-      continue;
-    }
-    const radius = idx === 0 ? 4.4 : 3.9;
-    ctx.fillStyle = "#030916";
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y, style.landmarkRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = isControl
-      ? `rgba(205, 250, 255, ${baseAlpha.toFixed(2)})`
-      : `rgba(0, 200, 255, ${baseAlpha.toFixed(2)})`;
-    ctx.lineWidth = idx === 0 ? 1.65 : 1.45;
+    ctx.strokeStyle = isControl ? style.jointStroke : style.secondaryStroke;
     ctx.stroke();
   }
   ctx.shadowBlur = 0;
 
-  // Compact L / R side label tucked below the wrist ring.
+  // Discreet L / R side label below wrist (0).
   const wrist = points[0];
   if (wrist !== undefined) {
     const tag = hand.side === "left" ? "L" : "R";
     ctx.font = '600 9px "JetBrains Mono", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillStyle = isControl
-      ? "rgba(180, 246, 255, 0.92)"
-      : "rgba(0, 200, 255, 0.78)";
-    const labelY = Math.min(height - 11, wrist.y + 7);
+    ctx.fillStyle = isControl ? "rgba(185, 246, 255, 0.92)" : "rgba(0, 200, 255, 0.78)";
+    const labelY = Math.min(height - 11, wrist.y + style.landmarkRadius + 4);
     ctx.fillText(tag, wrist.x, labelY);
   }
   ctx.restore();
 
   if (isControl && !frame.physical) {
-    drawControlGestureFeedback(ctx, points, hand.landmarks, frame, nowMs, reducedMotion);
+    drawControlGestureFeedback(ctx, width, height, points, hand.landmarks, frame, nowMs, reducedMotion);
   }
 }
 
@@ -382,24 +391,33 @@ export function drawHandSkeleton(
   frame: SkeletonFrame,
   nowMs: number,
   reducedMotion: boolean,
+  style: HandSkeletonStyle = HAND_SKELETON_STYLE,
+  options: DrawSkeletonOptions = {},
 ): void {
-  ctx.clearRect(0, 0, width, height);
   if (width <= 0 || height <= 0) {
     return;
   }
+  const clear = options.clear ?? true;
+  const showBackdrop = options.showBackdrop ?? true;
+
+  if (clear) {
+    ctx.clearRect(0, 0, width, height);
+  }
 
   const running = frame.status !== "off" && frame.status !== "error";
-  drawHolographicBackdrop(
-    ctx,
-    width,
-    height,
-    running,
-    frame.hands.length > 0,
-    nowMs,
-    reducedMotion,
-  );
+  if (showBackdrop) {
+    drawHolographicBackdrop(
+      ctx,
+      width,
+      height,
+      running,
+      frame.hands.length > 0,
+      nowMs,
+      reducedMotion,
+    );
+  }
 
   for (const hand of frame.hands) {
-    drawSingleHand(ctx, width, height, hand, frame, nowMs, reducedMotion);
+    drawSingleHand(ctx, width, height, hand, frame, nowMs, reducedMotion, style);
   }
 }
