@@ -92,14 +92,26 @@ export type TrackerHandle = {
 
 type LandmarkerOptions = Parameters<typeof HandLandmarker.createFromOptions>[1];
 
-function describeError(name: string): string {
-  if (name === "NotAllowedError" || name === "SecurityError") {
+export type TrackerErrorContext = {
+  isSecureContext: boolean;
+  isOnline: boolean;
+  stage: "camera" | "model";
+};
+
+export function describeTrackerError(errorName: string, context: TrackerErrorContext): string {
+  if (!context.isSecureContext) {
+    return "Camera requires HTTPS (secure connection)";
+  }
+  if (context.stage === "model" && !context.isOnline) {
+    return "Offline: connect once to download hand-tracking model";
+  }
+  if (errorName === "NotAllowedError" || errorName === "SecurityError") {
     return "Camera permission denied";
   }
-  if (name === "NotFoundError" || name === "OverconstrainedError") {
+  if (errorName === "NotFoundError" || errorName === "OverconstrainedError") {
     return "No camera found";
   }
-  if (name === "NotReadableError") {
+  if (errorName === "NotReadableError") {
     return "Camera is in use by another app";
   }
   return "Hand tracking could not start";
@@ -198,7 +210,11 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
     };
     session.current = current;
     setState({ ...OFF, status: "initializing" });
+    let stage: "camera" | "model" = "camera";
     try {
+      if (!window.isSecureContext) {
+        throw new DOMException("Insecure context", "SecurityError");
+      }
       if (!("mediaDevices" in navigator)) {
         throw new DOMException("No camera API", "NotFoundError");
       }
@@ -238,6 +254,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       }
       video.srcObject = current.stream;
       await video.play();
+      stage = "model";
       const landmarker = await createLandmarker();
       if (current.stopped) {
         landmarker.close();
@@ -392,12 +409,25 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       setState({
         ...OFF,
         status: "error",
-        error: describeError(error instanceof DOMException ? error.name : ""),
+        error: describeTrackerError(error instanceof DOMException ? error.name : "", {
+          isSecureContext: window.isSecureContext,
+          isOnline: navigator.onLine,
+          stage,
+        }),
       });
     }
   }, [input, publishSkeleton, release]);
 
-  useEffect(() => release, [release]);
+  useEffect(() => {
+    const handlePageHide = (): void => {
+      release();
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      window.removeEventListener("pagehide", handlePageHide);
+      release();
+    };
+  }, [release]);
 
   return { state, videoRef, skeletonRef, onSkeletonFrame, start, stop };
 }

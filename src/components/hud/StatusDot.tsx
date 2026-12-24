@@ -4,11 +4,14 @@ import { cn } from "@/lib/utils";
 
 export function StatusDot({
   label,
+  variant = "online",
   className,
 }: {
   label: string;
+  variant?: "online" | "offline";
   className?: string;
 }): ReactElement {
+  const isOffline = variant === "offline";
   return (
     <p
       className={cn(
@@ -17,8 +20,15 @@ export function StatusDot({
       )}
     >
       <span className="relative flex size-1.5 shrink-0">
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-online opacity-60 motion-reduce:animate-none" />
-        <span className="relative inline-flex size-1.5 rounded-full bg-online" />
+        {isOffline ? null : (
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-online opacity-60 motion-reduce:animate-none" />
+        )}
+        <span
+          className={cn(
+            "relative inline-flex size-1.5 rounded-full",
+            isOffline ? "bg-amber-400" : "bg-online",
+          )}
+        />
       </span>
       <span className="truncate">{label}</span>
     </p>

@@ -4,13 +4,16 @@ import type { ReactElement } from "react";
 import { GesturePanel } from "@/components/gesture/GesturePanel";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { Logo } from "./Logo";
+import { StatusDot } from "./StatusDot";
 
 export function ExplorationOverlay({
   onExit,
   gesture,
+  isOnline = true,
 }: {
   onExit: () => void;
   gesture: GestureInput;
+  isOnline?: boolean;
 }): ReactElement {
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-5 pb-[max(1.1rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
@@ -25,7 +28,7 @@ export function ExplorationOverlay({
       </header>
 
       {/* Bottom-left minimal navigation control */}
-      <div className="mt-auto flex items-center desktop:absolute desktop:bottom-8 desktop:left-10 landscape-phone:absolute landscape-phone:bottom-[max(0.75rem,env(safe-area-inset-bottom))] landscape-phone:left-[max(1rem,env(safe-area-inset-left))]">
+      <div className="mt-auto flex items-center gap-2.5 desktop:absolute desktop:bottom-8 desktop:left-10 landscape-phone:absolute landscape-phone:bottom-[max(0.75rem,env(safe-area-inset-bottom))] landscape-phone:left-[max(1rem,env(safe-area-inset-left))]">
         <button
           type="button"
           onClick={onExit}
@@ -34,6 +37,7 @@ export function ExplorationOverlay({
           <ArrowLeft className="size-3.5 text-hud" />
           Exit orbit
         </button>
+        {isOnline ? null : <StatusDot label="Offline · cached" variant="offline" />}
       </div>
     </div>
   );

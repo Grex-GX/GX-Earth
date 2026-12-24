@@ -7,6 +7,7 @@ import { ExplorationOverlay } from "@/components/hud/ExplorationOverlay";
 import { LandingOverlay } from "@/components/hud/LandingOverlay";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { createGestureInput } from "@/lib/gestures/gesture-input";
+import { usePwaState } from "@/lib/pwa";
 
 // WebGL is browser-only, so this page renders on the client.
 export const Route = createFileRoute("/")({
@@ -34,13 +35,14 @@ function Index() {
   const [mode, setMode] = useState<ExperienceMode>("landing");
   const [ready, setReady] = useState(false);
   const [gesture] = useState(createGestureInput);
+  const pwa = usePwaState();
   const handleReady = useCallback(() => {
     setReady(true);
   }, []);
 
   return (
     <main
-      className="relative h-dvh w-full overflow-hidden bg-space text-foreground"
+      className="relative h-dvh w-full touch-none select-none overflow-hidden bg-space text-foreground"
       data-scene-ready={ready ? "true" : undefined}
     >
       <EarthScene mode={mode} gesture={gesture} onReady={handleReady} />
@@ -48,6 +50,11 @@ function Index() {
       <CornerBrackets />
       {mode === "landing" ? (
         <LandingOverlay
+          isOnline={pwa.isOnline}
+          canInstall={pwa.canInstall}
+          onInstall={() => {
+            void pwa.installApp();
+          }}
           onEnter={() => {
             setMode("exploring");
           }}
@@ -55,6 +62,7 @@ function Index() {
       ) : (
         <ExplorationOverlay
           gesture={gesture}
+          isOnline={pwa.isOnline}
           onExit={() => {
             setMode("landing");
           }}
