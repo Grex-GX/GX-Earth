@@ -14,12 +14,12 @@ export const Route = createFileRoute("/")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "GX SPACE — Explore Earth" },
+      { title: "GX EARTH — Explore Earth" },
       {
         name: "description",
         content: "Explore a rotating 3D Earth in a futuristic planetary exploration interface.",
       },
-      { property: "og:title", content: "GX SPACE — Explore Earth" },
+      { property: "og:title", content: "GX EARTH — Explore Earth" },
       {
         property: "og:description",
         content: "Explore a rotating 3D Earth in a futuristic planetary exploration interface.",

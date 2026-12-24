@@ -66,7 +66,7 @@ export function Logo({
             compact ? "text-sm" : "text-base md:text-lg",
           )}
         >
-          GX <span className="text-hud">SPACE</span>
+          GX <span className="text-hud">EARTH</span>
         </p>
         <p
           className={cn(

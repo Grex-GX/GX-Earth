@@ -24,8 +24,8 @@ describe("PWA manifest and service worker assets", () => {
       return;
     }
 
-    expect(parsed["name"]).toBe("GX SPACE");
-    expect(parsed["short_name"]).toBe("GX SPACE");
+    expect(parsed["name"]).toBe("GX EARTH");
+    expect(parsed["short_name"]).toBe("GX EARTH");
     expect(parsed["display"]).toBe("standalone");
     expect(parsed["orientation"]).toBe("any");
     expect(parsed["background_color"]).toBe("#010308");
@@ -65,7 +65,7 @@ describe("PWA manifest and service worker assets", () => {
     expect(existsSync(join(PUBLIC_DIR, "icons", "apple-touch-icon.png"))).toBe(true);
     const sw = readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8");
 
-    expect(sw).toContain("gx-space-shell-v1");
+    expect(sw).toContain("gx-earth-shell-v1");
     expect(sw).toContain("/earth/earth-geography.png");
     expect(sw).toContain("mediapipe-models");
     expect(sw).toContain("buildOfflineHtml");

@@ -1,4 +1,4 @@
-# Cloudflare Workers Static Assets headers for GX SPACE.
+# Cloudflare Workers Static Assets headers for GX EARTH (earth.gxspace.tech).
 # Camera is permitted strictly for same-origin use (self) over HTTPS.
 /*
   Permissions-Policy: camera=(self), microphone=(), geolocation=()

@@ -1,9 +1,9 @@
-/* GX SPACE Service Worker — offline shell, static Earth assets, and opt-in MediaPipe caching. */
-const SHELL_CACHE = "gx-space-shell-v1";
-const EARTH_CACHE = "gx-space-earth-v1";
-const ASSET_CACHE = "gx-space-assets-v1";
-const MEDIAPIPE_CACHE = "gx-space-mediapipe-v1";
-const FONT_CACHE = "gx-space-fonts-v1";
+/* GX EARTH Service Worker — offline shell, static Earth assets, and opt-in MediaPipe caching. */
+const SHELL_CACHE = "gx-earth-shell-v1";
+const EARTH_CACHE = "gx-earth-earth-v1";
+const ASSET_CACHE = "gx-earth-assets-v1";
+const MEDIAPIPE_CACHE = "gx-earth-mediapipe-v1";
+const FONT_CACHE = "gx-earth-fonts-v1";
 
 const ACTIVE_CACHES = new Set([
   SHELL_CACHE,
@@ -37,7 +37,7 @@ function buildOfflineHtml() {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#010308" />
-    <title>GX SPACE — Offline</title>
+    <title>GX EARTH — Offline</title>
     <style>
       html, body {
         margin: 0;
@@ -87,8 +87,8 @@ function buildOfflineHtml() {
   </head>
   <body>
     <main class="card">
-      <h1 class="title">GX <span class="accent">SPACE</span></h1>
-      <p>You are offline and the application shell has not been cached yet. Reconnect to load GX SPACE.</p>
+      <h1 class="title">GX <span class="accent">EARTH</span></h1>
+      <p>You are offline and the application shell has not been cached yet. Reconnect to load GX EARTH.</p>
       <button type="button" onclick="window.location.reload()">Retry</button>
     </main>
   </body>

@@ -17,7 +17,7 @@ export function ExplorationOverlay({
 }): ReactElement {
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-5 pb-[max(1.1rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
-      {/* Top bar: GX SPACE brand left; collapsible digital hand-tracking dock right */}
+      {/* Top bar: GX EARTH brand left; collapsible digital hand-tracking dock right */}
       <header className="flex items-start justify-between gap-3 desktop:contents landscape-phone:absolute landscape-phone:inset-x-[max(1rem,env(safe-area-inset-left))] landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.7rem,env(safe-area-inset-top))] landscape-phone:z-20 landscape-phone:flex landscape-phone:items-start landscape-phone:justify-between">
         <div className="desktop:absolute desktop:left-10 desktop:top-8">
           <Logo align="start" compact />
