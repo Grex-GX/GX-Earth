@@ -10,6 +10,7 @@ import type { SharedUniforms } from "./uniforms";
 
 const vertexShader = `
   uniform float uScale;
+  uniform float uMaxPointSize;
   attribute float aStrength;
   attribute float aSize;
   varying float vStrength;
@@ -19,7 +20,7 @@ const vertexShader = `
     float facing = dot(normalize(normalMatrix * position), normalize(-mv.xyz));
     vFacing = smoothstep(-0.04, 0.3, facing);
     vStrength = aStrength;
-    gl_PointSize = clamp(aSize * uScale / -mv.z, 1.0, 80.0);
+    gl_PointSize = clamp(aSize * uScale / -mv.z, 1.0, uMaxPointSize);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -32,6 +33,7 @@ const fragmentShader = `
   varying float vFacing;
   void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
+    if (d > 1.0) discard;
     float edge = 1.0 - smoothstep(0.65, 1.0, d);
     float field = exp(-d * d * 6.0);
     float halo = exp(-d * d * 3.5) * 0.16;
@@ -64,11 +66,12 @@ export function MetropolitanGlow({
   const uniforms = useMemo(
     () => ({
       uScale: shared.uScale,
+      uMaxPointSize: { value: compact ? 40.0 : 80.0 },
       uDetail: shared.uDetail,
       uColor: colorUniform(HOLO_CYAN),
       uBlue: colorUniform("#8FEAFF"),
     }),
-    [shared],
+    [shared, compact],
   );
   useEffect(
     () => () => {

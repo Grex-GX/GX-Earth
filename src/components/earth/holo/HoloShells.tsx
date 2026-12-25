@@ -36,14 +36,17 @@ export function HoloShells({
     [shared],
   );
   const wire = useMemo(() => {
+    if (!geodesic) {
+      return null;
+    }
     const source = new IcosahedronGeometry(1.045, 3);
     const geometry = new WireframeGeometry(source);
     source.dispose();
     return geometry;
-  }, []);
+  }, [geodesic]);
   useEffect(
     () => () => {
-      wire.dispose();
+      wire?.dispose();
     },
     [wire],
   );
@@ -61,7 +64,7 @@ export function HoloShells({
           blending={AdditiveBlending}
         />
       </mesh>
-      {geodesic ? (
+      {wire !== null ? (
         <lineSegments geometry={wire}>
           <shaderMaterial
             vertexShader={lineVertex}

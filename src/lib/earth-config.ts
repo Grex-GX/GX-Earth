@@ -15,7 +15,7 @@ export const LANDING_FILL = 0.52;
 export const LANDING_FILL_PORTRAIT = 0.82;
 export const LANDING_FILL_LANDSCAPE = 0.76;
 export const EXPLORE_FILL_DESKTOP = 0.86;
-export const EXPLORE_FILL_PORTRAIT = 0.9;
+export const EXPLORE_FILL_PORTRAIT = 0.86;
 export const EXPLORE_FILL_LANDSCAPE = 0.9;
 
 // Screen-space shift of the Earth (fraction of width / height).
@@ -23,7 +23,7 @@ export const EXPLORE_FILL_LANDSCAPE = 0.9;
 export const LANDING_SHIFT_Y_DESKTOP = -0.075;
 export const LANDING_SHIFT_Y_PORTRAIT = -0.045;
 export const EXPLORE_SHIFT_X_DESKTOP = 0;
-export const EXPLORE_SHIFT_Y_PORTRAIT = 0.17;
+export const EXPLORE_SHIFT_Y_PORTRAIT = 0;
 
 export const CAMERA_EASE = 2.6;
 export const MIN_ZOOM_DISTANCE = 1.38;

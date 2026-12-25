@@ -31,9 +31,15 @@ export function EarthScene({
     <Canvas
       className="absolute inset-0"
       dpr={[1, maxDpr]}
-      gl={{ antialias: tier.antialias, powerPreference: "high-performance" }}
+      gl={{
+        antialias: tier.antialias,
+        powerPreference: "high-performance",
+        stencil: false,
+        alpha: false,
+      }}
     >
       <PerformanceMonitor
+        bounds={(refreshrate) => [Math.min(30, refreshrate * 0.5), Math.min(55, refreshrate * 0.85)]}
         onDecline={() => {
           setDegrade((d) => Math.min(2, d + 1));
         }}

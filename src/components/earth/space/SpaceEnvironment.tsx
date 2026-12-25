@@ -9,6 +9,7 @@ import type { QualityTier } from "../useQualityTier";
 import {
   classicNebulaDomeFragment,
   galacticNebulaDomeFragment,
+  galacticNebulaDomeFragmentMobile,
   nebulaDomeVertex,
   starfieldFragment,
   starfieldVertex,
@@ -87,36 +88,45 @@ function sampleDirection(rng: () => number, clustered: boolean): [number, number
   return [radial * Math.cos(theta), u, radial * Math.sin(theta)];
 }
 
-function buildStarLayerGeometry(spec: StarLayerSpec): BufferGeometry {
-  const rng = createPrng(spec.seed);
-  const positions = new Float32Array(spec.count * 3);
-  const sizes = new Float32Array(spec.count);
-  const colors = new Float32Array(spec.count * 3);
-  const phases = new Float32Array(spec.count);
-  const brightness = new Float32Array(spec.count);
-  const hero = new Float32Array(spec.count);
+function buildMergedStarGeometry(specs: ReadonlyArray<StarLayerSpec>): BufferGeometry {
+  let total = 0;
+  for (const spec of specs) {
+    total += spec.count;
+  }
+  const positions = new Float32Array(total * 3);
+  const sizes = new Float32Array(total);
+  const colors = new Float32Array(total * 3);
+  const phases = new Float32Array(total);
+  const brightness = new Float32Array(total);
+  const hero = new Float32Array(total);
 
-  for (let i = 0; i < spec.count; i += 1) {
-    const [nx, ny, nz] = sampleDirection(rng, spec.clustered);
-    const radius = spec.minRadius + rng() * (spec.maxRadius - spec.minRadius);
+  let offset = 0;
+  for (const spec of specs) {
+    const rng = createPrng(spec.seed);
+    for (let i = 0; i < spec.count; i += 1) {
+      const idx = offset + i;
+      const [nx, ny, nz] = sampleDirection(rng, spec.clustered);
+      const radius = spec.minRadius + rng() * (spec.maxRadius - spec.minRadius);
 
-    positions[i * 3] = nx * radius;
-    positions[i * 3 + 1] = ny * radius;
-    positions[i * 3 + 2] = nz * radius;
+      positions[idx * 3] = nx * radius;
+      positions[idx * 3 + 1] = ny * radius;
+      positions[idx * 3 + 2] = nz * radius;
 
-    const isHero = rng() < spec.heroChance;
-    hero[i] = isHero ? 1 : 0;
-    const sizeCurve = Math.pow(rng(), 2.0);
-    sizes[i] =
-      spec.minSize + sizeCurve * (spec.maxSize - spec.minSize) + (isHero ? 1.05 : 0);
+      const isHero = rng() < spec.heroChance;
+      hero[idx] = isHero ? 1 : 0;
+      const sizeCurve = Math.pow(rng(), 2.0);
+      sizes[idx] =
+        spec.minSize + sizeCurve * (spec.maxSize - spec.minSize) + (isHero ? 1.05 : 0);
 
-    const [r, g, b] = pickStarColor(rng());
-    colors[i * 3] = r;
-    colors[i * 3 + 1] = g;
-    colors[i * 3 + 2] = b;
+      const [r, g, b] = pickStarColor(rng());
+      colors[idx * 3] = r;
+      colors[idx * 3 + 1] = g;
+      colors[idx * 3 + 2] = b;
 
-    phases[i] = rng();
-    brightness[i] = spec.brightness * (0.45 + rng() * 0.55) * (isHero ? 1.15 : 1);
+      phases[idx] = rng();
+      brightness[idx] = spec.brightness * (0.45 + rng() * 0.55) * (isHero ? 1.15 : 1);
+    }
+    offset += spec.count;
   }
 
   const geometry = new BufferGeometry();
@@ -134,7 +144,7 @@ function getStarSpecs(compact: boolean, theme: SpaceTheme): Array<StarLayerSpec>
   if (compact) {
     return [
       {
-        count: 680,
+        count: 340,
         minRadius: 145,
         maxRadius: 200,
         minSize: 0.95,
@@ -145,7 +155,7 @@ function getStarSpecs(compact: boolean, theme: SpaceTheme): Array<StarLayerSpec>
         clustered: false,
       },
       {
-        count: 460,
+        count: 220,
         minRadius: 95,
         maxRadius: 145,
         minSize: 1.25,
@@ -156,7 +166,7 @@ function getStarSpecs(compact: boolean, theme: SpaceTheme): Array<StarLayerSpec>
         clustered,
       },
       {
-        count: 180,
+        count: 90,
         minRadius: 55,
         maxRadius: 95,
         minSize: 1.65,
@@ -232,17 +242,15 @@ export function SpaceEnvironment({
     uniforms.uMotion.value = tier.reducedMotion ? 0 : 1;
   }, [uniforms, viewportDpr, tier.reducedMotion]);
 
-  const starLayers = useMemo(() => {
-    return getStarSpecs(compact, theme).map((spec) => buildStarLayerGeometry(spec));
+  const starGeometry = useMemo(() => {
+    return buildMergedStarGeometry(getStarSpecs(compact, theme));
   }, [compact, theme]);
 
   useEffect(() => {
     return () => {
-      starLayers.forEach((geometry) => {
-        geometry.dispose();
-      });
+      starGeometry.dispose();
     };
-  }, [starLayers]);
+  }, [starGeometry]);
 
   useFrame((_, delta) => {
     if (!tier.reducedMotion) {
@@ -251,14 +259,18 @@ export function SpaceEnvironment({
   });
 
   const domeFragment =
-    theme === "classic" ? classicNebulaDomeFragment : galacticNebulaDomeFragment;
+    theme === "classic"
+      ? classicNebulaDomeFragment
+      : compact
+        ? galacticNebulaDomeFragmentMobile
+        : galacticNebulaDomeFragment;
 
   return (
     <group>
       <mesh renderOrder={-20} frustumCulled={false}>
-        <sphereGeometry args={[240, 64, 48]} />
+        <sphereGeometry args={compact ? [240, 24, 16] : [240, 64, 48]} />
         <shaderMaterial
-          key={`dome-${theme}`}
+          key={`dome-${theme}-${String(compact)}`}
           vertexShader={nebulaDomeVertex}
           fragmentShader={domeFragment}
           uniforms={uniforms}
@@ -267,23 +279,16 @@ export function SpaceEnvironment({
         />
       </mesh>
 
-      {starLayers.map((geometry, index) => (
-        <points
-          key={`stars-${theme}-${String(index)}`}
-          geometry={geometry}
-          renderOrder={-10}
-          frustumCulled={false}
-        >
-          <shaderMaterial
-            vertexShader={starfieldVertex}
-            fragmentShader={starfieldFragment}
-            uniforms={uniforms}
-            transparent
-            depthWrite={false}
-            blending={AdditiveBlending}
-          />
-        </points>
-      ))}
+      <points key={`stars-${theme}-${String(compact)}`} geometry={starGeometry} renderOrder={-10} frustumCulled={false}>
+        <shaderMaterial
+          vertexShader={starfieldVertex}
+          fragmentShader={starfieldFragment}
+          uniforms={uniforms}
+          transparent
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </points>
     </group>
   );
 }

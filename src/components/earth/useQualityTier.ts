@@ -25,24 +25,31 @@ const DESKTOP: QualityTier = {
   reducedMotion: false,
 };
 const MOBILE: QualityTier = {
-  maxDpr: 1.25,
+  maxDpr: 1,
   antialias: false,
-  segments: 64,
-  stars: 900,
-  landTotal: 14_000,
-  oceanTotal: 4000,
-  particles: 40,
+  segments: 48,
+  stars: 650,
+  landTotal: 8000,
+  oceanTotal: 2000,
+  particles: 24,
   reducedMotion: false,
 };
 
-// Picks rendering quality from screen size and pointer type; phones get a lighter tier.
+function detectQualityTier(): QualityTier {
+  if (typeof window === "undefined") {
+    return DESKTOP;
+  }
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const small = window.innerWidth < PORTRAIT_BREAKPOINT;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return { ...(coarse || small ? MOBILE : DESKTOP), reducedMotion };
+}
+
+// Picks rendering quality synchronously on client mount to avoid rebuilding geometries on phones.
 export function useQualityTier(): QualityTier {
-  const [tier, setTier] = useState<QualityTier>(DESKTOP);
+  const [tier, setTier] = useState<QualityTier>(detectQualityTier);
   useEffect(() => {
-    const coarse = window.matchMedia("(pointer: coarse)").matches;
-    const small = window.innerWidth < PORTRAIT_BREAKPOINT;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setTier({ ...(coarse || small ? MOBILE : DESKTOP), reducedMotion });
+    setTier(detectQualityTier());
   }, []);
   return tier;
 }

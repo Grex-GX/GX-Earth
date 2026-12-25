@@ -4,7 +4,6 @@ import type { ReactElement } from "react";
 
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { GestureName } from "@/lib/gestures/gesture-machine";
-import { createHandIsolator } from "@/lib/gestures/hand-isolation";
 import {
   HAND_SKELETON_STYLE,
   drawHandSkeleton,
@@ -13,8 +12,6 @@ import {
 import type { SkeletonFrame } from "@/lib/gestures/hand-skeleton";
 import { useHandTracker } from "./useHandTracker";
 import type { TrackerState } from "./useHandTracker";
-
-type DisplayMode = "isolated" | "skeleton";
 
 const STATUS_LABEL: Record<TrackerState["status"], string> = {
   off: "Camera off",
@@ -66,7 +63,7 @@ function hint(state: TrackerState): string {
   if (state.status === "initializing") {
     return "Requesting camera permission";
   }
-  return "Isolated hand + cyan skeleton · local only";
+  return "Cyan skeleton only · local processing";
 }
 
 function compactPillLabel(state: TrackerState): string {
@@ -111,7 +108,7 @@ function HandBadge({
 }
 
 // Premium Liquid-Glass Hand Tracking interface. Raw webcam video is strictly hidden offscreen;
-// the viewport renders only the isolated real hand(s) with the uniform cyan digital skeleton.
+// the viewport renders only the uniform cyan digital skeleton on a dark holographic backdrop.
 export function GesturePanel({
   input,
   onOpenChange,
@@ -122,7 +119,6 @@ export function GesturePanel({
   const { state, videoRef, skeletonRef, onSkeletonFrame, start, stop } = useHandTracker(input);
   const [open, setOpen] = useState(false);
   const [flash, setFlash] = useState(false);
-  const [displayMode, setDisplayMode] = useState<DisplayMode>("isolated");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const running = state.status !== "off" && state.status !== "error";
 
@@ -158,7 +154,6 @@ export function GesturePanel({
       return () => {};
     }
 
-    const isolator = createHandIsolator();
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const render = (frame: SkeletonFrame): void => {
       const ctx = canvas.getContext("2d");
@@ -191,18 +186,6 @@ export function GesturePanel({
         reducedMotion,
       );
 
-      if (displayMode === "isolated" && frame.hands.length > 0) {
-        isolator.drawIsolatedHands(
-          ctx,
-          rect.width,
-          rect.height,
-          dpr,
-          videoRef.current,
-          frame.hands,
-          "contain",
-        );
-      }
-
       drawHandSkeleton(ctx, rect.width, rect.height, frame, now, reducedMotion, HAND_SKELETON_STYLE, {
         clear: false,
         showBackdrop: false,
@@ -220,12 +203,11 @@ export function GesturePanel({
     return () => {
       onSkeletonFrame(null);
       observer.disconnect();
-      isolator.dispose();
     };
-  }, [open, running, displayMode, onSkeletonFrame, skeletonRef, videoRef]);
+  }, [open, running, onSkeletonFrame, skeletonRef]);
 
   return (
-    <div className="pointer-events-auto flex flex-col items-end gap-2">
+    <div className="pointer-events-auto flex flex-col-reverse items-end gap-2 desktop:flex-col landscape-phone:flex-col">
       {/* Internal offscreen video capture for MediaPipe; raw feed is never rendered visibly */}
       <video
         ref={videoRef}
@@ -241,7 +223,7 @@ export function GesturePanel({
         aria-expanded={open}
         aria-controls="gesture-panel"
         onClick={toggleOpen}
-        className={`hud-label hud-pill flex h-9 items-center gap-2 rounded-full px-3.5 text-foreground/90 transition-all duration-200 hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud landscape-phone:h-8 landscape-phone:px-3 ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+        className={`hud-label hud-pill flex h-9 items-center gap-1.5 rounded-full px-3 text-[0.6rem] text-foreground/90 transition-all duration-200 hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud desktop:gap-2 desktop:px-3.5 desktop:text-[0.65rem] landscape-phone:h-8 landscape-phone:gap-2 landscape-phone:px-3 ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
       >
         <span
           data-testid="gesture-led"
@@ -260,7 +242,7 @@ export function GesturePanel({
       <section
         id="gesture-panel"
         aria-label="Hand tracking"
-        className={`hud-panel w-62 rounded-2xl p-3.5 transition-shadow landscape-phone:max-h-[calc(100dvh-3.75rem)] landscape-phone:w-54 landscape-phone:overflow-y-auto landscape-phone:p-2.5 ${open ? "block" : "hidden"} ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+        className={`hud-panel max-h-[56dvh] w-[min(calc(100vw-2rem),16rem)] overflow-y-auto rounded-2xl p-3 transition-shadow desktop:max-h-none desktop:w-62 desktop:overflow-visible desktop:p-3.5 landscape-phone:max-h-[calc(100dvh-3.75rem)] landscape-phone:w-54 landscape-phone:p-2.5 ${open ? "block" : "hidden"} ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
       >
         <div className="flex items-center justify-between gap-2">
           <p className="hud-label text-hud" role="status">
@@ -292,25 +274,16 @@ export function GesturePanel({
 
         <p className="mt-1.5 min-h-4 text-[0.66rem] leading-4 text-muted-foreground">{hint(state)}</p>
 
-        {/* Dedicated dark holographic hand viewport (isolated hand + cyan skeleton; zero raw background) */}
+        {/* Dedicated dark holographic hand viewport (cyan skeleton only; zero webcam image) */}
         <div
           data-testid="digital-hand-viewport"
           className={`relative mt-2 h-34 overflow-hidden rounded-xl border border-hud/25 bg-[radial-gradient(circle_at_center,rgba(0,38,76,0.28),rgba(1,4,12,0.96))] landscape-phone:h-22 ${running ? "block" : "hidden"}`}
         >
           <canvas
             ref={canvasRef}
-            aria-label="Isolated dual-hand skeleton visualizer"
+            aria-label="Dual-hand cyan skeleton visualizer"
             className="pointer-events-none absolute inset-0 size-full bg-transparent"
           />
-          <button
-            type="button"
-            onClick={() => {
-              setDisplayMode((mode) => (mode === "isolated" ? "skeleton" : "isolated"));
-            }}
-            className="absolute right-1.5 top-1.5 rounded-full border border-hud/25 bg-space/75 px-2 py-0.5 font-mono text-[0.52rem] uppercase tracking-wider text-hud/85 transition-colors hover:border-hud hover:text-hud"
-          >
-            {displayMode === "isolated" ? "Hand" : "Skeleton"}
-          </button>
           {running && state.handCount === 0 ? (
             <span className="pointer-events-none absolute inset-x-0 bottom-2 text-center font-mono text-[0.56rem] tracking-widest text-hud/55">
               AWAITING HANDS

@@ -66,7 +66,7 @@ function finish(
   return g;
 }
 
-function buildConnections(): BufferGeometry {
+function buildConnections(compact: boolean): BufferGeometry {
   const pts: Array<number> = [];
   const ts: Array<number> = [];
   const offsets: Array<number> = [];
@@ -76,7 +76,7 @@ function buildConnections(): BufferGeometry {
     const b = toVec(route.toLat, route.toLng, 1);
     const chord = a.distanceTo(b);
     const intercontinental = chord > 0.72;
-    const steps = intercontinental ? 56 : 32;
+    const steps = compact ? (intercontinental ? 32 : 20) : intercontinental ? 56 : 32;
     const lift = 0.025 + chord * 0.14;
     const offset = (index * 0.37) % 1;
     const weight = intercontinental ? 1.0 : 0.62;
@@ -143,13 +143,15 @@ function buildOrbits(): BufferGeometry {
 export function PulseLines({
   kind,
   shared,
+  compact = false,
 }: {
   kind: "connections" | "orbits";
   shared: SharedUniforms;
+  compact?: boolean;
 }): ReactElement {
   const geometry = useMemo(
-    () => (kind === "connections" ? buildConnections() : buildOrbits()),
-    [kind],
+    () => (kind === "connections" ? buildConnections(compact) : buildOrbits()),
+    [kind, compact],
   );
   const coreUniforms = useMemo(
     () => ({
@@ -207,17 +209,19 @@ export function PulseLines({
           blending={AdditiveBlending}
         />
       </lineSegments>
-      <lineSegments geometry={geometry} renderOrder={5} frustumCulled={false} scale={1.0012}>
-        <shaderMaterial
-          vertexShader={pulseLineVertex}
-          fragmentShader={pulseLineFragment}
-          uniforms={haloUniforms}
-          transparent
-          depthWrite={false}
-          depthTest={false}
-          blending={AdditiveBlending}
-        />
-      </lineSegments>
+      {compact ? null : (
+        <lineSegments geometry={geometry} renderOrder={5} frustumCulled={false} scale={1.0012}>
+          <shaderMaterial
+            vertexShader={pulseLineVertex}
+            fragmentShader={pulseLineFragment}
+            uniforms={haloUniforms}
+            transparent
+            depthWrite={false}
+            depthTest={false}
+            blending={AdditiveBlending}
+          />
+        </lineSegments>
+      )}
       {kind === "connections" ? (
         <points geometry={endpoints} renderOrder={5}>
           <shaderMaterial

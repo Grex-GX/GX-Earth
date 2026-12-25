@@ -182,9 +182,9 @@ export function HoloEarth({
             />
           </>
         )}
-        <PulseLines kind="connections" shared={shared} />
+        <PulseLines kind="connections" compact={tier.segments < 90} shared={shared} />
       </group>
-      <Atmosphere segments={tier.segments} shared={shared} />
+      <Atmosphere segments={tier.segments} compact={tier.segments < 90} shared={shared} />
       <OrbitalSystem shared={shared} />
       {extras ? (
         <>

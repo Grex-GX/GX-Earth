@@ -48,13 +48,19 @@ const rimFragment = `
 export function Atmosphere({
   segments,
   shared,
+  compact = false,
 }: {
   segments: number;
   shared: SharedUniforms;
+  compact?: boolean;
 }): ReactElement {
   const haloUniforms = useMemo(
-    () => ({ uColor: colorUniform(HOLO_BLUE), uTime: shared.uTime, uStrength: { value: 0.32 } }),
-    [shared],
+    () => ({
+      uColor: colorUniform(HOLO_BLUE),
+      uTime: shared.uTime,
+      uStrength: { value: compact ? 0.48 : 0.32 },
+    }),
+    [shared, compact],
   );
   const innerHaloUniforms = useMemo(
     () => ({ uColor: colorUniform(HOLO_CYAN), uTime: shared.uTime, uStrength: { value: 0.55 } }),
@@ -66,19 +72,21 @@ export function Atmosphere({
   );
   return (
     <group>
-      <mesh renderOrder={6} scale={1.022}>
-        <sphereGeometry args={[1, segments, segments]} />
-        <shaderMaterial
-          vertexShader={vertexShader}
-          fragmentShader={haloFragment}
-          uniforms={innerHaloUniforms}
-          side={BackSide}
-          blending={AdditiveBlending}
-          transparent
-          depthWrite={false}
-        />
-      </mesh>
-      <mesh renderOrder={6} scale={1.085}>
+      {compact ? null : (
+        <mesh renderOrder={6} scale={1.022}>
+          <sphereGeometry args={[1, segments, segments]} />
+          <shaderMaterial
+            vertexShader={vertexShader}
+            fragmentShader={haloFragment}
+            uniforms={innerHaloUniforms}
+            side={BackSide}
+            blending={AdditiveBlending}
+            transparent
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+      <mesh renderOrder={6} scale={compact ? 1.075 : 1.085}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}

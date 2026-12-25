@@ -197,3 +197,73 @@ export const galacticNebulaDomeFragment = `
     #include <colorspace_fragment>
   }
 `;
+
+// Mobile-tuned deep-space galactic dome: preserves asymmetric voids, turquoise/cyan
+// nebulae, violet accents, dust lanes, and dither with ~70% fewer trig ALU ops per pixel.
+export const galacticNebulaDomeFragmentMobile = `
+  uniform float uTime;
+  uniform float uMotion;
+  varying vec3 vDir;
+
+  float dither2(vec2 xy) {
+    return fract(sin(dot(xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  }
+
+  float gyroid(vec3 p) {
+    return dot(sin(p), cos(p.yzx));
+  }
+
+  float galacticFbmMobile(vec3 p) {
+    float v = 0.0;
+    float amp = 0.54;
+    vec3 q = p;
+    for (int i = 0; i < 3; i++) {
+      v += amp * (gyroid(q) * 0.333 + 0.5);
+      q = q.yzx * 1.97 + vec3(1.91, -2.37, 1.29);
+      amp *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec3 dir = normalize(vDir);
+    float drift = uTime * 0.0025 * uMotion;
+
+    float w = gyroid(dir * 1.7 + vec3(0.4, -0.9, 0.6)) * 0.22;
+    vec3 p = dir * 2.45 + vec3(w + drift, -w * 0.6 - drift * 0.3, w * 0.4 + drift * 0.45);
+
+    vec3 planeNormal = normalize(vec3(0.36, 0.84, -0.4));
+    float planeDist = abs(dot(dir, planeNormal));
+    float galacticBand = exp(-planeDist * planeDist * 8.5);
+
+    float pocketA = smoothstep(0.22, 0.92, dot(dir, normalize(vec3(-0.74, 0.26, -0.62))));
+    float pocketB = smoothstep(0.32, 0.95, dot(dir, normalize(vec3(0.68, -0.34, -0.65))));
+    float pocketC = smoothstep(0.38, 0.96, dot(dir, normalize(vec3(-0.18, -0.58, 0.79))));
+    float regionMask = clamp(pocketA * 0.92 + pocketB * 0.72 + pocketC * 0.6 + galacticBand * 0.38, 0.0, 1.0);
+
+    float n1 = galacticFbmMobile(p);
+    float n2 = galacticFbmMobile(p * 1.9 + vec3(3.1, -1.9, 1.4));
+
+    float dustLane = smoothstep(0.48, 0.78, n2) * exp(-planeDist * planeDist * 14.0);
+    float cloudMask = smoothstep(0.42, 0.84, n1 * 0.58 + n2 * 0.42) * regionMask;
+    float filamentMask = smoothstep(0.52, 0.86, n2) * regionMask;
+    float violetMask = smoothstep(0.48, 0.86, n1) * (pocketB * 0.85 + pocketC * 0.55 + galacticBand * 0.25);
+
+    vec3 deepBlack = vec3(0.0008, 0.0016, 0.0042);
+    vec3 darkNavy = vec3(0.008, 0.026, 0.068);
+    vec3 turquoise = vec3(0.0, 0.46, 0.58);
+    vec3 cyanCore = vec3(0.0, 0.62, 0.78);
+    vec3 cosmicViolet = vec3(0.22, 0.08, 0.42);
+
+    vec3 col = deepBlack;
+    col += darkNavy * cloudMask * 0.78;
+    col += turquoise * (cloudMask * 0.085 + filamentMask * 0.07);
+    col += cyanCore * (filamentMask * smoothstep(0.54, 0.88, n1) * 0.085);
+    col += cosmicViolet * violetMask * 0.095;
+    col *= 1.0 - dustLane * 0.62;
+
+    col = max(vec3(0.0), col + dither2(gl_FragCoord.xy) * (1.0 / 255.0));
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
