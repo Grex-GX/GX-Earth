@@ -1,7 +1,14 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ReactElement } from "react";
-import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry } from "three";
+import {
+  AdditiveBlending,
+  BackSide,
+  BufferAttribute,
+  BufferGeometry,
+  ShaderMaterial,
+} from "three";
+import type { Group } from "three";
 
 import { DEFAULT_SPACE_THEME } from "@/lib/earth-config";
 import type { SpaceTheme } from "@/lib/earth-config";
@@ -215,6 +222,51 @@ function getStarSpecs(compact: boolean, theme: SpaceTheme): Array<StarLayerSpec>
   ];
 }
 
+type SpaceUniforms = {
+  uTime: { value: number };
+  uPixelRatio: { value: number };
+  uMotion: { value: number };
+};
+
+const SPACE_UNIFORM_KEYS: ReadonlyArray<keyof SpaceUniforms> = [
+  "uTime",
+  "uPixelRatio",
+  "uMotion",
+];
+
+function applySpaceUniforms(material: ShaderMaterial, uniforms: SpaceUniforms): void {
+  const targetUniforms = material.uniforms;
+  for (let i = 0; i < SPACE_UNIFORM_KEYS.length; i += 1) {
+    const key = SPACE_UNIFORM_KEYS[i];
+    if (key === undefined) {
+      continue;
+    }
+    const target = targetUniforms[key];
+    if (target !== undefined) {
+      target.value = uniforms[key].value;
+    }
+  }
+}
+
+// R3F shallow-clones ShaderMaterial uniform entries; sync live values directly.
+function syncSpaceUniforms(root: Group, uniforms: SpaceUniforms): void {
+  root.traverse((obj) => {
+    const mat = (obj as { material?: unknown }).material;
+    if (mat instanceof ShaderMaterial) {
+      applySpaceUniforms(mat, uniforms);
+      return;
+    }
+    if (Array.isArray(mat)) {
+      for (let i = 0; i < mat.length; i += 1) {
+        const item = mat[i];
+        if (item instanceof ShaderMaterial) {
+          applySpaceUniforms(item, uniforms);
+        }
+      }
+    }
+  });
+}
+
 // Layered 3D starfield + switchable procedural sky dome ("galactic" default, "classic" preserved).
 export function SpaceEnvironment({
   tier,
@@ -225,10 +277,11 @@ export function SpaceEnvironment({
   extras: boolean;
   theme?: SpaceTheme;
 }): ReactElement {
+  const root = useRef<Group>(null);
   const viewportDpr = useThree((s) => s.viewport.dpr);
   const compact = tier.segments < 90 || !extras;
 
-  const uniforms = useMemo(
+  const uniforms = useMemo<SpaceUniforms>(
     () => ({
       uTime: { value: 0 },
       uPixelRatio: { value: 1 },
@@ -240,6 +293,9 @@ export function SpaceEnvironment({
   useEffect(() => {
     uniforms.uPixelRatio.value = viewportDpr;
     uniforms.uMotion.value = tier.reducedMotion ? 0 : 1;
+    if (root.current !== null) {
+      syncSpaceUniforms(root.current, uniforms);
+    }
   }, [uniforms, viewportDpr, tier.reducedMotion]);
 
   const starGeometry = useMemo(() => {
@@ -256,6 +312,9 @@ export function SpaceEnvironment({
     if (!tier.reducedMotion) {
       uniforms.uTime.value += Math.min(delta, 0.05);
     }
+    if (root.current !== null) {
+      syncSpaceUniforms(root.current, uniforms);
+    }
   });
 
   const domeFragment =
@@ -266,7 +325,7 @@ export function SpaceEnvironment({
         : galacticNebulaDomeFragment;
 
   return (
-    <group>
+    <group ref={root}>
       <mesh renderOrder={-20} frustumCulled={false}>
         <sphereGeometry args={compact ? [240, 24, 16] : [240, 64, 48]} />
         <shaderMaterial

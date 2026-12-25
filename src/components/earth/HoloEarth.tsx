@@ -28,7 +28,7 @@ import { GridLines } from "./holo/GridLines";
 import { HoloShells } from "./holo/HoloShells";
 import { OrbitalSystem } from "./holo/OrbitalSystem";
 import { PulseLines } from "./holo/PulseLines";
-import { createSharedUniforms } from "./holo/uniforms";
+import { createSharedUniforms, syncSharedUniforms } from "./holo/uniforms";
 import { useLandMask } from "./holo/useLandMask";
 import type { QualityTier } from "./useQualityTier";
 
@@ -67,6 +67,7 @@ export function HoloEarth({
 }): ReactElement {
   const mask = useLandMask();
   const shared = useMemo(createSharedUniforms, []);
+  const root = useRef<Group>(null);
   const spin = useRef<Group>(null);
   const reported = useRef(false);
   const surfaceLoaded = useRef(false);
@@ -121,6 +122,9 @@ export function HoloEarth({
   useEffect(() => {
     if (tier.reducedMotion) {
       shared.uDetail.value = mode === "exploring" ? 1 : 0;
+      if (root.current !== null) {
+        syncSharedUniforms(root.current, shared);
+      }
     }
   }, [mode, tier.reducedMotion, shared]);
 
@@ -134,6 +138,9 @@ export function HoloEarth({
     shared.uScanY.value = Math.sin(shared.uTime.value * SCAN_SPEED) * 1.05;
     shared.uScale.value = (state.size.height * state.viewport.dpr) / (2 * HALF_FOV_TAN);
     shared.uTone.value = surfaceToneForViewport(viewportKind(state.size.width, state.size.height));
+    if (root.current !== null) {
+      syncSharedUniforms(root.current, shared);
+    }
     if (spin.current !== null) {
       spin.current.rotation.y += automaticRotationDelta(
         dt,
@@ -155,7 +162,7 @@ export function HoloEarth({
   });
 
   return (
-    <group rotation={[EARTH_TILT * 0.4, 0, 0.08]}>
+    <group ref={root} rotation={[EARTH_TILT * 0.4, 0, 0.08]}>
       <group ref={spin} rotation={[0, EARTH_START_YAW, 0]}>
         <GeographicSurface
           shared={shared}

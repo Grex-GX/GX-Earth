@@ -1,4 +1,7 @@
+import { Group, Mesh, ShaderMaterial } from "three";
 import { describe, expect, it } from "vitest";
+
+import { createSharedUniforms, syncSharedUniforms } from "@/components/earth/holo/uniforms";
 
 import {
   EXPLORE_FILL_PORTRAIT,
@@ -39,5 +42,51 @@ describe("viewportKind responsive classification", () => {
     expect(surfaceToneForViewport("mobile-portrait")).toBe(1);
     expect(surfaceToneForViewport("mobile-landscape")).toBeLessThan(0.7);
     expect(surfaceToneForViewport("mobile-landscape")).toBeGreaterThanOrEqual(0.45);
+  });
+
+  it("syncs shared uniforms onto ShaderMaterials whose uniform objects were shallow-cloned", () => {
+    const shared = createSharedUniforms();
+    shared.uScale.value = 1019;
+    shared.uTone.value = 1;
+    shared.uDetail.value = 0;
+    shared.uTime.value = 1.25;
+    shared.uScanY.value = -0.4;
+
+    const clonedMaterial = new ShaderMaterial({
+      uniforms: {
+        uScale: { value: shared.uScale.value },
+        uTone: { value: shared.uTone.value },
+        uDetail: { value: shared.uDetail.value },
+        uTime: { value: shared.uTime.value },
+        uScanY: { value: shared.uScanY.value },
+        uCustom: { value: 42 },
+      },
+    });
+    const group = new Group();
+    group.add(new Mesh(undefined, clonedMaterial));
+
+    // Rotate portrait -> landscape.
+    shared.uScale.value = 471;
+    shared.uTone.value = 0.5;
+    shared.uDetail.value = 0.85;
+    shared.uTime.value = 3.5;
+    shared.uScanY.value = 0.7;
+    syncSharedUniforms(group, shared);
+
+    expect(clonedMaterial.uniforms["uScale"]?.value).toBe(471);
+    expect(clonedMaterial.uniforms["uTone"]?.value).toBe(0.5);
+    expect(clonedMaterial.uniforms["uDetail"]?.value).toBe(0.85);
+    expect(clonedMaterial.uniforms["uTime"]?.value).toBe(3.5);
+    expect(clonedMaterial.uniforms["uScanY"]?.value).toBe(0.7);
+    expect(clonedMaterial.uniforms["uCustom"]?.value).toBe(42);
+
+    // Rotate landscape -> portrait.
+    shared.uScale.value = 1019;
+    shared.uTone.value = 1;
+    syncSharedUniforms(group, shared);
+
+    expect(clonedMaterial.uniforms["uScale"]?.value).toBe(1019);
+    expect(clonedMaterial.uniforms["uTone"]?.value).toBe(1);
+    expect(clonedMaterial.uniforms["uCustom"]?.value).toBe(42);
   });
 });

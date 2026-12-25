@@ -68,7 +68,7 @@ describe("PWA manifest and service worker assets", () => {
     expect(existsSync(join(PUBLIC_DIR, "icons", "apple-touch-icon.png"))).toBe(true);
     const sw = readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8");
 
-    expect(sw).toContain("gx-earth-shell-v1");
+    expect(sw).toContain("gx-earth-shell-v2");
     expect(sw).toContain("/earth/earth-geography.png");
     expect(sw).toContain("mediapipe-models");
     expect(sw).toContain("buildOfflineHtml");
