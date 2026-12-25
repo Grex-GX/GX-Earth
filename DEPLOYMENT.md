@@ -1,6 +1,6 @@
 # GX EARTH — Independent Deployment & PWA Guide (`earth.gxspace.tech`)
 
-**GX EARTH** (part of the **GX SPACE** ecosystem at `gxspace.tech`) is built with **React + Three.js + TanStack Start + Nitro (`cloudflare-module`)** and has zero runtime dependency on Antigravity, Lovable, Codex, or any local development server.
+**GX EARTH** is built with **React + Three.js + TanStack Start + Nitro (`cloudflare-module`)** and has zero runtime dependency on any local development server or external app builder.
 
 All geographic datasets are served locally from `public/earth/` and `public/textures/`:
 
@@ -30,7 +30,7 @@ Target production URL: **https://earth.gxspace.tech** (Worker name: `gx-earth`).
 1. Add `gxspace.tech` to Cloudflare and update your domain registrar's nameservers to the two nameservers assigned by Cloudflare. Wait until the zone status becomes **Active**.
 2. Push your latest `main` branch to GitHub (via GitHub Desktop or `git push`).
 3. Sign in to the Cloudflare Dashboard → **Workers & Pages** → **Create** → **Import a repository**.
-4. Select `geanchen07-creator/gx-earth-mobile` and branch `main`.
+4. Select `grex-gx/GX-Earth` and branch `main`.
 5. Configure build settings:
    - **Build command:** `npm run build` (or `bun run build`)
    - **Deploy command:** `npx wrangler deploy`

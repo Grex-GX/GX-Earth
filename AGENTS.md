@@ -53,7 +53,7 @@ standard. Only Oxlint loads `tools/oxlint/`, `@cloudflare/oxlint-config`,
 `@oxlint/plugins` and `oxlint-tsgolint`, so keep them even when a tool reports
 them unused.
 
-## GX SPACE architecture
+## GX EARTH architecture
 
 - One shared 3D scene (`src/components/earth/EarthScene`) under both screens; screens are HUD overlays in `src/components/hud/`. Why: no duplicate renderers, mode switch only re-frames the camera.
 - `src/routes/index.tsx` uses `ssr: false` and holds the `landing | exploring` mode. Why: WebGL is browser-only.
