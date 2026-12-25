@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
 import { zoomTarget } from "@/lib/gestures/gesture-machine";
-import { handOpenness, pinchDistance } from "@/lib/gestures/hand-metrics";
+import {
+  handOpenness,
+  handScale,
+  normalizeLandmarksAspect,
+  pinchDistance,
+} from "@/lib/gestures/hand-metrics";
 import { syntheticHand } from "./synthetic-hand";
 
 describe("hand openness", () => {
@@ -37,5 +42,26 @@ describe("hand openness", () => {
   it("measures a thumb-index pinch", () => {
     expect(pinchDistance(syntheticHand({ pinch: true }))).toBeLessThan(GESTURE_CONFIG.pinchOn);
     expect(pinchDistance(syntheticHand({}))).toBeGreaterThan(GESTURE_CONFIG.pinchOff);
+  });
+
+  it("restores isotropic proportions for portrait camera streams inside [0, 1]", () => {
+    const square = syntheticHand({ spread: 0.3 });
+    const portraitWidth = 270;
+    const portraitHeight = 480;
+    const stretchX = portraitHeight / portraitWidth;
+    const portraitRaw = square.map((p) => ({
+      x: 0.5 + (p.x - 0.5) * stretchX,
+      y: p.y,
+      z: p.z * stretchX,
+    }));
+    const normalized = normalizeLandmarksAspect(portraitRaw, portraitWidth, portraitHeight);
+    expect(handScale(normalized)).toBeCloseTo(handScale(square), 4);
+    expect(handOpenness(normalized)).toBeCloseTo(handOpenness(square), 4);
+    for (const p of normalized) {
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x).toBeLessThanOrEqual(1);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeLessThanOrEqual(1);
+    }
   });
 });

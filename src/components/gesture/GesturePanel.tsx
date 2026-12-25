@@ -208,14 +208,15 @@ export function GesturePanel({
 
   return (
     <div className="pointer-events-auto flex flex-col-reverse items-end gap-2 desktop:flex-col landscape-phone:flex-col">
-      {/* Internal offscreen video capture for MediaPipe; raw feed is never rendered visibly */}
+      {/* Internal hidden video capture for MediaPipe; kept inside viewport for Android decoding, never visibly shown */}
       <video
         ref={videoRef}
+        autoPlay
         muted
         playsInline
         aria-hidden="true"
         tabIndex={-1}
-        className="pointer-events-none fixed -left-[9999px] top-0 size-px opacity-0"
+        className="pointer-events-none fixed bottom-0 right-0 size-[2px] opacity-0"
       />
 
       <button

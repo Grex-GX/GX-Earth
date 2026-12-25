@@ -21,12 +21,13 @@ const haloFragment = `
   uniform vec3 uColor;
   uniform float uStrength;
   uniform float uTime;
+  uniform float uTone;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float d = -dot(normalize(vNormal), normalize(vView));
     float i = 1.0 - smoothstep(0.0, 0.42, d);
-    gl_FragColor = vec4(uColor, pow(i, 2.4) * uStrength);
+    gl_FragColor = vec4(uColor, pow(i, 2.4) * uStrength * (0.35 + 0.65 * uTone));
     #include <colorspace_fragment>
   }
 `;
@@ -34,13 +35,15 @@ const haloFragment = `
 const rimFragment = `
   uniform vec3 uColor;
   uniform float uTime;
+  uniform float uTone;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float d = dot(normalize(vNormal), normalize(vView));
     float i = pow(1.0 - clamp(d, 0.0, 1.0), 6.0);
     float breath = 0.97 + 0.03 * sin(uTime * 0.35);
-    gl_FragColor = vec4(mix(uColor, vec3(0.8, 0.97, 1.0), i * 0.4) * breath * 2.1, i);
+    float tone = 0.55 + 0.45 * uTone;
+    gl_FragColor = vec4(mix(uColor, vec3(0.8, 0.97, 1.0), i * 0.4) * breath * 2.1 * tone, i * tone);
     #include <colorspace_fragment>
   }
 `;
@@ -58,16 +61,22 @@ export function Atmosphere({
     () => ({
       uColor: colorUniform(HOLO_BLUE),
       uTime: shared.uTime,
+      uTone: shared.uTone,
       uStrength: { value: compact ? 0.48 : 0.32 },
     }),
     [shared, compact],
   );
   const innerHaloUniforms = useMemo(
-    () => ({ uColor: colorUniform(HOLO_CYAN), uTime: shared.uTime, uStrength: { value: 0.55 } }),
+    () => ({
+      uColor: colorUniform(HOLO_CYAN),
+      uTime: shared.uTime,
+      uTone: shared.uTone,
+      uStrength: { value: 0.55 },
+    }),
     [shared],
   );
   const rimUniforms = useMemo(
-    () => ({ uColor: colorUniform(HOLO_CYAN), uTime: shared.uTime }),
+    () => ({ uColor: colorUniform(HOLO_CYAN), uTime: shared.uTime, uTone: shared.uTone }),
     [shared],
   );
   return (

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "GX EARTH",
   "short_name": "GX EARTH",
-  "description": "Interactive 3D holographic Earth exploration with dual-hand gesture tracking — part of GX SPACE (gxspace.tech).",
+  "description": "Interactive 3D holographic Earth exploration with dual-hand gesture tracking.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

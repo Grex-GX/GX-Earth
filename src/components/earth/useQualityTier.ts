@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { PORTRAIT_BREAKPOINT } from "@/lib/earth-config";
+import { LANDSCAPE_PHONE_MAX_HEIGHT, PORTRAIT_BREAKPOINT } from "@/lib/earth-config";
 
 export type QualityTier = {
   maxDpr: number;
@@ -40,16 +40,37 @@ function detectQualityTier(): QualityTier {
     return DESKTOP;
   }
   const coarse = window.matchMedia("(pointer: coarse)").matches;
-  const small = window.innerWidth < PORTRAIT_BREAKPOINT;
+  const landscapePhone =
+    window.innerHeight <= LANDSCAPE_PHONE_MAX_HEIGHT && window.innerWidth > window.innerHeight;
+  const small = window.innerWidth < PORTRAIT_BREAKPOINT || landscapePhone;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   return { ...(coarse || small ? MOBILE : DESKTOP), reducedMotion };
 }
 
-// Picks rendering quality synchronously on client mount to avoid rebuilding geometries on phones.
+function sameTier(a: QualityTier, b: QualityTier): boolean {
+  return (
+    a.maxDpr === b.maxDpr &&
+    a.antialias === b.antialias &&
+    a.segments === b.segments &&
+    a.reducedMotion === b.reducedMotion
+  );
+}
+
+// Picks rendering quality synchronously on client mount and updates on orientation/resize changes.
 export function useQualityTier(): QualityTier {
   const [tier, setTier] = useState<QualityTier>(detectQualityTier);
   useEffect(() => {
-    setTier(detectQualityTier());
+    const sync = (): void => {
+      const next = detectQualityTier();
+      setTier((prev) => (sameTier(prev, next) ? prev : next));
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    window.addEventListener("orientationchange", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("orientationchange", sync);
+    };
   }, []);
   return tier;
 }

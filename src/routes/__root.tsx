@@ -84,7 +84,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "GX EARTH" },
       { name: "description", content: "Futuristic 3D planetary exploration of Earth." },
-      { name: "author", content: "GX SPACE" },
+      { name: "author", content: "GX EARTH" },
       { name: "theme-color", content: "#010308" },
       { name: "application-name", content: "GX EARTH" },
       { name: "mobile-web-app-capable", content: "yes" },

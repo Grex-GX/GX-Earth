@@ -23,6 +23,26 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+// Restores isotropic 1:1 proportions for non-square portrait/landscape camera frames
+// while keeping every coordinate inside [0, 1] so edge margins remain valid.
+export function normalizeLandmarksAspect(
+  landmarks: ReadonlyArray<Landmark>,
+  videoWidth: number,
+  videoHeight: number,
+): Array<Landmark> {
+  if (videoWidth <= 0 || videoHeight <= 0 || videoWidth === videoHeight) {
+    return landmarks.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  }
+  const maxDim = Math.max(videoWidth, videoHeight);
+  const sx = videoWidth / maxDim;
+  const sy = videoHeight / maxDim;
+  return landmarks.map((p) => ({
+    x: 0.5 + (p.x - 0.5) * sx,
+    y: 0.5 + (p.y - 0.5) * sy,
+    z: p.z * sx,
+  }));
+}
+
 export function handScale(hand: ReadonlyArray<Landmark>): number {
   return Math.max(1e-4, distance(point(hand, 0), point(hand, 9)));
 }

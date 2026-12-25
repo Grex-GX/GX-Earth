@@ -21,6 +21,7 @@ import {
   LANDING_SHIFT_Y_PORTRAIT,
   MAX_ZOOM_DISTANCE,
   MIN_ZOOM_DISTANCE,
+  effectiveMaxZoomDistance,
   fitDistance,
   viewportKind,
 } from "@/lib/earth-config";
@@ -66,7 +67,9 @@ export function CameraRig({
       : kind === "mobile-portrait"
         ? EXPLORE_FILL_PORTRAIT
         : EXPLORE_FILL_DESKTOP;
-  const distance = fitDistance(mode === "landing" ? landingFill : exploreFill, aspect);
+  const rawDistance = fitDistance(mode === "landing" ? landingFill : exploreFill, aspect);
+  const maxZoom = effectiveMaxZoomDistance(rawDistance);
+  const distance = Math.min(maxZoom, Math.max(MIN_ZOOM_DISTANCE, rawDistance));
   const targetShiftX =
     mode === "exploring" && kind === "desktop" ? -EXPLORE_SHIFT_X_DESKTOP * size.width : 0;
   const targetShiftY =
@@ -102,6 +105,13 @@ export function CameraRig({
     const dt = Math.min(delta, 0.05);
     const paused = physical.current || performance.now() < physicalUntil.current;
     gesture.physical = gesture.enabled && paused;
+    const hasGestureMotion =
+      Math.abs(gesture.rotateVelocity) > 0.01 ||
+      Math.abs(gesture.rotateVerticalVelocity) > 0.01 ||
+      Math.abs(gesture.zoomRate) > 0.01;
+    if (gesture.enabled && !paused && hasGestureMotion) {
+      easing.current = false;
+    }
     let driving = false;
     if (gesture.enabled && !paused && !easing.current) {
       const horizontal = gesture.rotateVelocity * GESTURE_CONFIG.cameraHorizontalGain;
@@ -128,7 +138,7 @@ export function CameraRig({
             dt,
             GESTURE_CONFIG.cameraZoomSpeed,
             MIN_ZOOM_DISTANCE,
-            MAX_ZOOM_DISTANCE,
+            maxZoom,
           ),
         );
         driving = true;
@@ -164,7 +174,7 @@ export function CameraRig({
         rotateSpeed={0.55}
         zoomSpeed={0.72}
         minDistance={MIN_ZOOM_DISTANCE}
-        maxDistance={MAX_ZOOM_DISTANCE}
+        maxDistance={maxZoom}
         minPolarAngle={GESTURE_MIN_POLAR}
         maxPolarAngle={GESTURE_MAX_POLAR}
         onStart={() => {

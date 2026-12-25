@@ -157,6 +157,7 @@ export function PulseLines({
     () => ({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
+      uTone: shared.uTone,
       uSpeed: { value: kind === "connections" ? 0.22 : 0.08 },
       uColor: colorUniform(kind === "connections" ? HOLO_CYAN : HOLO_BLUE),
       uHighlight: colorUniform("#c8f4ff"),
@@ -168,6 +169,7 @@ export function PulseLines({
     () => ({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
+      uTone: shared.uTone,
       uSpeed: { value: kind === "connections" ? 0.22 : 0.08 },
       uColor: colorUniform(HOLO_BLUE),
       uHighlight: colorUniform(HOLO_CYAN),

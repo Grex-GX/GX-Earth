@@ -36,6 +36,7 @@ function Contour({
     () => ({
       uColor: colorUniform(border ? HOLO_BORDER : HOLO_CYAN),
       uDetail: shared.uDetail,
+      uTone: shared.uTone,
       uBorder: { value: border ? 1 : 0 },
       uGlow: { value: glow },
     }),

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createGestureMachine } from "@/lib/gestures/gesture-machine";
 import type { GestureMachine, GestureOutput, HandFrame } from "@/lib/gestures/gesture-machine";
 import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
+import { normalizeLandmarksAspect } from "@/lib/gestures/hand-metrics";
 import { syntheticHand } from "./synthetic-hand";
 
 const FRAME = 33;
@@ -366,5 +367,42 @@ describe("gesture machine", () => {
     const lost = machine.update(null, t + FRAME * 2);
     expect(lost.status).toBe("lost");
     expect(lost.landmarks).toBeNull();
+  });
+
+  it("triggers calibration, zoom-in, pinch rotation, and swipe from portrait-stretched streams", () => {
+    const portraitW = 270;
+    const portraitH = 480;
+    const stretchX = portraitH / portraitW;
+    const toPortraitNormalized = (hand: ReturnType<typeof syntheticHand>) =>
+      normalizeLandmarksAspect(
+        hand.map((p) => ({
+          x: 0.5 + (p.x - 0.5) * stretchX,
+          y: p.y,
+          z: p.z * stretchX,
+        })),
+        portraitW,
+        portraitH,
+      );
+
+    const machine = createGestureMachine();
+    const cal = run(machine, 0, 50, () => frame(toPortraitNormalized(neutral)));
+    expect(cal.out.status).toBe("active");
+
+    const zoomIn = run(machine, cal.t, 12, () =>
+      frame(toPortraitNormalized(syntheticHand({ spread: 0.4 }))),
+    );
+    expect(zoomIn.out.gesture).toBe("zoom-in");
+    expect(zoomIn.out.zoomRate).toBeGreaterThan(0);
+
+    const pinchMove = run(machine, zoomIn.t, 14, (i) =>
+      frame(toPortraitNormalized(syntheticHand({ pinch: true, x: 0.5 - i * 0.01 }))),
+    );
+    expect(pinchMove.out.gesture).toBe("pinch");
+    expect(pinchMove.out.rotateVelocity).toBeGreaterThan(0);
+
+    const swipeMove = run(machine, pinchMove.t, 8, (i) =>
+      frame(toPortraitNormalized(syntheticHand({ extension: 0.6, spread: 0.1, x: 0.5 - i * 0.045 }))),
+    );
+    expect(swipeMove.all.some((o) => o.gesture === "swipe")).toBe(true);
   });
 });

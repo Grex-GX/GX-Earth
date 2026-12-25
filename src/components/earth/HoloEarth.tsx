@@ -13,6 +13,8 @@ import {
   LANDING_DOT_SHARE,
   LAND_DOT_SIZE,
   SCAN_SPEED,
+  surfaceToneForViewport,
+  viewportKind,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { automaticRotationDelta } from "@/lib/earth-motion";
@@ -131,6 +133,7 @@ export function HoloEarth({
     shared.uDetail.value += (target - shared.uDetail.value) * (1 - Math.exp(-DETAIL_EASE * dt));
     shared.uScanY.value = Math.sin(shared.uTime.value * SCAN_SPEED) * 1.05;
     shared.uScale.value = (state.size.height * state.viewport.dpr) / (2 * HALF_FOV_TAN);
+    shared.uTone.value = surfaceToneForViewport(viewportKind(state.size.width, state.size.height));
     if (spin.current !== null) {
       spin.current.rotation.y += automaticRotationDelta(
         dt,

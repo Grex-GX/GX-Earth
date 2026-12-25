@@ -65,6 +65,7 @@ export function CityLights({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
       uScale: shared.uScale,
+      uTone: shared.uTone,
       uColor: colorUniform(HOLO_CYAN),
       uBlue: colorUniform("#8FEAFF"),
     }),

@@ -2,7 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { describeTrackerError } from "@/components/gesture/useHandTracker";
+import {
+  describeTrackerError,
+  getCameraConstraintCandidates,
+} from "@/components/gesture/useHandTracker";
 import {
   isStandaloneDisplayMode,
   shouldRegisterServiceWorker,
@@ -130,5 +133,33 @@ describe("Hand tracker HTTPS and offline error reporting", () => {
         stage: "camera",
       }),
     ).toBe("Camera is in use by another app");
+
+    expect(
+      describeTrackerError("OverconstrainedError", {
+        isSecureContext: true,
+        isOnline: true,
+        stage: "camera",
+      }),
+    ).toContain("not supported");
+
+    expect(
+      describeTrackerError("TimeoutError", {
+        isSecureContext: true,
+        isOnline: true,
+        stage: "video",
+      }),
+    ).toContain("video frames");
+  });
+
+  it("provides progressive camera constraints without a rigid minimum framerate", () => {
+    const mobile = getCameraConstraintCandidates(true);
+    expect(mobile.length).toBe(3);
+    expect(mobile[1]).toEqual({ audio: false, video: { facingMode: "user" } });
+    expect(mobile[2]).toEqual({ audio: false, video: true });
+    const preferredVideo = mobile[0]?.video;
+    expect(typeof preferredVideo).toBe("object");
+    if (isRecord(preferredVideo) && isRecord(preferredVideo["frameRate"])) {
+      expect(preferredVideo["frameRate"]["min"]).toBeUndefined();
+    }
   });
 });

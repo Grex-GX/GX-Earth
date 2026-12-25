@@ -29,6 +29,7 @@ const fragmentShader = `
   uniform vec3 uColor;
   uniform vec3 uBlue;
   uniform float uDetail;
+  uniform float uTone;
   varying float vStrength;
   varying float vFacing;
   void main() {
@@ -40,7 +41,7 @@ const fragmentShader = `
     vec3 core = mix(uColor, vec3(0.8, 0.97, 1.0), 0.22);
     vec3 color = mix(uBlue, mix(uColor, core, field), sqrt(field));
     float alpha = (field + halo) * edge * vStrength * 0.72;
-    alpha *= mix(0.025, 1.0, vFacing) * mix(0.55, 1.0, uDetail);
+    alpha *= mix(0.025, 1.0, vFacing) * mix(0.55, 1.0, uDetail) * uTone * uTone;
     gl_FragColor = vec4(color, alpha);
   }
 `;
@@ -68,6 +69,7 @@ export function MetropolitanGlow({
       uScale: shared.uScale,
       uMaxPointSize: { value: compact ? 40.0 : 80.0 },
       uDetail: shared.uDetail,
+      uTone: shared.uTone,
       uColor: colorUniform(HOLO_CYAN),
       uBlue: colorUniform("#8FEAFF"),
     }),

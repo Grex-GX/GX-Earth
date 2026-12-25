@@ -55,6 +55,15 @@ export function fitDistance(fill: number, aspect: number): number {
   return EARTH_RADIUS / (fill * Math.tan(halfFov) * Math.min(1, aspect));
 }
 
+export function effectiveMaxZoomDistance(fitDist: number): number {
+  return Math.max(MAX_ZOOM_DISTANCE, fitDist);
+}
+
+// Calms stacked additive bloom on short landscape phones where dense city lights saturate.
+export function surfaceToneForViewport(kind: ViewportKind): number {
+  return kind === "mobile-landscape" ? 0.5 : 1;
+}
+
 // Holographic Earth. `detail` eases 0 (landing) -> 1 (exploring).
 export const DETAIL_EASE = 1.8;
 export const HOLO_CYAN = "#00c8ff";

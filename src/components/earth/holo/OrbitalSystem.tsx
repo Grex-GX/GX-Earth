@@ -110,6 +110,7 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
     () => ({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
+      uTone: shared.uTone,
       uSpeed: { value: orbit.speed },
       uBase: { value: 0.085 },
       uPhase: { value: orbit.phase },
@@ -121,6 +122,7 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
     () => ({
       uTime: shared.uTime,
       uDetail: shared.uDetail,
+      uTone: shared.uTone,
       uScale: shared.uScale,
       uSpeed: { value: orbit.speed },
       uSatScale: { value: SATELLITE_LOCAL_SCALE },

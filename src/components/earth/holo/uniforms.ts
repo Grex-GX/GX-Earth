@@ -6,6 +6,7 @@ export type SharedUniforms = {
   uDetail: { value: number };
   uScale: { value: number };
   uScanY: { value: number };
+  uTone: { value: number };
 };
 
 export function createSharedUniforms(): SharedUniforms {
@@ -14,6 +15,7 @@ export function createSharedUniforms(): SharedUniforms {
     uDetail: { value: 0 },
     uScale: { value: 800 },
     uScanY: { value: 0 },
+    uTone: { value: 1 },
   };
 }
 

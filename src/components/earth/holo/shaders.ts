@@ -136,6 +136,7 @@ export const cityLightVertex = `
 export const cityLightFragment = `
   uniform vec3 uColor;
   uniform vec3 uBlue;
+  uniform float uTone;
   varying float vAlpha;
   varying float vWeight;
   void main() {
@@ -144,7 +145,7 @@ export const cityLightFragment = `
     if (d > 0.5) discard;
     float core = 1.0 - smoothstep(0.08, 0.22, d);
     float halo = exp(-d * d * 18.0) * (1.0 - smoothstep(0.28, 0.5, d));
-    float alpha = (core * 0.95 + halo * 0.45) * vAlpha * 0.65;
+    float alpha = (core * 0.95 + halo * 0.45) * vAlpha * 0.65 * (0.25 + 0.75 * uTone);
     // Cyan-white core, electric cyan body, blue outer glow.
     vec3 glow = mix(uBlue, uColor, smoothstep(0.5, 0.15, d));
     vec3 white = mix(uColor, vec3(0.85, 0.98, 1.0), 0.18);
@@ -180,6 +181,7 @@ export const pulseLineFragment = `
   uniform float uDetail;
   uniform float uSpeed;
   uniform float uGlow;
+  uniform float uTone;
   varying float vT;
   varying float vFront;
   varying float vOffset;
@@ -191,7 +193,7 @@ export const pulseLineFragment = `
     float wave = head + trail;
     float base = 0.24 + 0.16 * vWeight;
     float modeBoost = 0.48 + 0.52 * uDetail;
-    float a = (base + wave * (0.62 + 0.3 * vWeight)) * modeBoost * mix(0.1, 1.0, vFront) * uGlow;
+    float a = (base + wave * (0.62 + 0.3 * vWeight)) * modeBoost * mix(0.1, 1.0, vFront) * uGlow * (0.35 + 0.65 * uTone);
     vec3 col = mix(uColor, uHighlight, clamp(head * 1.15, 0.0, 1.0));
     gl_FragColor = vec4(col * (1.0 + head * 0.85), clamp(a, 0.0, 1.0));
   }
@@ -213,13 +215,14 @@ export const geographicLineFragment = `
   uniform float uDetail;
   uniform float uBorder;
   uniform float uGlow;
+  uniform float uTone;
   varying float vFront;
   varying float vDistance;
   void main() {
     float close = 1.0 - smoothstep(1.1, 3.5, vDistance);
     float coast = 0.72 + 0.1 * uDetail;
     float border = 0.3 + 0.04 * uDetail + 0.03 * close;
-    float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront) * uGlow;
+    float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront) * uGlow * (0.65 + 0.35 * uTone);
     gl_FragColor = vec4(uColor, alpha);
     #include <colorspace_fragment>
   }
@@ -354,12 +357,13 @@ export const orbitFragment = `
   uniform float uSpeed;
   uniform float uBase;
   uniform float uPhase;
+  uniform float uTone;
   varying float vT;
   void main() {
     float p = fract(vT - (uPhase - uTime * uSpeed));
     float trail = pow(1.0 - p, 12.0);
     float modeBoost = 0.36 + 0.64 * uDetail;
-    float a = (uBase + trail * 0.42) * modeBoost;
+    float a = (uBase + trail * 0.42) * modeBoost * (0.65 + 0.35 * uTone);
     gl_FragColor = vec4(uColor * (1.0 + trail * 0.85), clamp(a, 0.0, 1.0));
   }
 `;
@@ -394,11 +398,12 @@ export const satelliteFragment = `
   uniform vec3 uColor;
   uniform vec3 uCoreColor;
   uniform float uDetail;
+  uniform float uTone;
   varying float vBlink;
   varying float vPart;
   void main() {
     vec3 col = mix(uColor, uCoreColor, vPart) * (0.95 + 0.25 * vBlink);
-    float alpha = (0.42 + 0.52 * uDetail) * (0.72 + 0.24 * vPart);
+    float alpha = (0.42 + 0.52 * uDetail) * (0.72 + 0.24 * vPart) * (0.65 + 0.35 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
   }
 `;
