@@ -43,7 +43,7 @@ export function ExplorationOverlay({
           className="hud-label hud-pill pointer-events-auto flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-3.5 text-[0.6rem] text-foreground/90 transition-all duration-200 hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud desktop:h-10 desktop:gap-2.5 desktop:px-4 desktop:text-[0.65rem] landscape-phone:h-8 landscape-phone:px-3.5"
         >
           <ArrowLeft className="size-3.5 text-hud" />
-          Exit orbit
+          Exit
         </button>
         {isOnline ? null : (
           <div className="hidden desktop:block landscape-phone:block">
