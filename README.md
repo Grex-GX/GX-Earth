@@ -4,14 +4,14 @@
 
 ## Preview
 
-### Primary
-![GX EARTH Primary](desktop.png)
+### Landing Page
+![GX  Landing Page](desktop.png)
 
-### Secondary
-![GX EARTH Secondary](mobile-portrait.png)
+### Exploration View
+![GX Earth Exploration View](mobile-portrait.png)
 
-### Hand Tracking
-![GX EARTH Hand Tracking](hand-tracking.png)
+### Gesture Control
+![GX Earth Gesture Control](hand-tracking.png)
 
 **Live demo:** [https://earth.gxspace.tech](https://earth.gxspace.tech)
 
