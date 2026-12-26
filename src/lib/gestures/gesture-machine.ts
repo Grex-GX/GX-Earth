@@ -60,7 +60,8 @@ export function closedZoomTarget(tipPalm: number, c: GestureConfig): number {
 
 export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): GestureMachine {
   const smoother = createHandSmoother(c.landmarkMinCutoff, c.landmarkBeta);
-  let calibrated = false;
+  let calibrated = c.calibrationMs <= 0;
+  let everActive = false;
   let calibStart = -1;
   let calibAnchor = { x: 0, y: 0 };
   let lastTime = -1;
@@ -186,11 +187,11 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
         if (lostSince < 0) {
           lostSince = nowMs;
         }
-        if (calibrated && nowMs - lostSince > c.recalibrateAfterLostMs) {
+        if (c.calibrationMs > 0 && calibrated && nowMs - lostSince > c.recalibrateAfterLostMs) {
           calibrated = false;
           calibStart = -1;
         }
-        return output(calibrated ? "lost" : "searching", "none", {
+        return output(everActive ? "lost" : "searching", "none", {
           confidence: frame?.confidence ?? 0,
         });
       }
@@ -231,23 +232,26 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
       }
 
       if (!calibrated) {
-        if (
-          calibStart < 0 ||
-          Math.hypot(palm.x - calibAnchor.x, palm.y - calibAnchor.y) > c.calibrationMaxDrift
-        ) {
-          calibStart = nowMs;
-          calibAnchor = palm;
-        }
-        const progress = Math.min(1, (nowMs - calibStart) / c.calibrationMs);
-        if (progress < 1) {
-          return output("calibrating", "none", {
-            calibration: progress,
-            confidence: frame.confidence,
-            openness,
-            landmarks: hand,
-          });
+        if (c.calibrationMs > 0) {
+          if (
+            calibStart < 0 ||
+            Math.hypot(palm.x - calibAnchor.x, palm.y - calibAnchor.y) > c.calibrationMaxDrift
+          ) {
+            calibStart = nowMs;
+            calibAnchor = palm;
+          }
+          const progress = Math.min(1, (nowMs - calibStart) / c.calibrationMs);
+          if (progress < 1) {
+            return output("calibrating", "none", {
+              calibration: progress,
+              confidence: frame.confidence,
+              openness,
+              landmarks: hand,
+            });
+          }
         }
         calibrated = true;
+        everActive = true;
         resetMotion();
         lastPosition = position;
         return output("active", "none", {
@@ -256,6 +260,7 @@ export function createGestureMachine(c: GestureConfig = GESTURE_CONFIG): Gesture
           landmarks: hand,
         });
       }
+      everActive = true;
 
       // Mouse/touch suspension clears recognition without disabling tracking.
       if (suspended) {

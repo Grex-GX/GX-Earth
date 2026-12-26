@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
 import { createGestureMachine } from "@/lib/gestures/gesture-machine";
 import type { GestureMachine, GestureOutput, HandFrame } from "@/lib/gestures/gesture-machine";
 import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
@@ -50,9 +51,17 @@ function peakSwipe(step: number, size = 1): number {
 }
 
 describe("gesture machine", () => {
-  it("emits no Earth input during calibration", () => {
-    const machine = createGestureMachine();
-    const { all } = run(machine, 0, 40, () => frame(syntheticHand({ spread: 0.3 })));
+  it("activates immediately with default config and still supports explicit calibrationMs", () => {
+    const instant = createGestureMachine();
+    const first = instant.update(frame(syntheticHand({ spread: 0.3 })), FRAME);
+    expect(first.status).toBe("active");
+    expect(first.calibration).toBe(1);
+    const activeZoom = run(instant, FRAME, 4, () => frame(syntheticHand({ spread: 0.45 })));
+    expect(activeZoom.out.gesture).toBe("zoom-in");
+    expect(activeZoom.out.zoomRate).toBeGreaterThan(0);
+
+    const gated = createGestureMachine({ ...GESTURE_CONFIG, calibrationMs: 1500 });
+    const { all } = run(gated, 0, 40, () => frame(syntheticHand({ spread: 0.3 })));
     expect(
       all.every(
         (o) =>

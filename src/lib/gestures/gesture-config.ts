@@ -3,7 +3,7 @@
 export const GESTURE_CONFIG = {
   minConfidence: 0.55,
   keepConfidence: 0.4,
-  calibrationMs: 1500,
+  calibrationMs: 0,
   calibrationMaxDrift: 0.06,
   recalibrateAfterLostMs: 5000,
   recoveryMs: 110,

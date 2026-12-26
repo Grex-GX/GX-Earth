@@ -45,6 +45,8 @@ type HandSlot = {
   vx: number;
   vy: number;
   lastSeenMs: number;
+  oppositeVotes: number;
+  ageFrames: number;
 };
 
 const MAX_PREDICT_DT_S = 0.08;
@@ -52,6 +54,11 @@ const MAX_SINGLE_SLOT_JUMP = 0.35;
 const STRONG_HANDEDNESS_CONFIDENCE = 0.78;
 const STRONG_HANDEDNESS_PENALTY = 0.18;
 const MILD_HANDEDNESS_PENALTY = 0.04;
+const INITIAL_HANDEDNESS_CONFIDENCE = 0.72;
+const INITIAL_POSITION_DEADZONE = 0.08;
+const REASSIGN_CONFIDENCE = 0.72;
+const REASSIGN_STRONG_CONFIDENCE = 0.88;
+const REASSIGN_VOTE_THRESHOLD = 4;
 
 // For a mirrored front-facing webcam (`facingMode: "user"`), MediaPipe reports the
 // user's physical right hand as "Left" and physical left hand as "Right".
@@ -75,6 +82,8 @@ function createSlot(side: HandSide, c: GestureConfig): HandSlot {
     vx: 0,
     vy: 0,
     lastSeenMs: -Infinity,
+    oppositeVotes: 0,
+    ageFrames: 0,
   };
 }
 
@@ -83,6 +92,8 @@ function resetSlot(slot: HandSlot): void {
   slot.vx = 0;
   slot.vy = 0;
   slot.lastSeenMs = -Infinity;
+  slot.oppositeVotes = 0;
+  slot.ageFrames = 0;
   slot.smoother.reset();
 }
 
@@ -125,6 +136,7 @@ function updateSlot(
     slot.smoother.reset();
     slot.vx = 0;
     slot.vy = 0;
+    slot.ageFrames = 0;
   } else {
     const dt = (nowMs - slot.lastSeenMs) / 1000;
     if (dt > 0.001 && dt <= 0.15) {
@@ -140,6 +152,7 @@ function updateSlot(
   slot.active = true;
   slot.lastPalm = palm;
   slot.lastSeenMs = nowMs;
+  slot.ageFrames += 1;
   return slot.smoother.sample(detection.landmarks, nowMs);
 }
 
@@ -179,40 +192,64 @@ export function createDualHandTracker(c: GestureConfig = GESTURE_CONFIG): DualHa
 
       let assignedLeft: { detection: RawHandDetection; palm: PalmPoint } | null = null;
       let assignedRight: { detection: RawHandDetection; palm: PalmPoint } | null = null;
+      let sameHandSideCorrection = false;
 
       if (valid.length === 1) {
         const det = valid[0];
         if (det !== undefined) {
           const palm = palmCentre(det.landmarks);
+          const reported = normalizeCameraHandedness(det.handedness);
           let targetSide: HandSide;
           if (leftSlot.active && rightSlot.active) {
             const costL = matchCost(leftSlot, det, palm, nowMs);
             const costR = matchCost(rightSlot, det, palm, nowMs);
             targetSide = costL <= costR ? "left" : "right";
-          } else if (leftSlot.active) {
-            const distL = Math.hypot(
-              palm.x - predictPalm(leftSlot, nowMs).x,
-              palm.y - predictPalm(leftSlot, nowMs).y,
-            );
-            const reported = normalizeCameraHandedness(det.handedness);
-            if (distL <= MAX_SINGLE_SLOT_JUMP || reported === "left" || reported === null) {
-              targetSide = "left";
+          } else if (leftSlot.active || rightSlot.active) {
+            const activeSlot = leftSlot.active ? leftSlot : rightSlot;
+            const otherSlot = leftSlot.active ? rightSlot : leftSlot;
+            const predicted = predictPalm(activeSlot, nowMs);
+            const dist = Math.hypot(palm.x - predicted.x, palm.y - predicted.y);
+            if (dist <= MAX_SINGLE_SLOT_JUMP || reported === activeSlot.side || reported === null) {
+              if (
+                reported !== null &&
+                reported !== activeSlot.side &&
+                det.confidence >= REASSIGN_CONFIDENCE
+              ) {
+                const voteWeight =
+                  det.confidence >= REASSIGN_STRONG_CONFIDENCE && activeSlot.ageFrames <= 6
+                    ? 2
+                    : 1;
+                activeSlot.oppositeVotes += voteWeight;
+              } else if (reported === activeSlot.side) {
+                activeSlot.oppositeVotes = 0;
+              } else {
+                activeSlot.oppositeVotes = Math.max(0, activeSlot.oppositeVotes - 1);
+              }
+
+              if (activeSlot.oppositeVotes >= REASSIGN_VOTE_THRESHOLD && dist <= MAX_SINGLE_SLOT_JUMP) {
+                // Sustained high-confidence disagreement means Frame 1 picked the wrong slot:
+                // move motion state across without jumping the skeleton or resetting gestures.
+                otherSlot.active = true;
+                otherSlot.lastPalm = activeSlot.lastPalm;
+                otherSlot.vx = activeSlot.vx;
+                otherSlot.vy = activeSlot.vy;
+                otherSlot.lastSeenMs = activeSlot.lastSeenMs;
+                otherSlot.oppositeVotes = 0;
+                otherSlot.ageFrames = activeSlot.ageFrames;
+                targetSide = otherSlot.side;
+                sameHandSideCorrection = true;
+              } else {
+                targetSide = activeSlot.side;
+              }
             } else {
-              targetSide = "right";
+              targetSide = otherSlot.side;
             }
-          } else if (rightSlot.active) {
-            const distR = Math.hypot(
-              palm.x - predictPalm(rightSlot, nowMs).x,
-              palm.y - predictPalm(rightSlot, nowMs).y,
-            );
-            const reported = normalizeCameraHandedness(det.handedness);
-            if (distR <= MAX_SINGLE_SLOT_JUMP || reported === "right" || reported === null) {
-              targetSide = "right";
-            } else {
-              targetSide = "left";
-            }
+          } else if (reported !== null && det.confidence >= INITIAL_HANDEDNESS_CONFIDENCE) {
+            targetSide = reported;
+          } else if (Math.abs(palm.x - 0.5) >= INITIAL_POSITION_DEADZONE) {
+            targetSide = fallbackSideByPosition(palm);
           } else {
-            targetSide = normalizeCameraHandedness(det.handedness) ?? fallbackSideByPosition(palm);
+            targetSide = reported ?? fallbackSideByPosition(palm);
           }
 
           if (targetSide === "left") {
@@ -222,6 +259,8 @@ export function createDualHandTracker(c: GestureConfig = GESTURE_CONFIG): DualHa
           }
         }
       } else {
+        leftSlot.oppositeVotes = 0;
+        rightSlot.oppositeVotes = 0;
         const det0 = valid[0];
         const det1 = valid[1];
         if (det0 !== undefined && det1 !== undefined) {
@@ -288,7 +327,9 @@ export function createDualHandTracker(c: GestureConfig = GESTURE_CONFIG): DualHa
       const rightDetected = assignedRight !== null;
 
       let handoffResetFrame = false;
-      if (prevPrimary === "left" && !leftDetected) {
+      if (sameHandSideCorrection) {
+        primarySide = leftDetected ? "left" : rightDetected ? "right" : null;
+      } else if (prevPrimary === "left" && !leftDetected) {
         primarySide = rightDetected ? "right" : null;
         handoffResetFrame = rightDetected;
       } else if (prevPrimary === "right" && !rightDetected) {

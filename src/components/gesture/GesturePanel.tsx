@@ -94,7 +94,8 @@ function HandBadge({
 }): ReactElement {
   return (
     <span
-      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 font-mono text-[0.6rem] transition-colors ${
+      translate="no"
+      className={`notranslate inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 font-mono text-[0.6rem] transition-colors ${
         detected
           ? primary
             ? "border-hud bg-hud/20 text-foreground shadow-[0_0_10px_rgba(0,200,255,0.4)]"
@@ -249,7 +250,10 @@ export function GesturePanel({
           <p className="hud-label text-hud" role="status">
             {STATUS_LABEL[state.status]}
           </p>
-          <span className="font-mono text-[0.62rem] text-muted-foreground">
+          <span
+            translate="no"
+            className="notranslate font-mono text-[0.62rem] text-muted-foreground"
+          >
             {running
               ? `${Math.round(state.confidence * 100)}%${state.latencyMs > 0 ? ` · ${state.latencyMs}ms` : ""}`
               : "OFF"}
@@ -264,8 +268,12 @@ export function GesturePanel({
               detected={state.rightDetected}
               primary={state.primarySide === "right"}
             />
-            <span className="font-mono text-[0.62rem] text-muted-foreground">
-              {state.handCount}/2
+            <span
+              data-testid="hand-count"
+              translate="no"
+              className="notranslate font-mono text-[0.62rem] text-muted-foreground"
+            >
+              {`${state.handCount}/2`}
             </span>
           </div>
           <span className="truncate font-mono text-[0.6rem] uppercase tracking-wider text-foreground/85">

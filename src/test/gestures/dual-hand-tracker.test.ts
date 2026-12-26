@@ -109,4 +109,65 @@ describe("dual hand tracker", () => {
     expect(resumed.primarySide).toBe("left");
     expect(resumed.primaryRawFrame).not.toBeNull();
   });
+
+  it("self-corrects a single hand locked to the wrong side without dropping control", () => {
+    const tracker = createDualHandTracker();
+    // Frame 1: physical left hand enters with a wrong MediaPipe "Left" label -> starts on "right".
+    const initial = tracker.update(
+      [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Left", confidence: 0.8 }],
+      33,
+    );
+    expect(initial.rightDetected).toBe(true);
+    expect(initial.primarySide).toBe("right");
+
+    // Subsequent confident frames report physical left ("Right" in mirrored raw coords).
+    let last = initial;
+    for (let i = 1; i <= 3; i += 1) {
+      last = tracker.update(
+        [{ landmarks: syntheticHand({ x: 0.7 - i * 0.005 }), handedness: "Right", confidence: 0.94 }],
+        33 * (i + 1),
+      );
+      expect(last.primaryRawFrame).not.toBeNull();
+    }
+    expect(last.handCount).toBe(1);
+    expect(last.leftDetected).toBe(true);
+    expect(last.rightDetected).toBe(false);
+    expect(last.primarySide).toBe("left");
+  });
+
+  it("ignores brief handedness flickers on a steady single hand", () => {
+    const tracker = createDualHandTracker();
+    let t = 0;
+    for (let i = 0; i < 8; i += 1) {
+      t += 33;
+      const out = tracker.update(
+        [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Right", confidence: 0.95 }],
+        t,
+      );
+      expect(out.leftDetected).toBe(true);
+    }
+    // Two-frame flicker to the opposite label must not flip L -> R.
+    for (let i = 0; i < 2; i += 1) {
+      t += 33;
+      const out = tracker.update(
+        [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Left", confidence: 0.9 }],
+        t,
+      );
+      expect(out.leftDetected).toBe(true);
+      expect(out.rightDetected).toBe(false);
+      expect(out.primarySide).toBe("left");
+    }
+  });
+
+  it("uses mirrored screen position as tie-breaker when initial handedness confidence is low", () => {
+    const tracker = createDualHandTracker();
+    const out = tracker.update(
+      [{ landmarks: syntheticHand({ x: 0.72 }), handedness: "Left", confidence: 0.58 }],
+      33,
+    );
+    expect(out.handCount).toBe(1);
+    expect(out.leftDetected).toBe(true);
+    expect(out.rightDetected).toBe(false);
+    expect(out.primarySide).toBe("left");
+  });
 });
