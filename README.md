@@ -4,10 +4,10 @@
 
 ## Preview
 
-### Desktop
+### Primary
 ![GX Earth Primary](screenshots/desktop.png)
 
-### Mobile
+### Segundary
 ![GX Earth Segundary](screenshots/mobile-portrait.png)
 
 ### Hand Tracking
