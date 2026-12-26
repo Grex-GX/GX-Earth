@@ -30,7 +30,7 @@ Target production URL: **https://earth.gxspace.tech** (Worker name: `gx-earth`).
 1. Add `gxspace.tech` to Cloudflare and update your domain registrar's nameservers to the two nameservers assigned by Cloudflare. Wait until the zone status becomes **Active**.
 2. Push your latest `main` branch to GitHub (via GitHub Desktop or `git push`).
 3. Sign in to the Cloudflare Dashboard → **Workers & Pages** → **Create** → **Import a repository**.
-4. Select `grex-gx/GX-Earth` and branch `main`.
+4. Select `Grex-GX/GX-Earth` and branch `main`.
 5. Configure build settings:
    - **Build command:** `npm run build` (or `bun run build`)
    - **Deploy command:** `npx wrangler deploy`
