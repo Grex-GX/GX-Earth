@@ -1,7 +1,7 @@
 /* GX EARTH Service Worker — offline shell, static Earth assets, and opt-in MediaPipe caching. */
-const SHELL_CACHE = "gx-earth-shell-v4";
+const SHELL_CACHE = "gx-earth-shell-v5";
 const EARTH_CACHE = "gx-earth-earth-v1";
-const ASSET_CACHE = "gx-earth-assets-v4";
+const ASSET_CACHE = "gx-earth-assets-v5";
 const MEDIAPIPE_CACHE = "gx-earth-mediapipe-v1";
 const FONT_CACHE = "gx-earth-fonts-v1";
 

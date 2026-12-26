@@ -257,6 +257,7 @@ export function GesturePanel({
           </p>
           <span
             data-testid="tracker-perf"
+            data-delegate={state.delegate ?? "none"}
             translate="no"
             className="notranslate font-mono text-[0.62rem] text-muted-foreground"
           >
@@ -305,6 +306,18 @@ export function GesturePanel({
             </span>
           ) : null}
         </div>
+
+        {running ? (
+          <div
+            data-testid="tracker-confidence-bar"
+            className="mt-2.5 h-0.5 w-full overflow-hidden rounded-full bg-hud/15"
+          >
+            <div
+              className="h-full rounded-full bg-hud transition-[width] duration-150"
+              style={{ width: `${Math.round(state.confidence * 100)}%` }}
+            />
+          </div>
+        ) : null}
 
         <button
           type="button"

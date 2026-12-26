@@ -19,11 +19,14 @@ const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPI
 const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const UI_THROTTLE_MS = 160;
-const SLOW_FRAME_MS_DESKTOP = 38;
-const SLOW_FRAME_MS_MOBILE = 45;
 const MOBILE_MAX_INFER_DIM = 256;
-const MOBILE_CPU_SWITCH_MIN_FRAMES = 10;
-const MOBILE_CPU_SWITCH_MS = 95;
+const GPU_DIRECT_MAX_DIM = 480;
+const WARMUP_FRAMES = 6;
+const MOBILE_REDUCE_HANDS_FRAMES = 12;
+const MOBILE_REDUCE_HANDS_MS = 55;
+const MOBILE_TRY_CPU_FRAMES = 12;
+const MOBILE_TRY_CPU_MS = 90;
+const MOBILE_RESTORE_GPU_FRAMES = 10;
 const GPU_FALLBACK_ERRORS = 3;
 const MAX_CONSECUTIVE_ERRORS = 8;
 const VIDEO_READY_TIMEOUT_MS = 4500;
@@ -49,6 +52,7 @@ export type TrackerState = {
   primarySide: HandSide | null;
   fps: number;
   latencyMs: number;
+  delegate: "GPU" | "CPU" | null;
   error: string | null;
   selections: number;
   physical: boolean;
@@ -65,6 +69,7 @@ const OFF: TrackerState = {
   primarySide: null,
   fps: 0,
   latencyMs: 0,
+  delegate: null,
   error: null,
   selections: 0,
   physical: false,
@@ -137,6 +142,48 @@ export function computeRollingFps(
   return Math.min(120, Math.round((timestamps.length * 1000) / windowMs));
 }
 
+export type MobileStepDownDecision = "none" | "reduce-hands" | "try-cpu" | "restore-gpu";
+
+export function decideMobileStepDown(params: {
+  mobile: boolean;
+  steadyFrames: number;
+  steadyMs: number;
+  numHands: number;
+  delegate: "GPU" | "CPU";
+  triedCpu: boolean;
+  gpuBenchmarkMs: number | null;
+}): MobileStepDownDecision {
+  if (!params.mobile) {
+    return "none";
+  }
+  if (
+    params.numHands > 1 &&
+    params.steadyFrames >= MOBILE_REDUCE_HANDS_FRAMES &&
+    params.steadyMs > MOBILE_REDUCE_HANDS_MS
+  ) {
+    return "reduce-hands";
+  }
+  if (
+    params.numHands === 1 &&
+    params.delegate === "GPU" &&
+    !params.triedCpu &&
+    params.steadyFrames >= MOBILE_TRY_CPU_FRAMES &&
+    params.steadyMs > MOBILE_TRY_CPU_MS
+  ) {
+    return "try-cpu";
+  }
+  if (
+    params.delegate === "CPU" &&
+    params.triedCpu &&
+    params.gpuBenchmarkMs !== null &&
+    params.steadyFrames >= MOBILE_RESTORE_GPU_FRAMES &&
+    params.steadyMs >= params.gpuBenchmarkMs
+  ) {
+    return "restore-gpu";
+  }
+  return "none";
+}
+
 export function getCameraConstraintCandidates(small: boolean): Array<MediaStreamConstraints> {
   return [
     {
@@ -144,9 +191,9 @@ export function getCameraConstraintCandidates(small: boolean): Array<MediaStream
       video: small
         ? {
             facingMode: { ideal: "user" },
-            width: { ideal: 256, max: 320 },
-            height: { ideal: 192, max: 240 },
-            frameRate: { ideal: 30, max: 30 },
+            width: { ideal: 320 },
+            height: { ideal: 240 },
+            frameRate: { ideal: 30 },
           }
         : {
             facingMode: { ideal: "user" },
@@ -279,14 +326,18 @@ async function waitForVideoReady(video: HTMLVideoElement, stream: MediaStream): 
   });
 }
 
-function landmarkerOptions(delegate: "GPU" | "CPU"): LandmarkerOptions {
+function landmarkerOptions(
+  delegate: "GPU" | "CPU",
+  mobile: boolean,
+  numHands = 2,
+): LandmarkerOptions {
   return {
     baseOptions: { modelAssetPath: MODEL_URL, delegate },
     runningMode: "VIDEO",
-    numHands: 2,
-    minHandDetectionConfidence: 0.55,
-    minHandPresenceConfidence: 0.5,
-    minTrackingConfidence: 0.45,
+    numHands,
+    minHandDetectionConfidence: mobile ? 0.5 : 0.55,
+    minHandPresenceConfidence: mobile ? 0.45 : 0.5,
+    minTrackingConfidence: mobile ? 0.4 : 0.45,
   };
 }
 
@@ -297,12 +348,17 @@ type VisionFileset = Awaited<
 async function createLandmarkerWithDelegate(
   fileset: VisionFileset,
   delegate: "GPU" | "CPU",
+  mobile: boolean,
+  numHands = 2,
 ): Promise<HandLandmarker> {
   const vision = await import("@mediapipe/tasks-vision");
-  return vision.HandLandmarker.createFromOptions(fileset, landmarkerOptions(delegate));
+  return vision.HandLandmarker.createFromOptions(
+    fileset,
+    landmarkerOptions(delegate, mobile, numHands),
+  );
 }
 
-async function createLandmarker(): Promise<{
+async function createLandmarker(mobile: boolean): Promise<{
   landmarker: HandLandmarker;
   fileset: VisionFileset;
   delegate: "GPU" | "CPU";
@@ -311,13 +367,13 @@ async function createLandmarker(): Promise<{
   const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
   try {
     return {
-      landmarker: await createLandmarkerWithDelegate(fileset, "GPU"),
+      landmarker: await createLandmarkerWithDelegate(fileset, "GPU", mobile, 2),
       fileset,
       delegate: "GPU",
     };
   } catch {
     return {
-      landmarker: await createLandmarkerWithDelegate(fileset, "CPU"),
+      landmarker: await createLandmarkerWithDelegate(fileset, "CPU", mobile, 2),
       fileset,
       delegate: "CPU",
     };
@@ -441,55 +497,87 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         return;
       }
       stage = "model";
-      const initialized = await createLandmarker();
+      const initialized = await createLandmarker(mobile);
       if (current.stopped) {
         initialized.landmarker.close();
         return;
       }
       let activeLandmarker = initialized.landmarker;
       let activeDelegate = initialized.delegate;
-      let fallingBackToCpu = false;
-      let switchedToCpu = false;
+      let activeNumHands = 2;
+      let reconfiguring = false;
+      let triedCpu = activeDelegate === "CPU";
+      let gpuBenchmarkMs: number | null = null;
       current.landmarker = activeLandmarker;
       const dualTracker = createDualHandTracker();
       const machine = createGestureMachine();
       const frameTimestamps: Array<number> = [];
       const trackingStartedAt = performance.now();
-      const slowThresholdMs = mobile ? SLOW_FRAME_MS_MOBILE : SLOW_FRAME_MS_DESKTOP;
       let inferCanvas: HTMLCanvasElement | null = null;
       let inferCtx: CanvasRenderingContext2D | null = null;
       let lastVideoTime = -1;
       let lastDetectTs = 0;
       let lastUi = 0;
       let uiKey = "";
-      let slowEma = 0;
+      let warmupCount = 0;
+      let steadyFrames = 0;
+      let steadyEma = 0;
       let latencyEma = 0;
-      let processedFrames = 0;
-      let skip = false;
       let selections = 0;
       let consecutiveErrors = 0;
 
-      const switchToCpuDelegate = (): void => {
-        if (activeDelegate !== "GPU" || fallingBackToCpu || switchedToCpu) {
+      const resetTimingWindow = (): void => {
+        warmupCount = 0;
+        steadyFrames = 0;
+        steadyEma = 0;
+        latencyEma = 0;
+      };
+
+      const applySingleHandMode = (): void => {
+        if (reconfiguring || activeNumHands <= 1) {
           return;
         }
-        fallingBackToCpu = true;
-        switchedToCpu = true;
-        const prev = activeLandmarker;
-        prev.close();
-        void createLandmarkerWithDelegate(initialized.fileset, "CPU")
-          .then((cpuLandmarker) => {
+        reconfiguring = true;
+        activeNumHands = 1;
+        void activeLandmarker
+          .setOptions({ numHands: 1 })
+          .then(() => {
             if (current.stopped) {
-              cpuLandmarker.close();
               return;
             }
-            activeLandmarker = cpuLandmarker;
-            activeDelegate = "CPU";
-            current.landmarker = cpuLandmarker;
+            resetTimingWindow();
+            reconfiguring = false;
+          })
+          .catch(() => {
+            if (current.stopped) {
+              return;
+            }
+            reconfiguring = false;
+          });
+      };
+
+      const switchDelegate = (target: "GPU" | "CPU"): void => {
+        if (reconfiguring || activeDelegate === target) {
+          return;
+        }
+        reconfiguring = true;
+        if (target === "CPU") {
+          triedCpu = true;
+        }
+        const prev = activeLandmarker;
+        prev.close();
+        void createLandmarkerWithDelegate(initialized.fileset, target, mobile, activeNumHands)
+          .then((nextLandmarker) => {
+            if (current.stopped) {
+              nextLandmarker.close();
+              return;
+            }
+            activeLandmarker = nextLandmarker;
+            activeDelegate = target;
+            current.landmarker = nextLandmarker;
             consecutiveErrors = 0;
-            slowEma = 0;
-            latencyEma = 0;
-            fallingBackToCpu = false;
+            resetTimingWindow();
+            reconfiguring = false;
           })
           .catch(() => {
             if (current.stopped) {
@@ -505,25 +593,25 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       };
 
       const processFrame = (): void => {
-        if (current.stopped || fallingBackToCpu) {
+        if (current.stopped || reconfiguring) {
           return;
         }
         if (!isVideoFrameReady(video) || video.currentTime === lastVideoTime) {
           return;
         }
         lastVideoTime = video.currentTime;
-        // Adaptive load: only skip alternate frames on genuinely slow devices.
-        skip = slowEma > slowThresholdMs ? !skip : false;
-        if (skip) {
-          return;
-        }
         const rawNow = performance.now();
         const detectTs = rawNow > lastDetectTs ? rawNow : lastDetectTs + 1;
         lastDetectTs = detectTs;
 
-        // Downscale oversized mobile camera streams before inference to slash pixel upload cost.
+        // Keep zero-copy <video> path on mobile GPU for <= 480px streams.
+        // Only downscale via 2D canvas on CPU delegate or when video exceeds 480px.
         let source: HTMLVideoElement | HTMLCanvasElement = video;
-        if (mobile) {
+        const shouldDownscale =
+          mobile &&
+          (activeDelegate === "CPU" ||
+            Math.max(video.videoWidth, video.videoHeight) > GPU_DIRECT_MAX_DIM);
+        if (shouldDownscale) {
           const dims = computeInferenceDimensions(
             video.videoWidth,
             video.videoHeight,
@@ -549,9 +637,14 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         try {
           const result = activeLandmarker.detectForVideo(source, detectTs);
           const inferMs = performance.now() - rawNow;
-          slowEma = processedFrames === 0 ? inferMs : slowEma + (inferMs - slowEma) * 0.14;
-          processedFrames += 1;
           consecutiveErrors = 0;
+
+          if (warmupCount < WARMUP_FRAMES) {
+            warmupCount += 1;
+          } else {
+            steadyEma = steadyFrames === 0 ? inferMs : steadyEma + (inferMs - steadyEma) * 0.16;
+            steadyFrames += 1;
+          }
 
           for (let i = 0; i < result.landmarks.length; i += 1) {
             const lm = result.landmarks[i];
@@ -565,22 +658,32 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
             }
           }
 
-          // On mobile browsers where Three.js + MediaPipe GPU delegate contend on WebGL,
-          // switch once to CPU (XNNPACK) if sustained inference exceeds 95ms.
-          if (
-            mobile &&
-            activeDelegate === "GPU" &&
-            !switchedToCpu &&
-            processedFrames >= MOBILE_CPU_SWITCH_MIN_FRAMES &&
-            slowEma > MOBILE_CPU_SWITCH_MS
-          ) {
-            switchToCpuDelegate();
+          const stepDown = decideMobileStepDown({
+            mobile,
+            steadyFrames,
+            steadyMs: steadyEma,
+            numHands: activeNumHands,
+            delegate: activeDelegate,
+            triedCpu,
+            gpuBenchmarkMs,
+          });
+          if (stepDown === "reduce-hands") {
+            applySingleHandMode();
+            return;
+          }
+          if (stepDown === "try-cpu") {
+            gpuBenchmarkMs = steadyEma;
+            switchDelegate("CPU");
+            return;
+          }
+          if (stepDown === "restore-gpu") {
+            switchDelegate("GPU");
             return;
           }
         } catch {
           consecutiveErrors += 1;
           if (activeDelegate === "GPU" && consecutiveErrors >= GPU_FALLBACK_ERRORS) {
-            switchToCpuDelegate();
+            switchDelegate("CPU");
             return;
           }
           if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
@@ -617,8 +720,13 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         }
 
         const pipelineMs = performance.now() - rawNow;
-        latencyEma = latencyEma === 0 ? pipelineMs : latencyEma + (pipelineMs - latencyEma) * 0.2;
-        const measuredLatencyMs = Math.round(latencyEma);
+        let measuredLatencyMs: number;
+        if (warmupCount < WARMUP_FRAMES) {
+          measuredLatencyMs = Math.round(pipelineMs);
+        } else {
+          latencyEma = latencyEma === 0 ? pipelineMs : latencyEma + (pipelineMs - latencyEma) * 0.2;
+          measuredLatencyMs = Math.round(latencyEma);
+        }
         const measuredFps = computeRollingFps(frameTimestamps, detectTs, trackingStartedAt);
 
         publishSkeleton({
@@ -639,7 +747,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
           updatedAt: detectTs,
         });
 
-        const key = `${out.status}:${out.gesture}:${dual.handCount}:${String(dual.leftDetected)}:${String(dual.rightDetected)}:${String(dual.primarySide)}:${selections}:${String(input.physical)}`;
+        const key = `${out.status}:${out.gesture}:${dual.handCount}:${String(dual.leftDetected)}:${String(dual.rightDetected)}:${String(dual.primarySide)}:${activeDelegate}:${selections}:${String(input.physical)}`;
         if (key !== uiKey || detectTs - lastUi > UI_THROTTLE_MS) {
           uiKey = key;
           lastUi = detectTs;
@@ -654,6 +762,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
             primarySide: dual.primarySide,
             fps: measuredFps,
             latencyMs: measuredLatencyMs,
+            delegate: activeDelegate,
             error: null,
             selections,
             physical: input.physical,
@@ -661,7 +770,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         }
       };
 
-      setState({ ...OFF, status: "searching" });
+      setState({ ...OFF, status: "searching", delegate: activeDelegate });
 
       if (typeof video.requestVideoFrameCallback === "function") {
         const onVideoFrame = (): void => {

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeInferenceDimensions,
   computeRollingFps,
+  decideMobileStepDown,
   describeTrackerError,
   getCameraConstraintCandidates,
 } from "@/components/gesture/useHandTracker";
@@ -71,7 +72,7 @@ describe("PWA manifest and service worker assets", () => {
     expect(existsSync(join(PUBLIC_DIR, "icons", "apple-touch-icon.png"))).toBe(true);
     const sw = readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8");
 
-    expect(sw).toContain("gx-earth-shell-v4");
+    expect(sw).toContain("gx-earth-shell-v5");
     expect(sw).toContain("/earth/earth-geography.png");
     expect(sw).toContain("mediapipe-models");
     expect(sw).toContain("buildOfflineHtml");
@@ -161,8 +162,16 @@ describe("Hand tracker HTTPS and offline error reporting", () => {
     expect(mobile[2]).toEqual({ audio: false, video: true });
     const preferredVideo = mobile[0]?.video;
     expect(typeof preferredVideo).toBe("object");
-    if (isRecord(preferredVideo) && isRecord(preferredVideo["frameRate"])) {
-      expect(preferredVideo["frameRate"]["min"]).toBeUndefined();
+    if (isRecord(preferredVideo)) {
+      if (isRecord(preferredVideo["frameRate"])) {
+        expect(preferredVideo["frameRate"]["min"]).toBeUndefined();
+      }
+      if (isRecord(preferredVideo["width"])) {
+        expect(preferredVideo["width"]["max"]).toBeUndefined();
+      }
+      if (isRecord(preferredVideo["height"])) {
+        expect(preferredVideo["height"]["max"]).toBeUndefined();
+      }
     }
   });
 
@@ -183,13 +192,75 @@ describe("Hand tracker HTTPS and offline error reporting", () => {
     expect(portrait.width).toBe(144);
   });
 
-  it("measures rolling FPS over a 1-second window and exposes v0.8.1 app version", () => {
+  it("measures rolling FPS over a 1-second window and exposes v0.8.2 app version", () => {
     const timestamps: Array<number> = [];
     let fps = 0;
     for (let i = 1; i <= 20; i += 1) {
       fps = computeRollingFps(timestamps, i * 50, 0);
     }
     expect(fps).toBe(20);
-    expect(APP_VERSION).toBe("v0.8.1");
+    expect(APP_VERSION).toBe("v0.8.2");
+  });
+
+  it("steps down mobile hand tracking cleanly without getting trapped on a slower CPU delegate", () => {
+    expect(
+      decideMobileStepDown({
+        mobile: false,
+        steadyFrames: 30,
+        steadyMs: 120,
+        numHands: 2,
+        delegate: "GPU",
+        triedCpu: false,
+        gpuBenchmarkMs: null,
+      }),
+    ).toBe("none");
+
+    expect(
+      decideMobileStepDown({
+        mobile: true,
+        steadyFrames: 12,
+        steadyMs: 75,
+        numHands: 2,
+        delegate: "GPU",
+        triedCpu: false,
+        gpuBenchmarkMs: null,
+      }),
+    ).toBe("reduce-hands");
+
+    expect(
+      decideMobileStepDown({
+        mobile: true,
+        steadyFrames: 12,
+        steadyMs: 110,
+        numHands: 1,
+        delegate: "GPU",
+        triedCpu: false,
+        gpuBenchmarkMs: null,
+      }),
+    ).toBe("try-cpu");
+
+    expect(
+      decideMobileStepDown({
+        mobile: true,
+        steadyFrames: 10,
+        steadyMs: 135,
+        numHands: 1,
+        delegate: "CPU",
+        triedCpu: true,
+        gpuBenchmarkMs: 110,
+      }),
+    ).toBe("restore-gpu");
+
+    expect(
+      decideMobileStepDown({
+        mobile: true,
+        steadyFrames: 10,
+        steadyMs: 42,
+        numHands: 1,
+        delegate: "CPU",
+        triedCpu: true,
+        gpuBenchmarkMs: 110,
+      }),
+    ).toBe("none");
   });
 });
