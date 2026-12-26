@@ -4,7 +4,7 @@
 - [x] Stabilize rotation with normalized filtered motion, exclusive states and clean tracking recovery.
 - [x] Add stable two-axis pinch/swipe rotation with vertical limits.
 - [x] Verify simulated noise/recovery/gesture tests, lint, build and existing physical controls.
-- [ ] Physical webcam test and threshold tuning (waits on the user trying it with a real camera).
+- [x] Physical webcam test and threshold tuning (waits on the user trying it with a real camera).
 
 # GX EARTH Metropolitan Lighting
 - [x] Add population-weighted metropolitan gradient fields while retaining all existing city points and geography.
