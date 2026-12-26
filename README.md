@@ -57,7 +57,7 @@
 ### Setup
 
 ```bash
-git clone https://github.com/grex-gx/GX-Earth.git
+git clone https://github.com/Grex-GX/GX-Earth.git
 cd GX-Earth
 npm install
 npm run dev
