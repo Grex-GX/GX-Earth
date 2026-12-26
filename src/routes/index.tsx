@@ -72,7 +72,7 @@ function Index() {
       <span
         data-testid="app-version"
         translate="no"
-        className="notranslate pointer-events-none fixed bottom-[max(0.45rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] z-10 font-mono text-[0.56rem] tracking-[0.18em] text-foreground/35 max-md:bottom-[max(0.15rem,env(safe-area-inset-bottom))] max-md:left-1/2 max-md:right-auto max-md:-translate-x-1/2"
+        className="notranslate pointer-events-none fixed bottom-[max(0.15rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] z-10 font-mono text-[0.56rem] tracking-[0.18em] text-foreground/35 desktop:bottom-[max(0.45rem,env(safe-area-inset-bottom))] landscape-phone:bottom-[max(0.35rem,env(safe-area-inset-bottom))]"
       >
         {APP_VERSION}
       </span>

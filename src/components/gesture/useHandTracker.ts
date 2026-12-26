@@ -29,7 +29,7 @@ const MOBILE_TRY_CPU_MS = 90;
 const MOBILE_RESTORE_GPU_FRAMES = 10;
 const GPU_FALLBACK_ERRORS = 3;
 const MAX_CONSECUTIVE_ERRORS = 8;
-const VIDEO_READY_TIMEOUT_MS = 4500;
+const VIDEO_READY_TIMEOUT_MS = 7000;
 const VIDEO_READY_POLL_MS = 100;
 
 export type TrackerStatus =
@@ -217,6 +217,17 @@ export function describeTrackerError(errorName: string, context: TrackerErrorCon
   if (!context.isSecureContext) {
     return "Camera requires HTTPS (secure connection)";
   }
+  if (context.stage === "video") {
+    return "Camera stream did not deliver video frames";
+  }
+  if (context.stage === "model") {
+    if (!context.isOnline) {
+      return "Offline: connect once to download hand-tracking model";
+    }
+    if (errorName === "TypeError" || errorName === "SyntaxError") {
+      return "App updated: reload page to activate camera";
+    }
+  }
   if (errorName === "NotAllowedError" || errorName === "SecurityError") {
     return "Camera permission denied";
   }
@@ -226,12 +237,6 @@ export function describeTrackerError(errorName: string, context: TrackerErrorCon
   if (errorName === "OverconstrainedError") {
     return "Camera settings are not supported on this device";
   }
-  if (context.stage === "video") {
-    return "Camera stream did not deliver video frames";
-  }
-  if (context.stage === "model" && !context.isOnline) {
-    return "Offline: connect once to download hand-tracking model";
-  }
   if (errorName === "NotFoundError") {
     return "No camera found";
   }
@@ -239,10 +244,10 @@ export function describeTrackerError(errorName: string, context: TrackerErrorCon
 }
 
 function isRetryableCameraError(error: unknown): boolean {
-  if (!(error instanceof DOMException)) {
-    return false;
+  if (error instanceof DOMException) {
+    return error.name !== "NotAllowedError" && error.name !== "SecurityError";
   }
-  return error.name === "OverconstrainedError" || error.name === "NotFoundError";
+  return true;
 }
 
 async function acquireCameraStream(small: boolean): Promise<MediaStream> {
@@ -274,12 +279,7 @@ async function waitForVideoReady(video: HTMLVideoElement, stream: MediaStream): 
   video.setAttribute("playsinline", "");
   video.srcObject = stream;
 
-  await video.play().catch((error: unknown) => {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      return;
-    }
-    throw error;
-  });
+  await video.play().catch(() => undefined);
 
   if (isVideoFrameReady(video)) {
     return;
@@ -301,6 +301,9 @@ async function waitForVideoReady(video: HTMLVideoElement, stream: MediaStream): 
     const check = (): void => {
       if (settled) {
         return;
+      }
+      if (video.paused) {
+        void video.play().catch(() => undefined);
       }
       if (isVideoFrameReady(video)) {
         settled = true;
@@ -799,7 +802,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       setState({
         ...OFF,
         status: "error",
-        error: describeTrackerError(error instanceof DOMException ? error.name : "", {
+        error: describeTrackerError(error instanceof Error ? error.name : "", {
           isSecureContext: window.isSecureContext,
           isOnline: navigator.onLine,
           stage,

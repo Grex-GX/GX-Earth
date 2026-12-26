@@ -230,7 +230,7 @@ export function GesturePanel({
         aria-expanded={open}
         aria-controls="gesture-panel"
         onClick={toggleOpen}
-        className={`hud-label hud-pill flex h-9 items-center gap-1.5 rounded-full px-3 text-[0.6rem] text-foreground/90 transition-all duration-200 hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud desktop:gap-2 desktop:px-3.5 desktop:text-[0.65rem] landscape-phone:h-8 landscape-phone:gap-2 landscape-phone:px-3 ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+        className={`hud-label hud-pill touch-manipulation flex h-9 items-center gap-1.5 rounded-full px-3 text-[0.6rem] text-foreground/90 transition-all duration-200 hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud desktop:gap-2 desktop:px-3.5 desktop:text-[0.65rem] landscape-phone:h-8 landscape-phone:gap-2 landscape-phone:px-3 ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
       >
         <span
           data-testid="gesture-led"
@@ -328,7 +328,7 @@ export function GesturePanel({
               void start();
             }
           }}
-          className="hud-label mt-3 flex h-9 w-full items-center justify-center rounded-full border border-hud/40 bg-hud/6 text-foreground transition-all duration-200 hover:border-hud/80 hover:bg-hud/14 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud landscape-phone:h-8"
+          className="hud-label touch-manipulation mt-3 flex h-9 w-full items-center justify-center rounded-full border border-hud/40 bg-hud/6 text-foreground transition-all duration-200 hover:border-hud/80 hover:bg-hud/14 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud landscape-phone:h-8"
         >
           {running ? "Stop tracking" : "Activate camera"}
         </button>

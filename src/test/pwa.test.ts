@@ -72,7 +72,7 @@ describe("PWA manifest and service worker assets", () => {
     expect(existsSync(join(PUBLIC_DIR, "icons", "apple-touch-icon.png"))).toBe(true);
     const sw = readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8");
 
-    expect(sw).toContain("gx-earth-shell-v6");
+    expect(sw).toContain("gx-earth-shell-v7");
     expect(sw).toContain("/earth/earth-geography.png");
     expect(sw).toContain("mediapipe-models");
     expect(sw).toContain("buildOfflineHtml");
@@ -153,6 +153,22 @@ describe("Hand tracker HTTPS and offline error reporting", () => {
         stage: "video",
       }),
     ).toContain("video frames");
+
+    expect(
+      describeTrackerError("NotAllowedError", {
+        isSecureContext: true,
+        isOnline: true,
+        stage: "video",
+      }),
+    ).toContain("video frames");
+
+    expect(
+      describeTrackerError("TypeError", {
+        isSecureContext: true,
+        isOnline: true,
+        stage: "model",
+      }),
+    ).toContain("reload page");
   });
 
   it("provides progressive camera constraints without a rigid minimum framerate", () => {
@@ -192,14 +208,14 @@ describe("Hand tracker HTTPS and offline error reporting", () => {
     expect(portrait.width).toBe(144);
   });
 
-  it("measures rolling FPS over a 1-second window and exposes v0.8.3 app version", () => {
+  it("measures rolling FPS over a 1-second window and exposes v0.8.4 app version", () => {
     const timestamps: Array<number> = [];
     let fps = 0;
     for (let i = 1; i <= 20; i += 1) {
       fps = computeRollingFps(timestamps, i * 50, 0);
     }
     expect(fps).toBe(20);
-    expect(APP_VERSION).toBe("v0.8.3");
+    expect(APP_VERSION).toBe("v0.8.4");
   });
 
   it("steps down mobile hand tracking cleanly without getting trapped on a slower CPU delegate", () => {

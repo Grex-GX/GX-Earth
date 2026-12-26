@@ -1,5 +1,5 @@
 /* GX EARTH Service Worker — offline shell, static Earth assets, and opt-in MediaPipe caching. */
-const SHELL_CACHE = "gx-earth-shell-v6";
+const SHELL_CACHE = "gx-earth-shell-v7";
 const EARTH_CACHE = "gx-earth-earth-v1";
 const ASSET_CACHE = "gx-earth-assets-v6";
 const MEDIAPIPE_CACHE = "gx-earth-mediapipe-v1";
@@ -122,6 +122,10 @@ async function cacheFirst(request, cacheName) {
   }
   const response = await fetch(request);
   if (response.ok) {
+    const contentType = response.headers.get("content-type") ?? "";
+    if (cacheName === ASSET_CACHE && contentType.includes("text/html")) {
+      return Response.error();
+    }
     await cache.put(request, response.clone());
   }
   return response;

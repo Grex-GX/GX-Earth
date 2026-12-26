@@ -16,7 +16,7 @@ export function ExplorationOverlay({
   isOnline?: boolean;
 }): ReactElement {
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
+    <div className="pointer-events-none absolute inset-0 flex flex-col px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] pt-[max(1rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
       {/* Brand: centered on mobile portrait; top-left on desktop and mobile landscape */}
       <header className="flex flex-col items-center gap-2 desktop:contents landscape-phone:absolute landscape-phone:left-[max(1rem,env(safe-area-inset-left))] landscape-phone:top-[max(0.7rem,env(safe-area-inset-top))] landscape-phone:z-20 landscape-phone:flex-row landscape-phone:items-start">
         <div className="desktop:absolute desktop:left-10 desktop:top-8">
@@ -31,7 +31,7 @@ export function ExplorationOverlay({
       </header>
 
       {/* Single GesturePanel instance (survives portrait <-> landscape rotation): bottom-right opening upward on portrait; top-right opening downward on desktop/landscape */}
-      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-20 desktop:bottom-auto desktop:right-10 desktop:top-8 landscape-phone:bottom-auto landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.7rem,env(safe-area-inset-top))]">
+      <div className="absolute bottom-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] right-4 z-20 desktop:bottom-auto desktop:right-10 desktop:top-8 landscape-phone:bottom-auto landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.7rem,env(safe-area-inset-top))]">
         <GesturePanel input={gesture} />
       </div>
 
