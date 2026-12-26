@@ -7,16 +7,16 @@ import {
 import { syntheticHand } from "./synthetic-hand";
 
 describe("dual hand tracker", () => {
-  it("normalizes mirrored front-camera handedness labels", () => {
-    expect(normalizeCameraHandedness("Left")).toBe("right");
-    expect(normalizeCameraHandedness("Right")).toBe("left");
+  it("maps raw unmirrored MediaPipe handedness labels directly to physical hand sides", () => {
+    expect(normalizeCameraHandedness("Left")).toBe("left");
+    expect(normalizeCameraHandedness("Right")).toBe("right");
     expect(normalizeCameraHandedness("unknown")).toBeNull();
   });
 
   it("tracks a single hand and assigns it as the primary control hand", () => {
     const tracker = createDualHandTracker();
     const out = tracker.update(
-      [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Right", confidence: 0.92 }],
+      [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Left", confidence: 0.92 }],
       33,
     );
     expect(out.handCount).toBe(1);
@@ -31,8 +31,8 @@ describe("dual hand tracker", () => {
     const tracker = createDualHandTracker();
     const out = tracker.update(
       [
-        { landmarks: syntheticHand({ x: 0.72 }), handedness: "Right", confidence: 0.95 },
-        { landmarks: syntheticHand({ x: 0.28 }), handedness: "Left", confidence: 0.94 },
+        { landmarks: syntheticHand({ x: 0.72 }), handedness: "Left", confidence: 0.95 },
+        { landmarks: syntheticHand({ x: 0.28 }), handedness: "Right", confidence: 0.94 },
       ],
       33,
     );
@@ -59,12 +59,12 @@ describe("dual hand tracker", () => {
         [
           {
             landmarks: syntheticHand({ x: rightX }),
-            handedness: crossing ? "Right" : "Left",
+            handedness: crossing ? "Left" : "Right",
             confidence: crossing ? 0.65 : 0.94,
           },
           {
             landmarks: syntheticHand({ x: leftX }),
-            handedness: crossing ? "Left" : "Right",
+            handedness: crossing ? "Right" : "Left",
             confidence: crossing ? 0.65 : 0.94,
           },
         ],
@@ -83,8 +83,8 @@ describe("dual hand tracker", () => {
     const tracker = createDualHandTracker();
     const both = tracker.update(
       [
-        { landmarks: syntheticHand({ x: 0.72 }), handedness: "Right", confidence: 0.95 },
-        { landmarks: syntheticHand({ x: 0.28 }), handedness: "Left", confidence: 0.95 },
+        { landmarks: syntheticHand({ x: 0.72 }), handedness: "Left", confidence: 0.95 },
+        { landmarks: syntheticHand({ x: 0.28 }), handedness: "Right", confidence: 0.95 },
       ],
       33,
     );
@@ -93,7 +93,7 @@ describe("dual hand tracker", () => {
 
     // Primary (right) leaves frame; left remains. First frame emits null to stop inertia.
     const handoff = tracker.update(
-      [{ landmarks: syntheticHand({ x: 0.72 }), handedness: "Right", confidence: 0.95 }],
+      [{ landmarks: syntheticHand({ x: 0.72 }), handedness: "Left", confidence: 0.95 }],
       66,
     );
     expect(handoff.handCount).toBe(1);
@@ -103,7 +103,7 @@ describe("dual hand tracker", () => {
 
     // Next frame resumes clean control with the left hand.
     const resumed = tracker.update(
-      [{ landmarks: syntheticHand({ x: 0.71 }), handedness: "Right", confidence: 0.95 }],
+      [{ landmarks: syntheticHand({ x: 0.71 }), handedness: "Left", confidence: 0.95 }],
       99,
     );
     expect(resumed.primarySide).toBe("left");
@@ -112,19 +112,19 @@ describe("dual hand tracker", () => {
 
   it("self-corrects a single hand locked to the wrong side without dropping control", () => {
     const tracker = createDualHandTracker();
-    // Frame 1: physical left hand enters with a wrong MediaPipe "Left" label -> starts on "right".
+    // Frame 1: physical left hand enters with a wrong MediaPipe "Right" label -> starts on "right".
     const initial = tracker.update(
-      [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Left", confidence: 0.8 }],
+      [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Right", confidence: 0.8 }],
       33,
     );
     expect(initial.rightDetected).toBe(true);
     expect(initial.primarySide).toBe("right");
 
-    // Subsequent confident frames report physical left ("Right" in mirrored raw coords).
+    // Subsequent confident frames report physical left ("Left").
     let last = initial;
     for (let i = 1; i <= 3; i += 1) {
       last = tracker.update(
-        [{ landmarks: syntheticHand({ x: 0.7 - i * 0.005 }), handedness: "Right", confidence: 0.94 }],
+        [{ landmarks: syntheticHand({ x: 0.7 - i * 0.005 }), handedness: "Left", confidence: 0.94 }],
         33 * (i + 1),
       );
       expect(last.primaryRawFrame).not.toBeNull();
@@ -141,7 +141,7 @@ describe("dual hand tracker", () => {
     for (let i = 0; i < 8; i += 1) {
       t += 33;
       const out = tracker.update(
-        [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Right", confidence: 0.95 }],
+        [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Left", confidence: 0.95 }],
         t,
       );
       expect(out.leftDetected).toBe(true);
@@ -150,7 +150,7 @@ describe("dual hand tracker", () => {
     for (let i = 0; i < 2; i += 1) {
       t += 33;
       const out = tracker.update(
-        [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Left", confidence: 0.9 }],
+        [{ landmarks: syntheticHand({ x: 0.7 }), handedness: "Right", confidence: 0.9 }],
         t,
       );
       expect(out.leftDetected).toBe(true);
@@ -162,7 +162,7 @@ describe("dual hand tracker", () => {
   it("uses mirrored screen position as tie-breaker when initial handedness confidence is low", () => {
     const tracker = createDualHandTracker();
     const out = tracker.update(
-      [{ landmarks: syntheticHand({ x: 0.72 }), handedness: "Left", confidence: 0.58 }],
+      [{ landmarks: syntheticHand({ x: 0.72 }), handedness: "Right", confidence: 0.58 }],
       33,
     );
     expect(out.handCount).toBe(1);

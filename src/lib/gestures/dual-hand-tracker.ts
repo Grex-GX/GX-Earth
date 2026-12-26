@@ -60,15 +60,15 @@ const REASSIGN_CONFIDENCE = 0.72;
 const REASSIGN_STRONG_CONFIDENCE = 0.88;
 const REASSIGN_VOTE_THRESHOLD = 4;
 
-// For a mirrored front-facing webcam (`facingMode: "user"`), MediaPipe reports the
-// user's physical right hand as "Left" and physical left hand as "Right".
+// When passing raw unmirrored <video> directly to @mediapipe/tasks-vision HandLandmarker,
+// reported handedness matches the user's own physical hand ("Left" -> left, "Right" -> right).
 export function normalizeCameraHandedness(label: string): HandSide | null {
   const lower = label.trim().toLowerCase();
   if (lower === "left") {
-    return "right";
+    return "left";
   }
   if (lower === "right") {
-    return "left";
+    return "right";
   }
   return null;
 }

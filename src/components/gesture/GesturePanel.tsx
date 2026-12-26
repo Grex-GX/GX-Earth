@@ -155,6 +155,10 @@ export function GesturePanel({
       return () => {};
     }
 
+    const isMobile =
+      window.matchMedia("(pointer: coarse)").matches ||
+      window.innerWidth < 768 ||
+      (window.innerHeight <= 520 && window.innerWidth > window.innerHeight);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const render = (frame: SkeletonFrame): void => {
       const ctx = canvas.getContext("2d");
@@ -165,7 +169,7 @@ export function GesturePanel({
       if (rect.width <= 0 || rect.height <= 0) {
         return;
       }
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = isMobile ? 1 : Math.min(2, window.devicePixelRatio || 1);
       const targetW = Math.round(rect.width * dpr);
       const targetH = Math.round(rect.height * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -190,6 +194,7 @@ export function GesturePanel({
       drawHandSkeleton(ctx, rect.width, rect.height, frame, now, reducedMotion, HAND_SKELETON_STYLE, {
         clear: false,
         showBackdrop: false,
+        enableShadowBlur: !isMobile,
       });
       ctx.restore();
     };
@@ -251,11 +256,12 @@ export function GesturePanel({
             {STATUS_LABEL[state.status]}
           </p>
           <span
+            data-testid="tracker-perf"
             translate="no"
             className="notranslate font-mono text-[0.62rem] text-muted-foreground"
           >
             {running
-              ? `${Math.round(state.confidence * 100)}%${state.latencyMs > 0 ? ` · ${state.latencyMs}ms` : ""}`
+              ? `${state.fps} FPS${state.latencyMs > 0 ? ` · ${state.latencyMs}ms` : ""}`
               : "OFF"}
           </span>
         </div>
@@ -299,15 +305,6 @@ export function GesturePanel({
             </span>
           ) : null}
         </div>
-
-        {running ? (
-          <div className="mt-2.5 h-0.5 w-full overflow-hidden rounded-full bg-hud/15">
-            <div
-              className="h-full rounded-full bg-hud transition-[width] duration-150"
-              style={{ width: `${Math.round(state.confidence * 100)}%` }}
-            />
-          </div>
-        ) : null}
 
         <button
           type="button"

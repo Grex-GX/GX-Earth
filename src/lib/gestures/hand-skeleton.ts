@@ -68,6 +68,7 @@ export const HAND_SKELETON_STYLE: HandSkeletonStyle = {
 export type DrawSkeletonOptions = {
   clear?: boolean;
   showBackdrop?: boolean;
+  enableShadowBlur?: boolean;
 };
 
 // 20 anatomical rays from wrist (0) through each digit.
@@ -191,6 +192,7 @@ function drawControlGestureFeedback(
   frame: SkeletonFrame,
   nowMs: number,
   reducedMotion: boolean,
+  enableShadowBlur: boolean,
 ): void {
   const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(nowMs * 0.009);
   const rawPalm = palmCentre(rawLandmarks);
@@ -230,8 +232,10 @@ function drawControlGestureFeedback(
       ctx.save();
       ctx.strokeStyle = "rgba(196, 248, 255, 0.92)";
       ctx.lineWidth = 1.5;
-      ctx.shadowColor = "rgba(0, 200, 255, 0.8)";
-      ctx.shadowBlur = 6;
+      if (enableShadowBlur) {
+        ctx.shadowColor = "rgba(0, 200, 255, 0.8)";
+        ctx.shadowBlur = 6;
+      }
       ctx.beginPath();
       ctx.moveTo(thumb.x, thumb.y);
       ctx.lineTo(index.x, index.y);
@@ -295,6 +299,7 @@ function drawSingleHand(
   nowMs: number,
   reducedMotion: boolean,
   style: HandSkeletonStyle,
+  enableShadowBlur: boolean,
 ): void {
   if (hand.landmarks.length < 21) {
     return;
@@ -321,9 +326,11 @@ function drawSingleHand(
   // Pass 1: subtle electric-blue neon outer glow.
   ctx.globalAlpha = baseAlpha * style.glowAlpha;
   ctx.strokeStyle = style.glowColor;
-  ctx.lineWidth = style.glowWidth;
-  ctx.shadowColor = style.glowColor;
-  ctx.shadowBlur = style.glowBlur;
+  ctx.lineWidth = enableShadowBlur ? style.glowWidth : style.glowWidth * 1.35;
+  if (enableShadowBlur) {
+    ctx.shadowColor = style.glowColor;
+    ctx.shadowBlur = style.glowBlur;
+  }
   ctx.beginPath();
   for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
     const a = points[startIdx];
@@ -336,7 +343,9 @@ function drawSingleHand(
   ctx.stroke();
 
   // Pass 2: consistent-thickness crisp cyan anatomical skeleton lines.
-  ctx.shadowBlur = 0;
+  if (enableShadowBlur) {
+    ctx.shadowBlur = 0;
+  }
   ctx.globalAlpha = baseAlpha;
   ctx.strokeStyle = isControl ? style.primaryStroke : style.secondaryStroke;
   ctx.lineWidth = style.lineWidth;
@@ -352,8 +361,10 @@ function drawSingleHand(
   ctx.stroke();
 
   // All 21 landmarks rendered with uniform diameter (no oversized fingertip circles).
-  ctx.shadowColor = style.glowColor;
-  ctx.shadowBlur = style.glowBlur * 0.65;
+  if (enableShadowBlur) {
+    ctx.shadowColor = style.glowColor;
+    ctx.shadowBlur = style.glowBlur * 0.65;
+  }
   ctx.lineWidth = style.jointStrokeWidth;
   for (const pt of points) {
     ctx.fillStyle = style.jointFill;
@@ -364,7 +375,9 @@ function drawSingleHand(
     ctx.strokeStyle = isControl ? style.jointStroke : style.secondaryStroke;
     ctx.stroke();
   }
-  ctx.shadowBlur = 0;
+  if (enableShadowBlur) {
+    ctx.shadowBlur = 0;
+  }
 
   // Discreet L / R side label below wrist (0).
   const wrist = points[0];
@@ -380,7 +393,17 @@ function drawSingleHand(
   ctx.restore();
 
   if (isControl && !frame.physical) {
-    drawControlGestureFeedback(ctx, width, height, points, hand.landmarks, frame, nowMs, reducedMotion);
+    drawControlGestureFeedback(
+      ctx,
+      width,
+      height,
+      points,
+      hand.landmarks,
+      frame,
+      nowMs,
+      reducedMotion,
+      enableShadowBlur,
+    );
   }
 }
 
@@ -399,6 +422,7 @@ export function drawHandSkeleton(
   }
   const clear = options.clear ?? true;
   const showBackdrop = options.showBackdrop ?? true;
+  const enableShadowBlur = options.enableShadowBlur ?? true;
 
   if (clear) {
     ctx.clearRect(0, 0, width, height);
@@ -418,6 +442,6 @@ export function drawHandSkeleton(
   }
 
   for (const hand of frame.hands) {
-    drawSingleHand(ctx, width, height, hand, frame, nowMs, reducedMotion, style);
+    drawSingleHand(ctx, width, height, hand, frame, nowMs, reducedMotion, style, enableShadowBlur);
   }
 }

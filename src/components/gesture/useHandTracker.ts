@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { HandLandmarker } from "@mediapipe/tasks-vision";
 
+import { LANDSCAPE_PHONE_MAX_HEIGHT, PORTRAIT_BREAKPOINT } from "@/lib/earth-config";
 import { createDualHandTracker } from "@/lib/gestures/dual-hand-tracker";
 import type { HandSide, RawHandDetection } from "@/lib/gestures/dual-hand-tracker";
 import { resetGestureInput } from "@/lib/gestures/gesture-input";
@@ -18,7 +19,11 @@ const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPI
 const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const UI_THROTTLE_MS = 160;
-const SLOW_FRAME_MS = 35;
+const SLOW_FRAME_MS_DESKTOP = 38;
+const SLOW_FRAME_MS_MOBILE = 45;
+const MOBILE_MAX_INFER_DIM = 256;
+const MOBILE_CPU_SWITCH_MIN_FRAMES = 10;
+const MOBILE_CPU_SWITCH_MS = 95;
 const GPU_FALLBACK_ERRORS = 3;
 const MAX_CONSECUTIVE_ERRORS = 8;
 const VIDEO_READY_TIMEOUT_MS = 4500;
@@ -42,6 +47,7 @@ export type TrackerState = {
   leftDetected: boolean;
   rightDetected: boolean;
   primarySide: HandSide | null;
+  fps: number;
   latencyMs: number;
   error: string | null;
   selections: number;
@@ -57,6 +63,7 @@ const OFF: TrackerState = {
   leftDetected: false,
   rightDetected: false,
   primarySide: null,
+  fps: 0,
   latencyMs: 0,
   error: null,
   selections: 0,
@@ -102,16 +109,51 @@ export type TrackerErrorContext = {
   stage: "camera" | "video" | "model";
 };
 
+export function computeInferenceDimensions(
+  videoWidth: number,
+  videoHeight: number,
+  maxDim: number,
+): { width: number; height: number; scaled: boolean } {
+  const longest = Math.max(videoWidth, videoHeight);
+  if (videoWidth <= 0 || videoHeight <= 0 || maxDim <= 0 || longest <= maxDim) {
+    return { width: videoWidth, height: videoHeight, scaled: false };
+  }
+  const ratio = maxDim / longest;
+  const width = Math.max(64, Math.round((videoWidth * ratio) / 2) * 2);
+  const height = Math.max(64, Math.round((videoHeight * ratio) / 2) * 2);
+  return { width, height, scaled: true };
+}
+
+export function computeRollingFps(
+  timestamps: Array<number>,
+  nowMs: number,
+  startedAtMs: number,
+): number {
+  timestamps.push(nowMs);
+  while (timestamps.length > 0 && nowMs - (timestamps[0] ?? nowMs) > 1000) {
+    timestamps.shift();
+  }
+  const windowMs = Math.min(1000, Math.max(250, nowMs - startedAtMs));
+  return Math.min(120, Math.round((timestamps.length * 1000) / windowMs));
+}
+
 export function getCameraConstraintCandidates(small: boolean): Array<MediaStreamConstraints> {
   return [
     {
       audio: false,
-      video: {
-        facingMode: { ideal: "user" },
-        width: { ideal: small ? 320 : 480 },
-        height: { ideal: small ? 240 : 360 },
-        frameRate: { ideal: 30, max: 60 },
-      },
+      video: small
+        ? {
+            facingMode: { ideal: "user" },
+            width: { ideal: 256, max: 320 },
+            height: { ideal: 192, max: 240 },
+            frameRate: { ideal: 30, max: 30 },
+          }
+        : {
+            facingMode: { ideal: "user" },
+            width: { ideal: 480 },
+            height: { ideal: 360 },
+            frameRate: { ideal: 30, max: 60 },
+          },
     },
     {
       audio: false,
@@ -362,8 +404,13 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       if (!("mediaDevices" in navigator) || typeof navigator.mediaDevices.getUserMedia !== "function") {
         throw new DOMException("No camera API", "NotFoundError");
       }
-      const small = window.innerWidth < 768;
-      current.stream = await acquireCameraStream(small);
+      const landscapePhone =
+        window.innerHeight <= LANDSCAPE_PHONE_MAX_HEIGHT && window.innerWidth > window.innerHeight;
+      const mobile =
+        window.matchMedia("(pointer: coarse)").matches ||
+        window.innerWidth < PORTRAIT_BREAKPOINT ||
+        landscapePhone;
+      current.stream = await acquireCameraStream(mobile);
       const video = videoRef.current;
       if (current.stopped || video === null) {
         current.stream.getTracks().forEach((track) => {
@@ -402,18 +449,60 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
       let activeLandmarker = initialized.landmarker;
       let activeDelegate = initialized.delegate;
       let fallingBackToCpu = false;
+      let switchedToCpu = false;
       current.landmarker = activeLandmarker;
       const dualTracker = createDualHandTracker();
       const machine = createGestureMachine();
+      const frameTimestamps: Array<number> = [];
+      const trackingStartedAt = performance.now();
+      const slowThresholdMs = mobile ? SLOW_FRAME_MS_MOBILE : SLOW_FRAME_MS_DESKTOP;
+      let inferCanvas: HTMLCanvasElement | null = null;
+      let inferCtx: CanvasRenderingContext2D | null = null;
       let lastVideoTime = -1;
       let lastDetectTs = 0;
       let lastUi = 0;
       let uiKey = "";
       let slowEma = 0;
       let latencyEma = 0;
+      let processedFrames = 0;
       let skip = false;
       let selections = 0;
       let consecutiveErrors = 0;
+
+      const switchToCpuDelegate = (): void => {
+        if (activeDelegate !== "GPU" || fallingBackToCpu || switchedToCpu) {
+          return;
+        }
+        fallingBackToCpu = true;
+        switchedToCpu = true;
+        const prev = activeLandmarker;
+        prev.close();
+        void createLandmarkerWithDelegate(initialized.fileset, "CPU")
+          .then((cpuLandmarker) => {
+            if (current.stopped) {
+              cpuLandmarker.close();
+              return;
+            }
+            activeLandmarker = cpuLandmarker;
+            activeDelegate = "CPU";
+            current.landmarker = cpuLandmarker;
+            consecutiveErrors = 0;
+            slowEma = 0;
+            latencyEma = 0;
+            fallingBackToCpu = false;
+          })
+          .catch(() => {
+            if (current.stopped) {
+              return;
+            }
+            release();
+            setState({
+              ...OFF,
+              status: "error",
+              error: "Hand tracking stopped unexpectedly",
+            });
+          });
+      };
 
       const processFrame = (): void => {
         if (current.stopped || fallingBackToCpu) {
@@ -424,7 +513,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         }
         lastVideoTime = video.currentTime;
         // Adaptive load: only skip alternate frames on genuinely slow devices.
-        skip = slowEma > SLOW_FRAME_MS ? !skip : false;
+        skip = slowEma > slowThresholdMs ? !skip : false;
         if (skip) {
           return;
         }
@@ -432,11 +521,36 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         const detectTs = rawNow > lastDetectTs ? rawNow : lastDetectTs + 1;
         lastDetectTs = detectTs;
 
+        // Downscale oversized mobile camera streams before inference to slash pixel upload cost.
+        let source: HTMLVideoElement | HTMLCanvasElement = video;
+        if (mobile) {
+          const dims = computeInferenceDimensions(
+            video.videoWidth,
+            video.videoHeight,
+            MOBILE_MAX_INFER_DIM,
+          );
+          if (dims.scaled) {
+            if (inferCanvas === null) {
+              inferCanvas = document.createElement("canvas");
+              inferCtx = inferCanvas.getContext("2d", { alpha: false, desynchronized: true });
+            }
+            if (inferCanvas.width !== dims.width || inferCanvas.height !== dims.height) {
+              inferCanvas.width = dims.width;
+              inferCanvas.height = dims.height;
+            }
+            if (inferCtx !== null) {
+              inferCtx.drawImage(video, 0, 0, dims.width, dims.height);
+              source = inferCanvas;
+            }
+          }
+        }
+
         const detections: Array<RawHandDetection> = [];
         try {
-          const result = activeLandmarker.detectForVideo(video, detectTs);
+          const result = activeLandmarker.detectForVideo(source, detectTs);
           const inferMs = performance.now() - rawNow;
-          slowEma += (inferMs - slowEma) * 0.12;
+          slowEma = processedFrames === 0 ? inferMs : slowEma + (inferMs - slowEma) * 0.14;
+          processedFrames += 1;
           consecutiveErrors = 0;
 
           for (let i = 0; i < result.landmarks.length; i += 1) {
@@ -450,37 +564,23 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
               });
             }
           }
+
+          // On mobile browsers where Three.js + MediaPipe GPU delegate contend on WebGL,
+          // switch once to CPU (XNNPACK) if sustained inference exceeds 95ms.
+          if (
+            mobile &&
+            activeDelegate === "GPU" &&
+            !switchedToCpu &&
+            processedFrames >= MOBILE_CPU_SWITCH_MIN_FRAMES &&
+            slowEma > MOBILE_CPU_SWITCH_MS
+          ) {
+            switchToCpuDelegate();
+            return;
+          }
         } catch {
           consecutiveErrors += 1;
-          // On some Android WebGL drivers, MediaPipe GPU delegate can fail after starting.
-          // Automatically fall back once to CPU before surfacing an error.
           if (activeDelegate === "GPU" && consecutiveErrors >= GPU_FALLBACK_ERRORS) {
-            fallingBackToCpu = true;
-            const prev = activeLandmarker;
-            prev.close();
-            void createLandmarkerWithDelegate(initialized.fileset, "CPU")
-              .then((cpuLandmarker) => {
-                if (current.stopped) {
-                  cpuLandmarker.close();
-                  return;
-                }
-                activeLandmarker = cpuLandmarker;
-                activeDelegate = "CPU";
-                current.landmarker = cpuLandmarker;
-                consecutiveErrors = 0;
-                fallingBackToCpu = false;
-              })
-              .catch(() => {
-                if (current.stopped) {
-                  return;
-                }
-                release();
-                setState({
-                  ...OFF,
-                  status: "error",
-                  error: "Hand tracking stopped unexpectedly",
-                });
-              });
+            switchToCpuDelegate();
             return;
           }
           if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
@@ -519,6 +619,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
         const pipelineMs = performance.now() - rawNow;
         latencyEma = latencyEma === 0 ? pipelineMs : latencyEma + (pipelineMs - latencyEma) * 0.2;
         const measuredLatencyMs = Math.round(latencyEma);
+        const measuredFps = computeRollingFps(frameTimestamps, detectTs, trackingStartedAt);
 
         publishSkeleton({
           hands: dual.hands.map((hand) => ({
@@ -551,6 +652,7 @@ export function useHandTracker(input: GestureInput): TrackerHandle {
             leftDetected: dual.leftDetected,
             rightDetected: dual.rightDetected,
             primarySide: dual.primarySide,
+            fps: measuredFps,
             latencyMs: measuredLatencyMs,
             error: null,
             selections,

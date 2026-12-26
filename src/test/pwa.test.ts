@@ -3,9 +3,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  computeInferenceDimensions,
+  computeRollingFps,
   describeTrackerError,
   getCameraConstraintCandidates,
 } from "@/components/gesture/useHandTracker";
+import { APP_VERSION } from "@/lib/earth-config";
 import {
   isStandaloneDisplayMode,
   shouldRegisterServiceWorker,
@@ -68,7 +71,7 @@ describe("PWA manifest and service worker assets", () => {
     expect(existsSync(join(PUBLIC_DIR, "icons", "apple-touch-icon.png"))).toBe(true);
     const sw = readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8");
 
-    expect(sw).toContain("gx-earth-shell-v3");
+    expect(sw).toContain("gx-earth-shell-v4");
     expect(sw).toContain("/earth/earth-geography.png");
     expect(sw).toContain("mediapipe-models");
     expect(sw).toContain("buildOfflineHtml");
@@ -161,5 +164,32 @@ describe("Hand tracker HTTPS and offline error reporting", () => {
     if (isRecord(preferredVideo) && isRecord(preferredVideo["frameRate"])) {
       expect(preferredVideo["frameRate"]["min"]).toBeUndefined();
     }
+  });
+
+  it("downscales oversized mobile frames while preserving aspect ratio", () => {
+    expect(computeInferenceDimensions(240, 180, 256)).toEqual({
+      width: 240,
+      height: 180,
+      scaled: false,
+    });
+    const landscape = computeInferenceDimensions(1280, 720, 256);
+    expect(landscape.scaled).toBe(true);
+    expect(landscape.width).toBe(256);
+    expect(landscape.height).toBe(144);
+
+    const portrait = computeInferenceDimensions(720, 1280, 256);
+    expect(portrait.scaled).toBe(true);
+    expect(portrait.height).toBe(256);
+    expect(portrait.width).toBe(144);
+  });
+
+  it("measures rolling FPS over a 1-second window and exposes v0.8.1 app version", () => {
+    const timestamps: Array<number> = [];
+    let fps = 0;
+    for (let i = 1; i <= 20; i += 1) {
+      fps = computeRollingFps(timestamps, i * 50, 0);
+    }
+    expect(fps).toBe(20);
+    expect(APP_VERSION).toBe("v0.8.1");
   });
 });
