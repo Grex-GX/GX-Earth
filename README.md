@@ -1,6 +1,6 @@
-# GX EARTH
+# GX Earth
 
-**GX EARTH** is an interactive 3D holographic Earth experience built with React, Three.js, and MediaPipe. It combines packed vector geography, population-weighted urban lighting, orbital monitoring modules, layered deep-space visuals, and optional local hand-gesture control in an installable web application.
+**GX Earth** is an interactive 3D holographic Earth experience built with React, Three.js, and MediaPipe. It combines packed vector geography, population-weighted urban lighting, orbital monitoring modules, layered deep-space visuals, and optional local hand-gesture control in an installable web application.
 
 **Live demo:** [https://earth.gxspace.tech](https://earth.gxspace.tech)
 
