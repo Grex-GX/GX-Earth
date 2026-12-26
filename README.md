@@ -5,13 +5,13 @@
 ## Preview
 
 ### Primary
-![GX EARTH Primary](<captura de pantallas/desktop.png>)
+![GX EARTH Primary](desktop.png)
 
 ### Secondary
-![GX EARTH Secondary](<captura de pantallas/mobile.png>)
+![GX EARTH Secondary](mobile-portrait.png)
 
 ### Hand Tracking
-![GX EARTH Hand Tracking](<captura de pantallas/hand-tracking.png>)
+![GX EARTH Hand Tracking](hand-tracking.png)
 
 **Live demo:** [https://earth.gxspace.tech](https://earth.gxspace.tech)
 
