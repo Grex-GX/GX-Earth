@@ -8,5 +8,6 @@
     "traces": {
       "enabled": true
     }
-  }
+  },
+  "previews": {}
 }
