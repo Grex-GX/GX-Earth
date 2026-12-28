@@ -1,0 +1,396 @@
+import { Matrix4, PerspectiveCamera } from "three";
+import { describe, expect, it } from "vitest";
+
+import {
+  DEAD_RECKON_MAX_STALE_SEC,
+  formatAltitude,
+  formatHeading,
+  formatSpeed,
+  projectAircraftPosition,
+} from "@/lib/flights/dead-reckoning";
+import { FlightBufferStore } from "@/lib/flights/flight-store";
+import {
+  decodeFlightsPayload,
+  encodeFlightsPayload,
+  normalizeAdsbLolJson,
+  normalizeOpenSkyJson,
+} from "@/lib/flights/normalize";
+import { createFlightsGateway, parseRetryAfterMs } from "@/lib/flights/server-gateway";
+import {
+  AIRCRAFT_MAX_RADIUS,
+  AIRCRAFT_MIN_RADIUS,
+  aircraftShellRadius,
+  ecefToLocalUnit,
+  latLngToLocal,
+  latLngToTangentFrame,
+  localToLatLng,
+} from "@/lib/geo/coordinates";
+import { pickFlightFromNdc } from "@/lib/spatial/spatial-picker";
+
+describe("GX EARTH 2.0 coordinate transforms", () => {
+  it("round-trips lat/lng through spin-local coordinates and preserves right-handed ENU basis", () => {
+    const [x, y, z] = latLngToLocal(40.4168, -3.7038, 1.018);
+    const back = localToLatLng(x, y, z);
+    expect(back.latDeg).toBeCloseTo(40.4168, 4);
+    expect(back.lngDeg).toBeCloseTo(-3.7038, 4);
+    expect(back.radius).toBeCloseTo(1.018, 5);
+
+    const frame = latLngToTangentFrame(35.6762, 139.6503, 1.015);
+    // east x north must equal up (+1 dot product)
+    const cx = frame.east[1] * frame.north[2] - frame.east[2] * frame.north[1];
+    const cy = frame.east[2] * frame.north[0] - frame.east[0] * frame.north[2];
+    const cz = frame.east[0] * frame.north[1] - frame.east[1] * frame.north[0];
+    const dotUp = cx * frame.up[0] + cy * frame.up[1] + cz * frame.up[2];
+    expect(dotUp).toBeCloseTo(1, 5);
+  });
+
+  it("maps aircraft altitude strictly into [1.010, 1.024] above CityLights (1.008)", () => {
+    expect(aircraftShellRadius(null)).toBe(AIRCRAFT_MIN_RADIUS);
+    expect(aircraftShellRadius(0)).toBe(AIRCRAFT_MIN_RADIUS);
+    expect(aircraftShellRadius(14_000)).toBe(AIRCRAFT_MAX_RADIUS);
+    expect(aircraftShellRadius(25_000)).toBe(AIRCRAFT_MAX_RADIUS);
+    expect(aircraftShellRadius(7000)).toBeCloseTo(1.017, 5);
+  });
+
+  it("permutes standard WGS84 ECEF axes cleanly into GX EARTH spin-local basis", () => {
+    // Prime meridian (X=1,Y=0,Z=0) -> +Z in GX EARTH
+    expect(ecefToLocalUnit(6371, 0, 0)).toEqual([0, 0, 1]);
+    // +90E (X=0,Y=1,Z=0) -> +X in GX EARTH
+    expect(ecefToLocalUnit(0, 6371, 0)).toEqual([1, 0, 0]);
+    // North Pole (X=0,Y=0,Z=1) -> +Y in GX EARTH
+    expect(ecefToLocalUnit(0, 0, 6371)).toEqual([0, 1, 0]);
+  });
+});
+
+describe("Flight normalization, dead-reckoning, and wire round-trip", () => {
+  it("normalizes OpenSky and adsb.lol payloads and round-trips compact wire tuples", () => {
+    const nowMs = 1_760_000_000_000;
+    const openSkyJson = JSON.stringify({
+      time: 1_760_000_000,
+      states: [
+        [
+          "34510a",
+          "IBE3162 ",
+          "Spain",
+          1_759_999_995,
+          1_759_999_998,
+          -3.7038,
+          40.4168,
+          10_600,
+          false,
+          230.5,
+          84.2,
+          2.5,
+          null,
+          10_950,
+          "1200",
+          false,
+          0,
+          4,
+        ],
+        ["bad-id", "BAD", "Nowhere", 0, 0, 999, 999, 0, false, 0, 0, 0, null, null, null, false, 0, 0],
+      ],
+    });
+    const parsed = normalizeOpenSkyJson(openSkyJson, nowMs);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.flights.length).toBe(1);
+    const first = parsed?.flights[0];
+    expect(first?.icao24).toBe("34510a");
+    expect(first?.callsign).toBe("IBE3162");
+    expect(first?.altitudeM).toBe(10_950);
+    expect(first?.category).toBe("airliner");
+
+    const encoded = encodeFlightsPayload({
+      provider: "opensky",
+      coverage: "global",
+      freshness: "live",
+      observedAtMs: nowMs,
+      totalTracked: 1,
+      staleReason: null,
+      flights: parsed?.flights ?? [],
+    });
+    const decoded = decodeFlightsPayload(JSON.stringify(encoded));
+    expect(decoded?.flights.length).toBe(1);
+    expect(decoded?.flights[0]?.callsign).toBe("IBE3162");
+
+    const adsbJson = JSON.stringify({
+      now: 1_760_000_000,
+      ac: [
+        {
+          hex: "ae1234",
+          flight: "RCH101  ",
+          lat: 51.5,
+          lon: -0.12,
+          alt_baro: 32_000,
+          gs: 450,
+          track: 270,
+          baro_rate: 500,
+          squawk: "4321",
+          category: "A5",
+          seen_pos: 2,
+        },
+      ],
+    });
+    const adsbParsed = normalizeAdsbLolJson(adsbJson, nowMs, { isMilitaryFeed: true });
+    expect(adsbParsed?.flights.length).toBe(1);
+    expect(adsbParsed?.flights[0]?.category).toBe("military");
+    expect(adsbParsed?.flights[0]?.altitudeM).toBeGreaterThan(9000);
+  });
+
+  it("dead-reckons airborne flights and freezes extrapolation past 90s stale", () => {
+    const moved60 = projectAircraftPosition({
+      latDeg: 0,
+      lngDeg: 0,
+      speedMps: 250,
+      headingDeg: 90,
+      elapsedSec: 60,
+      onGround: false,
+    });
+    expect(moved60.lngDeg).toBeGreaterThan(0.1);
+    expect(Math.abs(moved60.latDeg)).toBeLessThan(0.01);
+
+    const moved90 = projectAircraftPosition({
+      latDeg: 0,
+      lngDeg: 0,
+      speedMps: 250,
+      headingDeg: 90,
+      elapsedSec: DEAD_RECKON_MAX_STALE_SEC,
+      onGround: false,
+    });
+    const moved600 = projectAircraftPosition({
+      latDeg: 0,
+      lngDeg: 0,
+      speedMps: 250,
+      headingDeg: 90,
+      elapsedSec: 600,
+      onGround: false,
+    });
+    expect(moved600.lngDeg).toBeCloseTo(moved90.lngDeg, 6);
+
+    const parked = projectAircraftPosition({
+      latDeg: 40,
+      lngDeg: -3,
+      speedMps: 200,
+      headingDeg: 90,
+      elapsedSec: 30,
+      onGround: true,
+    });
+    expect(parked).toEqual({ latDeg: 40, lngDeg: -3 });
+
+    expect(formatAltitude(10_000, false)).toContain("ft");
+    expect(formatAltitude(0, true)).toBe("GND");
+    expect(formatSpeed(250)).toContain("kt");
+    expect(formatHeading(5)).toBe("005°");
+  });
+});
+
+describe("Analytical O(1) spatial picker with horizon occlusion", () => {
+  it("picks a front-hemisphere flight and rejects an occluded back-hemisphere flight", () => {
+    const store = new FlightBufferStore(16);
+    const nowMs = Date.now();
+    store.ingestSnapshot({
+      provider: "opensky",
+      coverage: "global",
+      freshness: "live",
+      observedAtMs: nowMs,
+      totalTracked: 2,
+      staleReason: null,
+      flights: [
+        {
+          icao24: "aaaaaa",
+          callsign: "FRONT1",
+          originCountry: "Spain",
+          lat: 0,
+          lng: 0,
+          altitudeM: 10_000,
+          speedMps: 0,
+          headingDeg: 0,
+          verticalRateMps: 0,
+          onGround: false,
+          category: "airliner",
+          squawk: "",
+          positionTimeMs: nowMs,
+        },
+        {
+          icao24: "bbbbbb",
+          callsign: "BACK01",
+          originCountry: "Fiji",
+          lat: 0,
+          lng: 180,
+          altitudeM: 10_000,
+          speedMps: 0,
+          headingDeg: 0,
+          verticalRateMps: 0,
+          onGround: false,
+          category: "airliner",
+          squawk: "",
+          positionTimeMs: nowMs,
+        },
+      ],
+    });
+
+    const camera = new PerspectiveCamera(45, 16 / 9, 0.1, 500);
+    camera.position.set(0, 0, 3);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+
+    const identitySpin = new Matrix4();
+    const hitFront = pickFlightFromNdc({
+      ndcX: 0,
+      ndcY: 0,
+      camera,
+      spinMatrixWorld: identitySpin,
+      viewportHeightCss: 900,
+      store,
+      thresholdPx: 14,
+    });
+    expect(hitFront?.icao24).toBe("aaaaaa");
+
+    // Flip camera to face only BACK01 (0, 0, -3) -> should pick bbbbbb and NOT aaaaaa
+    camera.position.set(0, 0, -3);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const hitBackSide = pickFlightFromNdc({
+      ndcX: 0,
+      ndcY: 0,
+      camera,
+      spinMatrixWorld: identitySpin,
+      viewportHeightCss: 900,
+      store,
+      thresholdPx: 14,
+    });
+    expect(hitBackSide?.icao24).toBe("bbbbbb");
+  });
+});
+
+function isStringInput(input: RequestInfo | URL): input is string {
+  return typeof input === "string";
+}
+
+function extractFetchUrl(input: RequestInfo | URL): string {
+  if (isStringInput(input)) {
+    return input;
+  }
+  return "url" in input ? input.url : input.href;
+}
+
+describe("Cloudflare Worker /api/flights gateway", () => {
+  it("caches fresh OpenSky snapshots, serves STALE on 429, and never sets content-encoding", async () => {
+    let clockMs = 1_760_000_000_000;
+    let openSkyCalls = 0;
+    let shouldRateLimit = false;
+
+    const fakeFetch: typeof fetch = (input) => {
+      const url = extractFetchUrl(input);
+      if (url.includes("opensky-network.org")) {
+        openSkyCalls += 1;
+        if (shouldRateLimit) {
+          return Promise.resolve(
+            new Response("Too Many Requests", {
+              status: 429,
+              headers: { "retry-after": "60" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          Response.json({
+            time: Math.floor(clockMs / 1000),
+            states: [
+              ["34510a", "IBE100", "Spain", Math.floor(clockMs / 1000), Math.floor(clockMs / 1000), -3.7, 40.4, 10_000, false, 220, 90, 0, null, 10_200, "1200", false, 0, 4],
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+
+    const gateway = createFlightsGateway({
+      fetchImpl: fakeFetch,
+      now: () => clockMs,
+      credentials: () => ({}),
+    });
+
+    const res1 = await gateway(new Request("https://earth.gxspace.tech/api/flights?lat=40&lng=-4"));
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get("x-flights-cache")).toBe("MISS");
+    expect(res1.headers.get("content-encoding")).toBeNull();
+    expect(openSkyCalls).toBe(1);
+
+    // Within 15s TTL -> cache HIT without hitting upstream
+    clockMs += 5000;
+    const res2 = await gateway(new Request("https://earth.gxspace.tech/api/flights?lat=40&lng=-4"));
+    expect(res2.status).toBe(200);
+    expect(res2.headers.get("x-flights-cache")).toBe("HIT");
+    expect(openSkyCalls).toBe(1);
+
+    // After TTL expires and OpenSky returns 429 -> serves warm STALE snapshot
+    clockMs += 20_000;
+    shouldRateLimit = true;
+    const res3 = await gateway(new Request("https://earth.gxspace.tech/api/flights?lat=40&lng=-4"));
+    expect(res3.status).toBe(200);
+    expect(res3.headers.get("x-flights-cache")).toBe("STALE");
+    expect(res3.headers.get("x-data-stale")).toBe("true");
+    const decoded = decodeFlightsPayload(await res3.text());
+    expect(decoded?.freshness).toBe("stale");
+    expect(decoded?.flights.length).toBe(1);
+  });
+
+  it("falls back to adsb.lol regional feed when cold OpenSky returns 429", async () => {
+    const clockMs = 1_760_000_000_000;
+    const fakeFetch: typeof fetch = (input) => {
+      const url = extractFetchUrl(input);
+      if (url.includes("opensky-network.org")) {
+        return Promise.resolve(
+          new Response("Rate limited", { status: 429, headers: { "retry-after": "120" } }),
+        );
+      }
+      if (url.includes("api.adsb.lol/v2/point/")) {
+        return Promise.resolve(
+          Response.json({
+            now: Math.floor(clockMs / 1000),
+            ac: [
+              {
+                hex: "4ca123",
+                flight: "RYR42A",
+                lat: 48.2,
+                lon: 8.1,
+                alt_baro: 34_000,
+                gs: 440,
+                track: 135,
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+
+    const gateway = createFlightsGateway({
+      fetchImpl: fakeFetch,
+      now: () => clockMs,
+      credentials: () => ({}),
+    });
+
+    const res = await gateway(new Request("https://earth.gxspace.tech/api/flights?lat=48&lng=8"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-flights-provider")).toBe("adsb-lol");
+    expect(res.headers.get("x-flights-cache")).toBe("FALLBACK");
+    const decoded = decodeFlightsPayload(await res.text());
+    expect(decoded?.provider).toBe("adsb-lol");
+    expect(decoded?.coverage).toBe("regional");
+    expect(decoded?.flights[0]?.callsign).toBe("RYR42A");
+
+    expect(parseRetryAfterMs("90", clockMs)).toBe(90_000);
+    expect(parseRetryAfterMs("5", clockMs)).toBe(30_000);
+  });
+
+  it("rejects non-GET methods with 405", async () => {
+    const gateway = createFlightsGateway({
+      fetchImpl: () => Promise.resolve(new Response("ok")),
+      now: () => 1_760_000_000_000,
+    });
+    const res = await gateway(new Request("https://earth.gxspace.tech/api/flights", { method: "POST" }));
+    expect(res.status).toBe(405);
+  });
+});

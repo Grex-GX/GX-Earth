@@ -26,10 +26,14 @@ import { GeographicSurface } from "./holo/GeographicSurface";
 import { GeographicContours } from "./holo/GeographicContours";
 import { GridLines } from "./holo/GridLines";
 import { HoloShells } from "./holo/HoloShells";
+import { LiveAircraftLayer } from "./holo/LiveAircraftLayer";
+import type { HoveredFlight } from "./holo/LiveAircraftLayer";
 import { OrbitalSystem } from "./holo/OrbitalSystem";
 import { PulseLines } from "./holo/PulseLines";
 import { createSharedUniforms, syncSharedUniforms } from "./holo/uniforms";
 import { useLandMask } from "./holo/useLandMask";
+import type { FlightBufferStore } from "@/lib/flights/flight-store";
+import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { QualityTier } from "./useQualityTier";
 
 const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180);
@@ -57,18 +61,36 @@ export function HoloEarth({
   tier,
   extras,
   interacting,
+  spinRef,
+  spinPaused,
+  flightsEnabled,
+  flightStore,
+  gesture,
+  selectedFlightIcao,
+  onSelectFlight,
+  onHoverFlight,
+  onReticleLabel,
   onReady,
 }: {
   mode: ExperienceMode;
   tier: QualityTier;
   extras: boolean;
   interacting: RefObject<boolean>;
+  spinRef: RefObject<Group | null>;
+  spinPaused: boolean;
+  flightsEnabled: boolean;
+  flightStore: FlightBufferStore;
+  gesture: GestureInput;
+  selectedFlightIcao: string | null;
+  onSelectFlight: (icao24: string | null) => void;
+  onHoverFlight: (hovered: HoveredFlight | null) => void;
+  onReticleLabel: (label: string | null) => void;
   onReady: () => void;
 }): ReactElement {
   const mask = useLandMask();
   const shared = useMemo(createSharedUniforms, []);
   const root = useRef<Group>(null);
-  const spin = useRef<Group>(null);
+  const spin = spinRef;
   const reported = useRef(false);
   const surfaceLoaded = useRef(false);
   const contoursLoaded = useRef(false);
@@ -145,7 +167,7 @@ export function HoloEarth({
       spin.current.rotation.y += automaticRotationDelta(
         dt,
         EARTH_SPIN,
-        interacting.current,
+        interacting.current || spinPaused,
         tier.reducedMotion,
       );
     }
@@ -193,6 +215,19 @@ export function HoloEarth({
           </>
         )}
         <PulseLines kind="connections" compact={tier.segments < 90} shared={shared} />
+        <LiveAircraftLayer
+          enabled={mode === "exploring" && flightsEnabled}
+          compact={tier.segments < 90}
+          extras={extras}
+          shared={shared}
+          store={flightStore}
+          spinRef={spin}
+          gesture={gesture}
+          selectedIcao={selectedFlightIcao}
+          onSelectFlight={onSelectFlight}
+          onHoverFlight={onHoverFlight}
+          onReticleLabel={onReticleLabel}
+        />
       </group>
       <Atmosphere segments={tier.segments} compact={tier.segments < 90} shared={shared} />
       <OrbitalSystem shared={shared} />

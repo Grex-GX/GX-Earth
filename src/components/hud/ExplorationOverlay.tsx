@@ -1,20 +1,108 @@
 import { ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactElement } from "react";
 
+import type { HoveredFlight } from "@/components/earth/holo/LiveAircraftLayer";
 import { GesturePanel } from "@/components/gesture/GesturePanel";
+import type { LiveFlightsController } from "@/lib/flights/useLiveFlights";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
+import { FlightEntityCard } from "./FlightEntityCard";
+import { LayersDrawer } from "./LayersDrawer";
 import { Logo } from "./Logo";
 import { StatusDot } from "./StatusDot";
+
+function hasStringTagName(
+  target: EventTarget,
+): target is EventTarget & { tagName: string; isContentEditable?: boolean } {
+  return "tagName" in target && typeof target.tagName === "string";
+}
+
+function isTypingElement(target: EventTarget | null): boolean {
+  if (target === null || !hasStringTagName(target)) {
+    return false;
+  }
+  const tag = target.tagName.toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+  return target.isContentEditable === true;
+}
 
 export function ExplorationOverlay({
   onExit,
   gesture,
+  flights,
+  onToggleFlights,
+  selectedFlightIcao,
+  hoveredFlight,
+  followingFlight,
+  reticleLabel,
+  onFocusFlight,
+  onToggleFollowFlight,
+  onCloseFlight,
   isOnline = true,
 }: {
   onExit: () => void;
   gesture: GestureInput;
+  flights: LiveFlightsController;
+  onToggleFlights: () => void;
+  selectedFlightIcao: string | null;
+  hoveredFlight: HoveredFlight | null;
+  followingFlight: boolean;
+  reticleLabel: string | null;
+  onFocusFlight: () => void;
+  onToggleFollowFlight: () => void;
+  onCloseFlight: () => void;
   isOnline?: boolean;
 }): ReactElement {
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [gestureOpen, setGestureOpen] = useState(false);
+
+  const handleToggleLayers = useCallback((): void => {
+    setLayersOpen((prev) => !prev);
+  }, []);
+
+  const handleGestureOpenChange = useCallback((open: boolean): void => {
+    setGestureOpen(open);
+    if (open) {
+      setLayersOpen(false);
+    }
+  }, []);
+
+  // Desktop keyboard shortcuts: L (Layers), F (Focus), Shift+F (Follow), Esc (close Layers).
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTypingElement(event.target)) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "l") {
+        event.preventDefault();
+        setLayersOpen((prev) => !prev);
+        return;
+      }
+      if (key === "f" && selectedFlightIcao !== null) {
+        event.preventDefault();
+        if (event.shiftKey) {
+          onToggleFollowFlight();
+          return;
+        }
+        onFocusFlight();
+        return;
+      }
+      if (key === "escape" && selectedFlightIcao === null && layersOpen) {
+        event.preventDefault();
+        setLayersOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [selectedFlightIcao, layersOpen, onFocusFlight, onToggleFollowFlight]);
+
+  const showLandscapeCard = selectedFlightIcao !== null && !layersOpen;
+
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] pt-[max(1rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
       {/* Brand: centered on mobile portrait; top-left on desktop and mobile landscape */}
@@ -28,14 +116,123 @@ export function ExplorationOverlay({
             <StatusDot label="Offline · cached" variant="offline" />
           </div>
         )}
+        {/* Mobile portrait top command rail in clear sky above Earth */}
+        <div className="z-20 mt-1 flex items-center justify-center gap-2 desktop:hidden landscape-phone:hidden">
+          <LayersDrawer
+            open={layersOpen}
+            onToggleOpen={handleToggleLayers}
+            flights={flights}
+            onToggleFlights={onToggleFlights}
+            direction="down"
+          />
+        </div>
+        {/* Mobile portrait compact entity bar when GesturePanel is expanded upward */}
+        {selectedFlightIcao !== null && gestureOpen ? (
+          <div className="z-20 mt-1 w-full max-w-[19.5rem] desktop:hidden landscape-phone:hidden">
+            <FlightEntityCard
+              selectedIcao={selectedFlightIcao}
+              flights={flights}
+              following={followingFlight}
+              compactBar
+              onFocus={onFocusFlight}
+              onToggleFollow={onToggleFollowFlight}
+              onClose={onCloseFlight}
+            />
+          </div>
+        ) : null}
       </header>
 
-      {/* Single GesturePanel instance (survives portrait <-> landscape rotation): bottom-right opening upward on portrait; top-right opening downward on desktop/landscape */}
+      {/* Desktop-only Liquid Glass hover tooltip when pointing at an aircraft */}
+      {hoveredFlight === null ? null : (
+        <div
+          aria-hidden="true"
+          data-testid="flight-hover-tooltip"
+          style={{
+            left: `${String(Math.min(hoveredFlight.x + 14, Math.max(16, window.innerWidth - 180)))}px`,
+            top: `${String(Math.min(hoveredFlight.y + 14, Math.max(16, window.innerHeight - 48)))}px`,
+          }}
+          className="hud-pill pointer-events-none fixed z-30 hidden items-center gap-2 rounded-full px-2.5 py-1 desktop:flex"
+        >
+          <span className="size-1.5 rounded-full bg-hud" />
+          <span translate="no" className="notranslate font-display text-[0.62rem] tracking-[0.14em] text-foreground">
+            {hoveredFlight.label}
+          </span>
+          <span translate="no" className="notranslate font-mono text-[0.58rem] text-hud">
+            {hoveredFlight.altitudeText}
+          </span>
+        </div>
+      )}
+
+      {/* Subtle center aim reticle shown ONLY when hand tracking locks onto a live aircraft */}
+      {flights.enabled && reticleLabel !== null ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5"
+        >
+          <div className="relative size-7">
+            <span className="absolute left-0 top-0 size-2 border-l border-t border-hud" />
+            <span className="absolute right-0 top-0 size-2 border-r border-t border-hud" />
+            <span className="absolute bottom-0 left-0 size-2 border-b border-l border-hud" />
+            <span className="absolute bottom-0 right-0 size-2 border-b border-r border-hud" />
+          </div>
+          <span
+            translate="no"
+            className="notranslate hud-pill rounded-full px-2 py-0.5 font-mono text-[0.55rem] tracking-widest text-hud"
+          >
+            {reticleLabel}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Single GesturePanel instance (survives portrait <-> landscape rotation) */}
       <div className="absolute bottom-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] right-4 z-20 desktop:bottom-auto desktop:right-10 desktop:top-8 landscape-phone:bottom-auto landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.7rem,env(safe-area-inset-top))]">
-        <GesturePanel input={gesture} />
+        <GesturePanel input={gesture} onOpenChange={handleGestureOpenChange} />
       </div>
 
-      {/* Bottom-left navigation control */}
+      {/* Contextual Entity Card: Desktop bottom-right | Portrait lower sky | Landscape left rail */}
+      {selectedFlightIcao === null ? null : (
+        <>
+          <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
+            <FlightEntityCard
+              selectedIcao={selectedFlightIcao}
+              flights={flights}
+              following={followingFlight}
+              compactBar={false}
+              onFocus={onFocusFlight}
+              onToggleFollow={onToggleFollowFlight}
+              onClose={onCloseFlight}
+            />
+          </div>
+          {gestureOpen ? null : (
+            <div className="fixed inset-x-4 bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+3.75rem))] z-20 flex justify-center desktop:hidden landscape-phone:hidden">
+              <FlightEntityCard
+                selectedIcao={selectedFlightIcao}
+                flights={flights}
+                following={followingFlight}
+                compactBar={false}
+                onFocus={onFocusFlight}
+                onToggleFollow={onToggleFollowFlight}
+                onClose={onCloseFlight}
+              />
+            </div>
+          )}
+          {showLandscapeCard ? (
+            <div className="hidden landscape-phone:fixed landscape-phone:left-[max(1rem,env(safe-area-inset-left))] landscape-phone:top-12 landscape-phone:z-20 landscape-phone:block">
+              <FlightEntityCard
+                selectedIcao={selectedFlightIcao}
+                flights={flights}
+                following={followingFlight}
+                compactBar={false}
+                onFocus={onFocusFlight}
+                onToggleFollow={onToggleFollowFlight}
+                onClose={onCloseFlight}
+              />
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {/* Bottom-left navigation control + Desktop/Landscape Layers trigger */}
       <div className="mt-auto flex items-center gap-2.5 desktop:absolute desktop:bottom-8 desktop:left-10 landscape-phone:absolute landscape-phone:bottom-[max(0.75rem,env(safe-area-inset-bottom))] landscape-phone:left-[max(1rem,env(safe-area-inset-left))]">
         <button
           type="button"
@@ -45,6 +242,15 @@ export function ExplorationOverlay({
           <ArrowLeft className="size-3.5 text-hud" />
           Exit
         </button>
+        <div className="hidden desktop:block landscape-phone:block">
+          <LayersDrawer
+            open={layersOpen}
+            onToggleOpen={handleToggleLayers}
+            flights={flights}
+            onToggleFlights={onToggleFlights}
+            direction="up"
+          />
+        </div>
         {isOnline ? null : (
           <div className="hidden desktop:block landscape-phone:block">
             <StatusDot label="Offline · cached" variant="offline" />

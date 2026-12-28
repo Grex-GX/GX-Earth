@@ -1,9 +1,9 @@
 import { OrbitControls, PerspectiveCamera } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
-import type { ReactElement, RefObject } from "react";
-import { Spherical } from "three";
-import type { PerspectiveCamera as PerspectiveCameraImpl } from "three";
+import type { ComponentRef, ReactElement, RefObject } from "react";
+import { Matrix4, Spherical, Vector3 } from "three";
+import type { Group, PerspectiveCamera as PerspectiveCameraImpl } from "three";
 
 import {
   CAMERA_EASE,
@@ -19,39 +19,66 @@ import {
   LANDING_FILL_PORTRAIT,
   LANDING_SHIFT_Y_DESKTOP,
   LANDING_SHIFT_Y_PORTRAIT,
-  MAX_ZOOM_DISTANCE,
   MIN_ZOOM_DISTANCE,
   effectiveMaxZoomDistance,
   fitDistance,
   viewportKind,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
+import type { FlightBufferStore } from "@/lib/flights/flight-store";
+import { localToLatLng } from "@/lib/geo/coordinates";
 import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
 import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 
-const GESTURE_MIN_POLAR = Math.PI * 0.18;
-const GESTURE_MAX_POLAR = Math.PI * 0.82;
+const GESTURE_MIN_POLAR = Math.PI * 0.14;
+const GESTURE_MAX_POLAR = Math.PI * 0.86;
+const FOCUS_EASE = 4.2;
+const FOLLOW_EASE = 8.5;
 const orbit = new Spherical();
+const targetSpherical = new Spherical();
+const scratchWorldPos = new Vector3();
+const scratchInvSpin = new Matrix4();
+const scratchCamLocal = new Vector3();
 
-// Single stepper for camera framing: eases distance and screen shift per mode.
+export type CameraFocusCommand = {
+  icao24: string;
+  mode: "focus" | "follow";
+  seq: number;
+};
+
+// Single stepper for camera framing: eases distance and screen shift per mode,
+// plus smooth spherical focus/follow on selected entities with instant user release.
 export function CameraRig({
   mode,
   instant,
   interacting,
   gesture,
+  spinRef,
+  flightStore,
+  focusCommand,
+  onFocusRelease,
+  cameraAnchorRef,
 }: {
   mode: ExperienceMode;
   instant: boolean;
   interacting: RefObject<boolean>;
   gesture: GestureInput;
+  spinRef: RefObject<Group | null>;
+  flightStore: FlightBufferStore;
+  focusCommand: CameraFocusCommand | null;
+  onFocusRelease: () => void;
+  cameraAnchorRef: RefObject<{ lat: number; lng: number }>;
 }): ReactElement {
   const size = useThree((s) => s.size);
   const cameraRef = useRef<PerspectiveCameraImpl>(null);
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const easing = useRef(true);
   const shift = useRef({ x: 0, y: 0 });
   const physical = useRef(false);
   const physicalUntil = useRef(0);
+  const focusState = useRef<{ icao24: string; mode: "focus" | "follow"; distance: number } | null>(null);
+  const lastSeqRef = useRef(0);
 
   const aspect = size.width / size.height;
   const kind = viewportKind(size.width, size.height);
@@ -83,14 +110,43 @@ export function CameraRig({
 
   useEffect(() => {
     easing.current = true;
+    if (mode === "landing") {
+      focusState.current = null;
+    }
   }, [mode, distance]);
+
+  useEffect(() => {
+    if (focusCommand === null) {
+      focusState.current = null;
+      return;
+    }
+    if (focusCommand.seq === lastSeqRef.current) {
+      return;
+    }
+    lastSeqRef.current = focusCommand.seq;
+    easing.current = false;
+    const focusDist =
+      kind === "mobile-portrait" ? 1.82 : kind === "mobile-landscape" ? 1.72 : 1.62;
+    focusState.current = {
+      icao24: focusCommand.icao24,
+      mode: focusCommand.mode,
+      distance: Math.min(maxZoom, Math.max(MIN_ZOOM_DISTANCE, focusDist)),
+    };
+    const controls = controlsRef.current;
+    if (controls !== null) {
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = true;
+    }
+  }, [focusCommand, kind, maxZoom]);
 
   useFrame((_, delta) => {
     const camera = cameraRef.current;
     if (camera === null) {
       return;
     }
-    const k = instant ? 1 : 1 - Math.exp(-CAMERA_EASE * Math.min(delta, 0.05));
+    const dt = Math.min(delta, 0.05);
+    const k = instant ? 1 : 1 - Math.exp(-CAMERA_EASE * dt);
 
     if (easing.current) {
       const current = camera.position.length();
@@ -101,19 +157,87 @@ export function CameraRig({
       }
     }
 
+    // Update approximate Earth-fixed lat/lng under camera center for regional fallback queries.
+    const spinGroup = spinRef.current;
+    if (spinGroup !== null) {
+      scratchInvSpin.copy(spinGroup.matrixWorld).invert();
+      scratchCamLocal.copy(camera.position).applyMatrix4(scratchInvSpin);
+      const centerGeo = localToLatLng(scratchCamLocal.x, scratchCamLocal.y, scratchCamLocal.z);
+      cameraAnchorRef.current.lat = centerGeo.latDeg;
+      cameraAnchorRef.current.lng = centerGeo.lngDeg;
+    }
+
     // Gesture velocity is already filtered; a second camera smoother adds lag.
-    const dt = Math.min(delta, 0.05);
     const paused = physical.current || performance.now() < physicalUntil.current;
     gesture.physical = gesture.enabled && paused;
-    const hasGestureMotion =
-      Math.abs(gesture.rotateVelocity) > 0.01 ||
-      Math.abs(gesture.rotateVerticalVelocity) > 0.01 ||
-      Math.abs(gesture.zoomRate) > 0.01;
+    const hasGestureRotate =
+      Math.abs(gesture.rotateVelocity) > 0.01 || Math.abs(gesture.rotateVerticalVelocity) > 0.01;
+    const hasGestureMotion = hasGestureRotate || Math.abs(gesture.zoomRate) > 0.01;
     if (gesture.enabled && !paused && hasGestureMotion) {
       easing.current = false;
     }
+    if (gesture.enabled && !paused && hasGestureRotate && focusState.current !== null) {
+      focusState.current = null;
+      onFocusRelease();
+    }
+
+    // Smooth spherical focus/follow on tracked aircraft (respects root tilt & spin yaw).
+    const activeFocus = focusState.current;
+    if (activeFocus !== null && !physical.current && spinGroup !== null) {
+      const idx = flightStore.getIndexByIcao(activeFocus.icao24);
+      if (idx >= 0 && idx < flightStore.visibleCount) {
+        scratchWorldPos.set(
+          flightStore.posX[idx] ?? 0,
+          flightStore.posY[idx] ?? 0,
+          flightStore.posZ[idx] ?? 0,
+        );
+        scratchWorldPos.applyMatrix4(spinGroup.matrixWorld);
+        targetSpherical.setFromVector3(scratchWorldPos);
+        const targetPhi = Math.max(GESTURE_MIN_POLAR, Math.min(GESTURE_MAX_POLAR, targetSpherical.phi));
+        orbit.setFromVector3(camera.position);
+
+        if (gesture.enabled && !paused && Math.abs(gesture.zoomRate) > 0.01) {
+          activeFocus.distance = nextZoomDistance(
+            activeFocus.distance,
+            gesture.zoomRate,
+            dt,
+            GESTURE_CONFIG.cameraZoomSpeed,
+            MIN_ZOOM_DISTANCE,
+            maxZoom,
+          );
+        }
+
+        const lambda = activeFocus.mode === "follow" ? FOLLOW_EASE : FOCUS_EASE;
+        const step = instant ? 1 : 1 - Math.exp(-lambda * dt);
+        const deltaTheta = Math.atan2(
+          Math.sin(targetSpherical.theta - orbit.theta),
+          Math.cos(targetSpherical.theta - orbit.theta),
+        );
+        const deltaPhi = targetPhi - orbit.phi;
+        const deltaDist = activeFocus.distance - orbit.radius;
+
+        orbit.theta += deltaTheta * step;
+        orbit.phi = Math.max(GESTURE_MIN_POLAR, Math.min(GESTURE_MAX_POLAR, orbit.phi + deltaPhi * step));
+        orbit.radius += deltaDist * step;
+        camera.position.setFromSpherical(orbit);
+        camera.lookAt(0, 0, 0);
+
+        if (
+          activeFocus.mode === "focus" &&
+          Math.abs(deltaTheta) < 0.004 &&
+          Math.abs(deltaPhi) < 0.004 &&
+          Math.abs(deltaDist) < 0.008
+        ) {
+          focusState.current = null;
+        }
+      } else {
+        focusState.current = null;
+        onFocusRelease();
+      }
+    }
+
     let driving = false;
-    if (gesture.enabled && !paused && !easing.current) {
+    if (gesture.enabled && !paused && !easing.current && focusState.current === null) {
       const horizontal = gesture.rotateVelocity * GESTURE_CONFIG.cameraHorizontalGain;
       const vertical = gesture.rotateVerticalVelocity * GESTURE_CONFIG.cameraVerticalGain;
       if (Math.abs(horizontal) > 0.005 || Math.abs(vertical) > 0.005) {
@@ -144,7 +268,7 @@ export function CameraRig({
         driving = true;
       }
     }
-    interacting.current = physical.current || driving;
+    interacting.current = physical.current || driving || focusState.current !== null;
 
     const s = shift.current;
     const dx = targetShiftX - s.x;
@@ -167,6 +291,7 @@ export function CameraRig({
         far={CAMERA_FAR}
       />
       <OrbitControls
+        ref={controlsRef}
         makeDefault
         enablePan={false}
         enableDamping
@@ -179,6 +304,10 @@ export function CameraRig({
         maxPolarAngle={GESTURE_MAX_POLAR}
         onStart={() => {
           easing.current = false;
+          if (focusState.current !== null) {
+            focusState.current = null;
+            onFocusRelease();
+          }
           physical.current = true;
           interacting.current = true;
         }}
