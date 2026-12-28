@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 import {
+  decodeFlightsPayload,
+  dedupeAndSampleFlights,
   encodeFlightsPayload,
   normalizeAdsbLolJson,
   normalizeOpenSkyJson,
-  sampleFlightsUniformly,
 } from "./normalize";
 import type { AircraftTelemetry, FlightsApiPayload } from "./types";
 
@@ -14,42 +15,101 @@ const OPENSKY_TOKEN_URL =
 const ADSB_LOL_POINT_BASE = "https://api.adsb.lol/v2/point";
 const ADSB_LOL_MIL_URL = "https://api.adsb.lol/v2/mil";
 const ADSB_FI_POINT_BASE = "https://opendata.adsb.fi/api/v2/lat";
+const ADSB_FI_MIL_URL = "https://opendata.adsb.fi/api/v2/mil";
 
 const REAL_AIRCRAFT_CAP = 1000;
 const FRESH_TTL_MS = 15_000;
-const FALLBACK_TTL_MS = 25_000;
-const STALE_SWR_TTL_MS = 120_000;
+const FALLBACK_TTL_MS = 35_000;
+const STALE_SWR_TTL_MS = 180_000;
+const ROLLING_POOL_TTL_MS = 240_000;
 const REGIONAL_RADIUS_NM = 250;
-const OPENSKY_TIMEOUT_MS = 3500;
-const ADSB_TIMEOUT_MS = 2800;
+const OPENSKY_TIMEOUT_MS = 4800;
+const ADSB_TIMEOUT_MS = 3800;
 const MAX_UPSTREAM_BYTES = 10 * 1024 * 1024;
 const DEFAULT_429_COOLDOWN_MS = 120_000;
+const ADSB_LOL_429_COOLDOWN_MS = 10 * 60_000;
 const MIN_COOLDOWN_MS = 30_000;
 const MAX_COOLDOWN_MS = 30 * 60_000;
-const FAILURE_COOLDOWN_MS = 30_000;
-const USER_AGENT = "GX-EARTH/0.9.6 (+https://earth.gxspace.tech)";
+const FAILURE_COOLDOWN_MS = 45_000;
+const USER_AGENT = "GX-EARTH/0.9.7 (+https://earth.gxspace.tech)";
 
 type HubSpec = {
-  url: string;
+  lat: number;
+  lng: number;
+  provider: "adsb-lol" | "adsb-fi";
   isMilitaryFeed: boolean;
 };
 
-// Strictly <= 5 concurrent outbound requests per wave to respect Cloudflare Workers' 6-socket cap.
-// Wave 1 covers Europe, North America, Middle East and East Asia (raced with OpenSky).
-const WAVE_1_HUBS: ReadonlyArray<HubSpec> = [
-  { url: `${ADSB_LOL_POINT_BASE}/51.5/-0.1/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
-  { url: `${ADSB_LOL_POINT_BASE}/40.7/-74.0/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
-  { url: `${ADSB_LOL_POINT_BASE}/25.2/55.3/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
-  { url: `${ADSB_LOL_POINT_BASE}/35.7/139.7/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
+function buildHubUrl(hub: HubSpec): string {
+  if (hub.isMilitaryFeed) {
+    return hub.provider === "adsb-fi" ? ADSB_FI_MIL_URL : ADSB_LOL_MIL_URL;
+  }
+  const r = String(REGIONAL_RADIUS_NM);
+  if (hub.provider === "adsb-fi") {
+    return `${ADSB_FI_POINT_BASE}/${String(hub.lat)}/lon/${String(hub.lng)}/dist/${r}`;
+  }
+  return `${ADSB_LOL_POINT_BASE}/${String(hub.lat)}/${String(hub.lng)}/${r}`;
+}
+
+// 6 global quartets (25 hubs across North America, Europe, N. Atlantic, South America,
+// Africa, Middle East, India, East/SE Asia, Oceania, Pacific & Global Military).
+// Strictly <= 5 concurrent outbound sockets per wave (max 1 adsb.fi call per wave to respect its 1 req/s rule).
+const GLOBAL_HUB_WAVES: ReadonlyArray<ReadonlyArray<HubSpec>> = [
+  // Wave 0: W.Europe (London), US Northeast (NYC), Middle East (Dubai), East Asia (Tokyo)
+  [
+    { lat: 51.5, lng: -0.1, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 40.7, lng: -74.0, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 25.2, lng: 55.3, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 35.7, lng: 139.7, provider: "adsb-lol", isMilitaryFeed: false },
+  ],
+  // Wave 1: US West (LAX), South America (Sao Paulo), SE Asia (Singapore), Oceania (Sydney via adsb.fi), Military
+  [
+    { lat: 34.0, lng: -118.2, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: -23.5, lng: -46.6, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 1.3, lng: 103.9, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: -33.9, lng: 151.2, provider: "adsb-fi", isMilitaryFeed: false },
+    { lat: 0, lng: 0, provider: "adsb-lol", isMilitaryFeed: true },
+  ],
+  // Wave 2: US Midwest (Chicago), Central Europe (Frankfurt), East China/Korea, North Atlantic (Iceland via adsb.fi)
+  [
+    { lat: 41.9, lng: -87.9, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 50.0, lng: 8.6, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 33.8, lng: 123.8, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 64.0, lng: -22.6, provider: "adsb-fi", isMilitaryFeed: false },
+  ],
+  // Wave 3: US South (Dallas/Atlanta), Iberia (Madrid), India (Delhi/Mumbai), N. South America (Bogota via adsb.fi)
+  [
+    { lat: 33.2, lng: -90.5, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 40.4, lng: -3.6, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 23.8, lng: 75.0, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 4.7, lng: -74.1, provider: "adsb-fi", isMilitaryFeed: false },
+  ],
+  // Wave 4: Florida/Caribbean (Miami), E.Med/Turkey (Istanbul), HK/Taiwan, Southern Cone (Buenos Aires via adsb.fi)
+  [
+    { lat: 25.8, lng: -80.3, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 41.2, lng: 28.8, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 22.8, lng: 115.5, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: -34.1, lng: -63.5, provider: "adsb-fi", isMilitaryFeed: false },
+  ],
+  // Wave 5: US Mountain/NW, Mexico/Central America, North Africa (Cairo), Southern Africa (Johannesburg via adsb.fi)
+  [
+    { lat: 43.0, lng: -113.5, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 19.4, lng: -99.1, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 30.1, lng: 31.4, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: -26.1, lng: 28.2, provider: "adsb-fi", isMilitaryFeed: false },
+  ],
 ];
 
-// Wave 2 enriches US West, South America, SE Asia, Oceania and global military (max 1 adsb.fi call).
-const WAVE_2_HUBS: ReadonlyArray<HubSpec> = [
-  { url: `${ADSB_LOL_POINT_BASE}/34.0/-118.2/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
-  { url: `${ADSB_LOL_POINT_BASE}/-23.5/-46.6/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
-  { url: `${ADSB_LOL_POINT_BASE}/1.3/103.9/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
-  { url: `${ADSB_FI_POINT_BASE}/-33.9/lon/151.2/dist/${String(REGIONAL_RADIUS_NM)}`, isMilitaryFeed: false },
-  { url: ADSB_LOL_MIL_URL, isMilitaryFeed: true },
+// Single-socket adsb.fi global rotation hubs used when adsb.lol hits its 500/day POP IP quota.
+const ADSB_FI_FAILOVER_HUBS: ReadonlyArray<HubSpec> = [
+  { lat: 50.5, lng: 4.0, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 40.7, lng: -74.0, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 35.5, lng: -118.5, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 35.7, lng: 139.7, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 1.3, lng: 103.9, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: -23.5, lng: -46.6, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 25.2, lng: 55.3, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 0, lng: 0, provider: "adsb-fi", isMilitaryFeed: true },
 ];
 
 const oauthTokenSchema = z.object({
@@ -79,18 +139,29 @@ type TokenCache = {
   expiresAtMs: number;
 };
 
+type RollingAircraftEntry = {
+  flight: AircraftTelemetry;
+  seenAtMs: number;
+};
+
 type GatewayState = {
   globalCache: CachedEntry | null;
   fallbackCache: CachedEntry | null;
   lastGoodCache: CachedEntry | null;
   regionalCache: Map<string, CachedEntry>;
+  rollingPool: Map<string, RollingAircraftEntry>;
+  contributingRegions: Set<string>;
+  waveCursor: number;
+  fiFailoverCursor: number;
   inFlight: Map<string, Promise<CachedEntry | null>>;
   openSkyCooldownUntilMs: number;
+  adsbLolCooldownUntilMs: number;
   tokenCache: TokenCache | null;
   tokenInFlight: Promise<string | null> | null;
 };
 
 const MAX_REGIONAL_ENTRIES = 16;
+const MAX_ROLLING_POOL_SIZE = 6500;
 
 function createGatewayState(): GatewayState {
   return {
@@ -98,8 +169,13 @@ function createGatewayState(): GatewayState {
     fallbackCache: null,
     lastGoodCache: null,
     regionalCache: new Map(),
+    rollingPool: new Map(),
+    contributingRegions: new Set(),
+    waveCursor: 0,
+    fiFailoverCursor: 0,
     inFlight: new Map(),
     openSkyCooldownUntilMs: 0,
+    adsbLolCooldownUntilMs: 0,
     tokenCache: null,
     tokenInFlight: null,
   };
@@ -302,6 +378,7 @@ async function fetchOpenSkySnapshot(
       totalTracked: normalized.totalTracked,
       staleReason: null,
       flights: normalized.flights,
+      diagnostics: normalized.diagnostics,
     });
     const entry: CachedEntry = { payload, cachedAtMs: nowMs, stage: "full" };
     state.globalCache = entry;
@@ -314,17 +391,24 @@ async function fetchOpenSkySnapshot(
 }
 
 type AdsbHubResult = {
+  hubKey: string;
+  provider: "adsb-lol" | "adsb-fi";
+  httpStatus: number;
   observedAtMs: number;
+  rawCount: number;
   flights: Array<AircraftTelemetry>;
   isMilitaryFeed: boolean;
 };
 
-async function fetchAdsbRaw(
+async function fetchAdsbHub(
   fetchImpl: typeof fetch,
   nowMs: number,
-  url: string,
-  isMilitaryFeed: boolean,
+  hub: HubSpec,
 ): Promise<AdsbHubResult | null> {
+  const url = buildHubUrl(hub);
+  const hubKey = hub.isMilitaryFeed
+    ? `${hub.provider}:mil`
+    : `${String(hub.lat)},${String(hub.lng)}`;
   try {
     const response = await fetchImpl(url, {
       method: "GET",
@@ -336,23 +420,35 @@ async function fetchAdsbRaw(
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      return null;
+      return {
+        hubKey,
+        provider: hub.provider,
+        httpStatus: response.status,
+        observedAtMs: nowMs,
+        rawCount: 0,
+        flights: [],
+        isMilitaryFeed: hub.isMilitaryFeed,
+      };
     }
     const text = await readTextCapped(response, MAX_UPSTREAM_BYTES);
     if (text === null) {
       return null;
     }
     const normalized = normalizeAdsbLolJson(text, nowMs, {
-      isMilitaryFeed,
-      maxFlights: 650,
+      isMilitaryFeed: hub.isMilitaryFeed,
+      skipSampling: true,
     });
     if (normalized === null || normalized.flights.length === 0) {
       return null;
     }
     return {
+      hubKey,
+      provider: hub.provider,
+      httpStatus: 200,
       observedAtMs: normalized.observedAtMs,
+      rawCount: normalized.diagnostics.receivedCount,
       flights: normalized.flights,
-      isMilitaryFeed,
+      isMilitaryFeed: hub.isMilitaryFeed,
     };
   } catch {
     return null;
@@ -363,16 +459,32 @@ type MergedHubStats = {
   latestObserved: number;
   contributingHubs: number;
   milContributed: boolean;
+  rawReceived: number;
+  adsbLolRateLimited: boolean;
 };
 
+function pruneRollingPool(state: GatewayState, nowMs: number): void {
+  for (const [icao, entry] of state.rollingPool.entries()) {
+    if (nowMs - entry.seenAtMs > ROLLING_POOL_TTL_MS) {
+      state.rollingPool.delete(icao);
+    }
+  }
+  if (state.rollingPool.size === 0) {
+    state.contributingRegions.clear();
+  }
+}
+
 function mergeHubOutcomes(
-  byIcao: Map<string, AircraftTelemetry>,
+  state: GatewayState,
   settled: ReadonlyArray<PromiseSettledResult<AdsbHubResult | null>>,
+  nowMs: number,
   initialObserved: number,
 ): MergedHubStats {
   let latestObserved = initialObserved;
   let contributingHubs = 0;
   let milContributed = false;
+  let rawReceived = 0;
+  let adsbLolRateLimited = false;
 
   for (let i = 0; i < settled.length; i += 1) {
     const outcome = settled[i];
@@ -380,21 +492,32 @@ function mergeHubOutcomes(
       continue;
     }
     const hubData = outcome.value;
+    if (hubData.provider === "adsb-lol" && hubData.httpStatus === 429) {
+      adsbLolRateLimited = true;
+      continue;
+    }
+    if (hubData.flights.length === 0) {
+      continue;
+    }
+    rawReceived += hubData.rawCount;
     let addedHere = 0;
     for (let j = 0; j < hubData.flights.length; j += 1) {
       const flight = hubData.flights[j];
       if (flight === undefined) {
         continue;
       }
-      const existing = byIcao.get(flight.icao24);
-      if (existing !== undefined && existing.positionTimeMs >= flight.positionTimeMs) {
+      const existing = state.rollingPool.get(flight.icao24);
+      if (existing !== undefined && existing.flight.positionTimeMs >= flight.positionTimeMs) {
         continue;
       }
-      byIcao.set(flight.icao24, flight);
-      addedHere += 1;
+      if (state.rollingPool.size < MAX_ROLLING_POOL_SIZE || existing !== undefined) {
+        state.rollingPool.set(flight.icao24, { flight, seenAtMs: nowMs });
+        addedHere += 1;
+      }
     }
     if (addedHere > 0) {
       contributingHubs += 1;
+      state.contributingRegions.add(hubData.hubKey);
       if (hubData.isMilitaryFeed) {
         milContributed = true;
       }
@@ -403,24 +526,29 @@ function mergeHubOutcomes(
       }
     }
   }
-  return { latestObserved, contributingHubs, milContributed };
+  return { latestObserved, contributingHubs, milContributed, rawReceived, adsbLolRateLimited };
 }
 
 function buildFallbackEntry(
-  byIcao: Map<string, AircraftTelemetry>,
+  state: GatewayState,
   stats: MergedHubStats,
   nowMs: number,
   fallbackReason: string,
   stage: "fast" | "full",
 ): CachedEntry | null {
-  if (byIcao.size === 0) {
+  if (state.rollingPool.size === 0) {
     return null;
   }
-  const combined = Array.from(byIcao.values());
-  const sampled = sampleFlightsUniformly(combined, REAL_AIRCRAFT_CAP);
-  const coverage = stats.contributingHubs >= 2 || stats.milContributed ? "global" : "regional";
+  const combined: Array<AircraftTelemetry> = [];
+  for (const item of state.rollingPool.values()) {
+    combined.push(item.flight);
+  }
+  const rawCount = Math.max(combined.length, stats.rawReceived);
+  const sampled = dedupeAndSampleFlights(combined, REAL_AIRCRAFT_CAP, rawCount);
+  const totalRegions = Math.max(stats.contributingHubs, state.contributingRegions.size);
+  const coverage = totalRegions >= 2 || stats.milContributed ? "global" : "regional";
   const reasonTag =
-    stats.contributingHubs >= 2
+    totalRegions >= 2
       ? `${fallbackReason}:multi_hub`
       : stats.milContributed
         ? `${fallbackReason}:military`
@@ -433,7 +561,8 @@ function buildFallbackEntry(
     observedAtMs: stats.latestObserved,
     totalTracked: combined.length,
     staleReason: reasonTag,
-    flights: sampled,
+    flights: sampled.flights,
+    diagnostics: sampled.diagnostics,
   });
   return { payload, cachedAtMs: nowMs, stage };
 }
@@ -465,7 +594,7 @@ function buildJsonResponse(
 ): Response {
   const isStale = payload.freshness === "stale";
   const headers = new Headers({
-    "cache-control": isStale ? "no-store" : "public, max-age=10, s-maxage=15",
+    "cache-control": isStale ? "no-store" : "public, max-age=15, s-maxage=30",
     "x-flights-provider": payload.provider,
     "x-flights-coverage": payload.coverage,
     "x-flights-cache": cacheHeader,
@@ -489,11 +618,52 @@ function storeRegionalCache(state: GatewayState, key: string, entry: CachedEntry
   }
 }
 
+function selectWaveHubs(state: GatewayState, waveIdx: number, nowMs: number): ReadonlyArray<HubSpec> {
+  if (nowMs < state.adsbLolCooldownUntilMs) {
+    const fiHub = ADSB_FI_FAILOVER_HUBS[state.fiFailoverCursor % ADSB_FI_FAILOVER_HUBS.length];
+    state.fiFailoverCursor = (state.fiFailoverCursor + 1) % ADSB_FI_FAILOVER_HUBS.length;
+    return fiHub === undefined ? [] : [fiHub];
+  }
+  return GLOBAL_HUB_WAVES[waveIdx % GLOBAL_HUB_WAVES.length] ?? [];
+}
+
+async function hydratePoolFromEdgeBackup(
+  state: GatewayState,
+  edgeCache: Cache | null,
+  backupKey: Request,
+  nowMs: number,
+): Promise<void> {
+  if (edgeCache === null || state.rollingPool.size > 0) {
+    return;
+  }
+  try {
+    const backup = await edgeCache.match(backupKey);
+    if (backup === undefined) {
+      return;
+    }
+    const decoded = decodeFlightsPayload(await backup.text());
+    if (decoded === null || nowMs - decoded.observedAtMs > ROLLING_POOL_TTL_MS) {
+      return;
+    }
+    for (let i = 0; i < decoded.flights.length; i += 1) {
+      const f = decoded.flights[i];
+      if (f !== undefined) {
+        state.rollingPool.set(f.icao24, { flight: f, seenAtMs: decoded.observedAtMs });
+      }
+    }
+    if (decoded.flights.length > 0) {
+      state.contributingRegions.add("edge:hydrated");
+    }
+  } catch {
+    // Ignore backup hydration failures.
+  }
+}
+
 export function createFlightsGateway(
   deps: FlightsGatewayDeps = {},
 ): (request: Request) => Promise<Response> {
-  const state =
-    deps.fetchImpl !== undefined || deps.now !== undefined ? createGatewayState() : defaultState;
+  const isCustomTest = deps.fetchImpl !== undefined || deps.now !== undefined;
+  const state = isCustomTest ? createGatewayState() : defaultState;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? ((): number => Date.now());
   const credentials = deps.credentials ?? readRuntimeCredentials;
@@ -545,12 +715,15 @@ export function createFlightsGateway(
       );
     }
 
-    // 2. Shared Cloudflare Edge Cache lookup.
-    const edgeCache = getEdgeCache();
+    // 2. Canonical global Cloudflare Edge Cache lookup (never fragmented by camera rotation).
+    const edgeCache = isCustomTest ? null : getEdgeCache();
     const edgeCacheKey = new Request(
-      `${url.origin}/api/flights?stage=${requestedStage}&anchor=${anchor.key}`,
+      `${url.origin}/api/flights?stage=${requestedStage}&v=2`,
       { method: "GET" },
     );
+    const edgeBackupKey = new Request(`${url.origin}/api/flights?stage=backup&v=2`, {
+      method: "GET",
+    });
     if (edgeCache !== null) {
       try {
         const edgeHit = await edgeCache.match(edgeCacheKey);
@@ -562,7 +735,7 @@ export function createFlightsGateway(
           });
         }
       } catch {
-        // Ignore edge cache errors and proceed to upstream waves.
+        // Proceed to upstream waves.
       }
     }
 
@@ -585,13 +758,18 @@ export function createFlightsGateway(
     }
 
     // 4. Single-flight coalescing per stage key.
-    const flightKey =
-      nowMs < state.openSkyCooldownUntilMs ? `fallback:${requestedStage}` : `${requestedStage}:${anchor.key}`;
+    const flightKey = `global:${requestedStage}`;
     let refreshPromise = state.inFlight.get(flightKey);
     if (refreshPromise === undefined) {
       refreshPromise = (async (): Promise<CachedEntry | null> => {
         try {
-          // Wave 1 (strictly <= 5 sockets): OpenSky raced in parallel with 4 global adsb.lol hubs.
+          pruneRollingPool(state, nowMs);
+          await hydratePoolFromEdgeBackup(state, edgeCache, edgeBackupKey, nowMs);
+
+          const startWave = state.rollingPool.size === 0 ? 0 : state.waveCursor;
+          const wave1Hubs = selectWaveHubs(state, startWave, nowMs);
+
+          // Wave 1 (strictly <= 5 sockets): OpenSky raced in parallel with 4 global hubs.
           const openSkyPromise =
             nowMs < state.openSkyCooldownUntilMs
               ? Promise.resolve<{ entry: CachedEntry | null; reason: string | null }>({
@@ -601,7 +779,7 @@ export function createFlightsGateway(
               : fetchOpenSkySnapshot(state, fetchImpl, nowMs, credentials());
 
           const wave1SettledPromise = Promise.allSettled(
-            WAVE_1_HUBS.map((h) => fetchAdsbRaw(fetchImpl, nowMs, h.url, h.isMilitaryFeed)),
+            wave1Hubs.map((h) => fetchAdsbHub(fetchImpl, nowMs, h)),
           );
 
           const [openSky, wave1Settled] = await Promise.all([openSkyPromise, wave1SettledPromise]);
@@ -621,13 +799,31 @@ export function createFlightsGateway(
             };
           }
 
-          const byIcao = new Map<string, AircraftTelemetry>();
-          const w1Stats = mergeHubOutcomes(byIcao, wave1Settled, nowMs);
+          let w1Stats = mergeHubOutcomes(state, wave1Settled, nowMs, nowMs);
+          if (w1Stats.adsbLolRateLimited) {
+            state.adsbLolCooldownUntilMs = nowMs + ADSB_LOL_429_COOLDOWN_MS;
+            // Immediate single-socket adsb.fi failover if adsb.lol returned 429 on this POP.
+            if (w1Stats.contributingHubs === 0) {
+              const fiRescueHubs = selectWaveHubs(state, startWave, nowMs);
+              const rescueSettled = await Promise.allSettled(
+                fiRescueHubs.map((h) => fetchAdsbHub(fetchImpl, nowMs, h)),
+              );
+              const rescueStats = mergeHubOutcomes(state, rescueSettled, nowMs, w1Stats.latestObserved);
+              w1Stats = {
+                latestObserved: rescueStats.latestObserved,
+                contributingHubs: w1Stats.contributingHubs + rescueStats.contributingHubs,
+                milContributed: w1Stats.milContributed || rescueStats.milContributed,
+                rawReceived: w1Stats.rawReceived + rescueStats.rawReceived,
+                adsbLolRateLimited: true,
+              };
+            }
+          }
 
           // Progressive fast return: deliver Wave 1 immediately without waiting for Wave 2.
-          if (requestedStage === "fast" && byIcao.size > 0) {
+          if (requestedStage === "fast" && state.rollingPool.size > 0) {
+            state.waveCursor = (startWave + 1) % GLOBAL_HUB_WAVES.length;
             const fastEntry = buildFallbackEntry(
-              byIcao,
+              state,
               w1Stats,
               nowMs,
               openSky.reason ?? "opensky_unavailable",
@@ -642,19 +838,34 @@ export function createFlightsGateway(
             }
           }
 
-          // Wave 2 (strictly <= 5 sockets): enrich remaining continents + oceanic + military traffic.
+          // Wave 2 (strictly <= 5 sockets): enrich next global quartet.
+          // If in adsb.fi-only failover mode on live runtime, space by 1.15s to respect 1 req/s.
+          if (!isCustomTest && nowMs < state.adsbLolCooldownUntilMs) {
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, 1150);
+            });
+          }
+          const wave2Idx = (startWave + 1) % GLOBAL_HUB_WAVES.length;
+          const wave2Hubs = selectWaveHubs(state, wave2Idx, nowMs);
           const wave2Settled = await Promise.allSettled(
-            WAVE_2_HUBS.map((h) => fetchAdsbRaw(fetchImpl, nowMs, h.url, h.isMilitaryFeed)),
+            wave2Hubs.map((h) => fetchAdsbHub(fetchImpl, nowMs, h)),
           );
-          const w2Stats = mergeHubOutcomes(byIcao, wave2Settled, w1Stats.latestObserved);
+          const w2Stats = mergeHubOutcomes(state, wave2Settled, nowMs, w1Stats.latestObserved);
+          if (w2Stats.adsbLolRateLimited) {
+            state.adsbLolCooldownUntilMs = nowMs + ADSB_LOL_429_COOLDOWN_MS;
+          }
+          state.waveCursor = (startWave + 2) % GLOBAL_HUB_WAVES.length;
+
           const mergedStats: MergedHubStats = {
             latestObserved: w2Stats.latestObserved,
             contributingHubs: w1Stats.contributingHubs + w2Stats.contributingHubs,
             milContributed: w1Stats.milContributed || w2Stats.milContributed,
+            rawReceived: w1Stats.rawReceived + w2Stats.rawReceived,
+            adsbLolRateLimited: w1Stats.adsbLolRateLimited || w2Stats.adsbLolRateLimited,
           };
 
           const fullEntry = buildFallbackEntry(
-            byIcao,
+            state,
             mergedStats,
             nowMs,
             openSky.reason ?? "opensky_unavailable",
@@ -670,7 +881,8 @@ export function createFlightsGateway(
             return fullEntry;
           }
 
-          const staleCandidate = state.fallbackCache ?? state.regionalCache.get(anchor.key) ?? state.lastGoodCache;
+          const staleCandidate =
+            state.fallbackCache ?? state.regionalCache.get(anchor.key) ?? state.lastGoodCache;
           if (staleCandidate !== null && staleCandidate !== undefined) {
             return {
               cachedAtMs: staleCandidate.cachedAtMs,
@@ -727,6 +939,11 @@ export function createFlightsGateway(
     if (edgeCache !== null && result.payload.freshness === "live") {
       try {
         await edgeCache.put(edgeCacheKey, response.clone());
+        const backupResponse = Response.json(result.payload, {
+          status: 200,
+          headers: { "cache-control": "public, max-age=240, s-maxage=240" },
+        });
+        await edgeCache.put(edgeBackupKey, backupResponse);
       } catch {
         // Non-fatal if edge cache refuses entry.
       }

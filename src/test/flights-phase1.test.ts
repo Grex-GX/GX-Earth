@@ -1,6 +1,7 @@
 import { Matrix4, PerspectiveCamera } from "three";
 import { describe, expect, it } from "vitest";
 
+import { computeAircraftInstanceScale } from "@/components/earth/holo/LiveAircraftLayer";
 import {
   DEAD_RECKON_MAX_STALE_SEC,
   formatAltitude,
@@ -9,9 +10,10 @@ import {
   projectAircraftPosition,
 } from "@/lib/flights/dead-reckoning";
 import { DEMO_AIRCRAFT_COUNT, generateDemoFlightsSnapshot } from "@/lib/flights/demo-flights";
-import { FlightBufferStore } from "@/lib/flights/flight-store";
+import { classifyFlightRegion, FlightBufferStore } from "@/lib/flights/flight-store";
 import {
   decodeFlightsPayload,
+  dedupeAndSampleFlights,
   encodeFlightsPayload,
   normalizeAdsbLolJson,
   normalizeOpenSkyJson,
@@ -503,8 +505,8 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
         icao24: `a0${i.toString(16).padStart(4, "0")}`,
         callsign: `USA${String(i)}`,
         originCountry: "United States",
-        lat: 40.5,
-        lng: -74.0,
+        lat: 33 + (i % 10) * 0.45,
+        lng: -82 + Math.floor(i / 10) * 0.55,
         altitudeM: 10_000,
         speedMps: 230,
         headingDeg: 90,
@@ -552,6 +554,74 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
     expect(sampled.length).toBe(10);
     expect(sampled.some((f) => f.icao24 === "e40001")).toBe(true);
     expect(sampled.some((f) => f.icao24 === "7c0001")).toBe(true);
+  });
+
+  it("never re-stacks terminal overflow or airport gate transponders and scales markers by camera distance", async () => {
+    const stacked: Array<AircraftTelemetry> = [];
+    for (let i = 0; i < 60; i += 1) {
+      stacked.push({
+        icao24: `ab${i.toString(16).padStart(4, "0")}`,
+        callsign: `JFK${String(i)}`,
+        originCountry: "United States",
+        lat: 40.6413 + (i % 5) * 0.015,
+        lng: -73.7781 + Math.floor(i / 5) * 0.012,
+        altitudeM: i < 20 ? 0 : 1200 + i * 50,
+        speedMps: i < 20 ? 0 : 140,
+        headingDeg: 45,
+        verticalRateMps: 0,
+        onGround: i < 20,
+        category: i < 20 ? "ground" : "airliner",
+        squawk: "1200",
+        positionTimeMs: 1_760_000_000_000,
+      });
+    }
+    // Even with maxCount=1000 >> 60, de-overlapping keeps only non-colliding micro-cells (<= 2)
+    // instead of dumping all 60 terminal & grounded aircraft onto JFK.
+    const result = dedupeAndSampleFlights(stacked, 1000);
+    expect(result.flights.length).toBeLessThanOrEqual(2);
+    expect(result.flights.every((f) => !f.onGround)).toBe(true);
+
+    // Per-instance perspective scaling shrinks world scale as camera approaches aircraft
+    const farScale = computeAircraftInstanceScale(1.66, false);
+    const closeScale = computeAircraftInstanceScale(0.36, false);
+    expect(closeScale).toBeLessThan(farScale * 0.3);
+    expect(closeScale / 0.36).toBeCloseTo(farScale / 1.66, 3);
+
+    expect(classifyFlightRegion(40.7, -74.0)).toBe("na");
+    expect(classifyFlightRegion(50.0, 8.6)).toBe("eu");
+    expect(classifyFlightRegion(35.7, 139.7)).toBe("asia");
+    expect(classifyFlightRegion(52.0, -30.0)).toBe("ocean");
+
+    // Automatic adsb.fi failover when BOTH OpenSky and adsb.lol return 429
+    const nowMs = 1_760_000_000_000;
+    const rescueGateway = createFlightsGateway({
+      now: () => nowMs,
+      credentials: () => ({}),
+      fetchImpl: (input) => {
+        const url = extractFetchUrl(input);
+        if (url.includes("opensky-network.org") || url.includes("api.adsb.lol")) {
+          return Promise.resolve(new Response("rate limited", { status: 429 }));
+        }
+        if (url.includes("opendata.adsb.fi")) {
+          return Promise.resolve(
+            Response.json({
+              now: Math.floor(nowMs / 1000),
+              aircraft: [
+                { hex: "484001", flight: "KLM101", lat: 52.3, lon: 4.7, alt_baro: 36_000, gs: 460, track: 95 },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(new Response("not found", { status: 404 }));
+      },
+    });
+    const rescueRes = await rescueGateway(
+      new Request("https://earth.gxspace.tech/api/flights?stage=fast"),
+    );
+    expect(rescueRes.status).toBe(200);
+    const rescueSnap = decodeFlightsPayload(await rescueRes.text());
+    expect(rescueSnap?.flights.length).toBe(1);
+    expect(rescueSnap?.flights[0]?.callsign).toBe("KLM101");
   });
 
   it("generates >= 100 globally distributed, moving DEMO aircraft without external APIs", () => {

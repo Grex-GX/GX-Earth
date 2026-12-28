@@ -270,6 +270,34 @@ export function HoloEarth({
         diag.instancedSatellites = satellitesEnabled ? satelliteStore.count : 0;
         diag.instancedRockets = rocketsEnabled ? launches.length : 0;
         diag.cableSegments = cablesEnabled ? countCableSegments(builtCables) : 0;
+
+        diag.aircraftReceived = flightsEnabled ? flightStore.receivedCount : 0;
+        diag.aircraftUnique = flightsEnabled ? flightStore.uniqueCount : 0;
+        diag.aircraftDupCoords = flightsEnabled ? flightStore.duplicateCoordCount : 0;
+        diag.aircraftMicroFiltered = flightsEnabled ? flightStore.microCellFilteredCount : 0;
+        diag.aircraftOverlaps = flightsEnabled ? flightStore.renderedOverlapCount : 0;
+        diag.aircraftStepMs = flightsEnabled ? flightStore.stepTimeMs : 0;
+        diag.aircraftRegions.na = flightsEnabled ? flightStore.regionCounts.na : 0;
+        diag.aircraftRegions.eu = flightsEnabled ? flightStore.regionCounts.eu : 0;
+        diag.aircraftRegions.asia = flightsEnabled ? flightStore.regionCounts.asia : 0;
+        diag.aircraftRegions.me = flightsEnabled ? flightStore.regionCounts.me : 0;
+        diag.aircraftRegions.sa = flightsEnabled ? flightStore.regionCounts.sa : 0;
+        diag.aircraftRegions.af = flightsEnabled ? flightStore.regionCounts.af : 0;
+        diag.aircraftRegions.oc = flightsEnabled ? flightStore.regionCounts.oc : 0;
+        diag.aircraftRegions.ocean = flightsEnabled ? flightStore.regionCounts.ocean : 0;
+
+        diag.satellitesReceived = satellitesEnabled ? satelliteStore.receivedCount : 0;
+        diag.satellitesUniqueIds = satellitesEnabled ? satelliteStore.uniqueIdCount : 0;
+        diag.satellitesFiltered = satellitesEnabled
+          ? satelliteStore.dockedFilteredCount + satelliteStore.colocatedFilteredCount
+          : 0;
+        diag.satellitesDupPositions = satellitesEnabled ? satelliteStore.duplicatePosCount : 0;
+        diag.satellitesOverlapPairs = satellitesEnabled ? satelliteStore.overlapPairCount : 0;
+        diag.satellitesPropagationMs = satellitesEnabled ? satelliteStore.propagationTimeMs : 0;
+        diag.satelliteRegimes.leo = satellitesEnabled ? satelliteStore.regimeCounts.leo : 0;
+        diag.satelliteRegimes.meo = satellitesEnabled ? satelliteStore.regimeCounts.meo : 0;
+        diag.satelliteRegimes.geo = satellitesEnabled ? satelliteStore.regimeCounts.geo : 0;
+        diag.satelliteRegimes.heo = satellitesEnabled ? satelliteStore.regimeCounts.heo : 0;
         fpsFramesRef.current = 0;
         fpsAccumMsRef.current = 0;
       }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { computeSatelliteInstanceScale } from "@/components/earth/holo/LiveSatellitesLayer";
 import {
   DEMO_SATELLITE_COUNT,
   generateDemoSatellitesSnapshot,
@@ -15,6 +16,8 @@ import { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
 import {
   createSatellitesGateway,
   decodeSatellitesPayload,
+  deduplicateColocatedSatellites,
+  isDockedOrDebrisSatellite,
   normalizeCelesTrakOmmJson,
 } from "@/lib/satellites/server-gateway";
 
@@ -111,5 +114,114 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
     const r2 = await gateway(new Request("https://earth.gxspace.tech/api/satellites"));
     expect(r2.headers.get("x-satellites-cache")).toBe("HIT");
     expect(calls).toBe(callsAfterFirst);
+  });
+
+  it("eliminates docked station modules, rocket bodies, and 3D co-located twins while preserving true orbits and constant angular scale", () => {
+    expect(isDockedOrDebrisSatellite("ISS (ZARYA)", "25544")).toBe(false);
+    expect(isDockedOrDebrisSatellite("CSS (TIANHE)", "48274")).toBe(false);
+    expect(isDockedOrDebrisSatellite("ISS (NAUKA)", "49044")).toBe(true);
+    expect(isDockedOrDebrisSatellite("PROGRESS-MS 34", "60001")).toBe(true);
+    expect(isDockedOrDebrisSatellite("CREW DRAGON 13", "60002")).toBe(true);
+    expect(isDockedOrDebrisSatellite("SHENZHOU-24", "60003")).toBe(true);
+    expect(isDockedOrDebrisSatellite("FALCON 9 R/B", "60004")).toBe(true);
+
+    const stationsOmm = JSON.stringify([
+      {
+        OBJECT_NAME: "ISS (ZARYA)",
+        NORAD_CAT_ID: 25_544,
+        EPOCH: "2026-12-28T00:00:00.000000",
+        MEAN_MOTION: 15.5,
+        ECCENTRICITY: 0.0007,
+        INCLINATION: 51.64,
+        RA_OF_ASC_NODE: 120.5,
+        ARG_OF_PERICENTER: 45.0,
+        MEAN_ANOMALY: 10.0,
+      },
+      {
+        OBJECT_NAME: "ISS (NAUKA)",
+        NORAD_CAT_ID: 49_044,
+        EPOCH: "2026-12-28T00:00:00.000000",
+        MEAN_MOTION: 15.5,
+        ECCENTRICITY: 0.0007,
+        INCLINATION: 51.64,
+        RA_OF_ASC_NODE: 120.5,
+        ARG_OF_PERICENTER: 45.0,
+        MEAN_ANOMALY: 10.0,
+      },
+      {
+        OBJECT_NAME: "PROGRESS-MS 35",
+        NORAD_CAT_ID: 61_111,
+        EPOCH: "2026-12-28T00:00:00.000000",
+        MEAN_MOTION: 15.5,
+        ECCENTRICITY: 0.0007,
+        INCLINATION: 51.64,
+        RA_OF_ASC_NODE: 120.5,
+        ARG_OF_PERICENTER: 45.0,
+        MEAN_ANOMALY: 10.0,
+      },
+    ]);
+    const normalizedStations = normalizeCelesTrakOmmJson(stationsOmm, "station", 30);
+    expect(normalizedStations?.length).toBe(1);
+    expect(normalizedStations?.[0]?.noradId).toBe("25544");
+
+    const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
+    const geoOmm = JSON.stringify([
+      {
+        OBJECT_NAME: "MEASAT-3A",
+        NORAD_CAT_ID: 35_491,
+        EPOCH: "2026-12-28T00:00:00.000000",
+        MEAN_MOTION: 1.0027,
+        ECCENTRICITY: 0.0002,
+        INCLINATION: 0.04,
+        RA_OF_ASC_NODE: 91.5,
+        ARG_OF_PERICENTER: 0.0,
+        MEAN_ANOMALY: 10.0,
+      },
+      {
+        OBJECT_NAME: "MEASAT-3B",
+        NORAD_CAT_ID: 40_147,
+        EPOCH: "2026-12-28T00:00:00.000000",
+        MEAN_MOTION: 1.0027,
+        ECCENTRICITY: 0.0002,
+        INCLINATION: 0.04,
+        RA_OF_ASC_NODE: 91.55,
+        ARG_OF_PERICENTER: 0.0,
+        MEAN_ANOMALY: 10.0,
+      },
+      {
+        OBJECT_NAME: "HIMAWARI-9",
+        NORAD_CAT_ID: 41_836,
+        EPOCH: "2026-12-28T00:00:00.000000",
+        MEAN_MOTION: 1.0027,
+        ECCENTRICITY: 0.0002,
+        INCLINATION: 0.04,
+        RA_OF_ASC_NODE: 140.7,
+        ARG_OF_PERICENTER: 0.0,
+        MEAN_ANOMALY: 10.0,
+      },
+    ]);
+    const geoCandidates = normalizeCelesTrakOmmJson(geoOmm, "comms", 10) ?? [];
+    expect(geoCandidates.length).toBe(3);
+    const deduped = deduplicateColocatedSatellites(geoCandidates, nowMs);
+    expect(deduped.satellites.length).toBe(2);
+    expect(deduped.colocatedFilteredCount).toBe(1);
+    const firstBefore = geoCandidates[0];
+    const firstAfter = deduped.satellites[0];
+    expect(firstBefore).toBeDefined();
+    expect(firstAfter).toBeDefined();
+    if (firstBefore !== undefined && firstAfter !== undefined) {
+      const beforeProp = propagateSatellite(firstBefore, nowMs);
+      const afterProp = propagateSatellite(firstAfter, nowMs);
+      expect(afterProp.localX).toBe(beforeProp.localX);
+      expect(afterProp.localY).toBe(beforeProp.localY);
+      expect(afterProp.localZ).toBe(beforeProp.localZ);
+    }
+
+    // Per-satellite camera-distance scaling prevents foreground GEO perspective explosion
+    const fgGeoScale = computeSatelliteInstanceScale(0.16, false);
+    const bgLeoScale = computeSatelliteInstanceScale(1.12, false);
+    expect(fgGeoScale).toBeLessThan(bgLeoScale * 0.2);
+    expect(fgGeoScale / 0.16).toBeCloseTo(bgLeoScale / 1.12, 3);
+    expect(computeSatelliteInstanceScale(0.05, false)).toBe(0);
   });
 });

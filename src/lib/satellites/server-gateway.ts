@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { classifyOrbitRegime } from "./orbital-math";
+import { classifyOrbitRegime, propagateSatellite } from "./orbital-math";
 import {
   indexToSatClass,
   satClassToIndex,
@@ -10,6 +10,7 @@ import type {
   SatelliteClass,
   SatelliteElement,
   SatellitesApiPayload,
+  SatellitesDiagnosticsMeta,
   SatellitesSnapshot,
   SatelliteWireTuple,
 } from "./types";
@@ -19,7 +20,65 @@ const CACHE_TTL_MS = 6 * 3_600_000;
 const COOLDOWN_MS = 10 * 60_000;
 const UPSTREAM_TIMEOUT_MS = 9500;
 const MAX_SATELLITES = 480;
-const USER_AGENT = "GX-EARTH/0.9.6 (+https://earth.gxspace.tech)";
+const COLOCATED_MIN_DIST_3D = 0.008;
+const USER_AGENT = "GX-EARTH/0.9.7 (+https://earth.gxspace.tech)";
+
+const PRIMARY_STATION_IDS = new Set(["25544", "48274"]);
+const DOCKED_OR_DEBRIS_PATTERN =
+  /(?:\bNAUKA\b|\bWENTIAN\b|\bMENGTIAN\b|\bPOISK\b|\bRASSVET\b|\bPRICHAL\b|\bPROGRESS[-\s]|\bSOYUZ[-\s]|\bCYGNUS\b|\bCREW\s+DRAGON\b|\bCARGO\s+DRAGON\b|\bDRAGON\s+CRS\b|\bTIANZHOU[-\s]|\bSHENZHOU[-\s]|\bSTARLINER\b|\bHTV[-\s]|\bR\/B(?:\s|$)|\bDEB(?:\s|$)|\bDEBRIS\b)/iu;
+
+export type ColocatedDedupeResult = {
+  satellites: Array<SatelliteElement>;
+  colocatedFilteredCount: number;
+};
+
+export function isDockedOrDebrisSatellite(name: string, noradId: string): boolean {
+  if (PRIMARY_STATION_IDS.has(noradId)) {
+    return false;
+  }
+  return DOCKED_OR_DEBRIS_PATTERN.test(name);
+}
+
+export function deduplicateColocatedSatellites(
+  candidates: ReadonlyArray<SatelliteElement>,
+  nowMs: number,
+  minSeparation3D: number = COLOCATED_MIN_DIST_3D,
+): ColocatedDedupeResult {
+  const minSq = minSeparation3D * minSeparation3D;
+  const accepted: Array<SatelliteElement> = [];
+  const acceptedPos: Array<readonly [number, number, number]> = [];
+  let colocatedFilteredCount = 0;
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const sat = candidates[i];
+    if (sat === undefined) {
+      continue;
+    }
+    const prop = propagateSatellite(sat, nowMs);
+    let collides = false;
+    for (let j = 0; j < acceptedPos.length; j += 1) {
+      const prev = acceptedPos[j];
+      if (prev === undefined) {
+        continue;
+      }
+      const dx = prop.localX - prev[0];
+      const dy = prop.localY - prev[1];
+      const dz = prop.localZ - prev[2];
+      if (dx * dx + dy * dy + dz * dz < minSq) {
+        collides = true;
+        break;
+      }
+    }
+    if (collides) {
+      colocatedFilteredCount += 1;
+      continue;
+    }
+    accepted.push(sat);
+    acceptedPos.push([prop.localX, prop.localY, prop.localZ]);
+  }
+
+  return { satellites: accepted, colocatedFilteredCount };
+}
 
 const ommRecordSchema = z.object({
   OBJECT_NAME: z.string().min(1),
@@ -74,11 +133,17 @@ function createState(): GatewayState {
 
 const defaultState = createState();
 
-export function normalizeCelesTrakOmmJson(
+type ParsedOmmGroup = {
+  items: Array<SatelliteElement>;
+  rawCount: number;
+  dockedFilteredCount: number;
+};
+
+function parseCelesTrakGroupJson(
   rawJson: string,
   satClass: SatelliteClass,
   limit: number,
-): Array<SatelliteElement> | null {
+): ParsedOmmGroup | null {
   let decoded: ReturnType<typeof JSON.parse>;
   try {
     decoded = JSON.parse(rawJson);
@@ -89,10 +154,27 @@ export function normalizeCelesTrakOmmJson(
   if (!parsed.success) {
     return null;
   }
-  const out: Array<SatelliteElement> = [];
-  const step = parsed.data.length > limit ? parsed.data.length / limit : 1;
-  for (let i = 0; i < parsed.data.length && out.length < limit; i = Math.floor((out.length + 1) * step)) {
+  const eligible: Array<(typeof parsed.data)[number]> = [];
+  let dockedFilteredCount = 0;
+  for (let i = 0; i < parsed.data.length; i += 1) {
     const rec = parsed.data[i];
+    if (rec === undefined) {
+      continue;
+    }
+    const noradId = String(rec.NORAD_CAT_ID).trim();
+    const name = rec.OBJECT_NAME.trim();
+    if (isDockedOrDebrisSatellite(name, noradId)) {
+      dockedFilteredCount += 1;
+      continue;
+    }
+    eligible.push(rec);
+  }
+
+  const out: Array<SatelliteElement> = [];
+  const targetCount = Math.min(eligible.length, Math.max(0, limit));
+  const step = eligible.length > limit && limit > 0 ? eligible.length / limit : 1;
+  for (let k = 0; k < targetCount; k += 1) {
+    const rec = eligible[Math.floor(k * step)];
     if (rec === undefined) {
       break;
     }
@@ -119,7 +201,20 @@ export function normalizeCelesTrakOmmJson(
       orbitRegime: classifyOrbitRegime(altitudeKm, rec.ECCENTRICITY),
     });
   }
-  return out;
+  return {
+    items: out,
+    rawCount: parsed.data.length,
+    dockedFilteredCount,
+  };
+}
+
+export function normalizeCelesTrakOmmJson(
+  rawJson: string,
+  satClass: SatelliteClass,
+  limit: number,
+): Array<SatelliteElement> | null {
+  const parsed = parseCelesTrakGroupJson(rawJson, satClass, limit);
+  return parsed === null ? null : parsed.items;
 }
 
 export function encodeSatellitesPayload(params: {
@@ -128,6 +223,7 @@ export function encodeSatellitesPayload(params: {
   totalTracked: number;
   staleReason: string | null;
   satellites: ReadonlyArray<SatelliteElement>;
+  diagnostics?: SatellitesDiagnosticsMeta | undefined;
 }): SatellitesApiPayload {
   const wire: Array<SatelliteWireTuple> = params.satellites.map((s) => [
     s.noradId,
@@ -149,6 +245,7 @@ export function encodeSatellitesPayload(params: {
     totalTracked: Math.max(0, Math.trunc(params.totalTracked)),
     staleReason: params.staleReason,
     satellites: wire,
+    diagnostics: params.diagnostics,
   };
 }
 
@@ -192,13 +289,19 @@ export function decodeSatellitesPayload(rawJson: string): SatellitesSnapshot | n
     totalTracked: data.totalTracked,
     staleReason: data.staleReason,
     satellites,
+    diagnostics: data.diagnostics,
   };
 }
+
+type FetchGroupResult = {
+  status: number;
+  parsed: ParsedOmmGroup | null;
+};
 
 async function fetchGroup(
   fetchImpl: typeof fetch,
   spec: GroupSpec,
-): Promise<{ status: number; items: Array<SatelliteElement> | null }> {
+): Promise<FetchGroupResult> {
   try {
     const url = `${CELESTRAK_BASE}?GROUP=${spec.group}&FORMAT=json`;
     const res = await fetchImpl(url, {
@@ -211,15 +314,15 @@ async function fetchGroup(
     });
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      return { status: res.status, items: null };
+      return { status: res.status, parsed: null };
     }
     const text = await res.text();
     if (text.length > 8 * 1024 * 1024) {
-      return { status: 502, items: null };
+      return { status: 502, parsed: null };
     }
-    return { status: 200, items: normalizeCelesTrakOmmJson(text, spec.satClass, spec.limit) };
+    return { status: 200, parsed: parseCelesTrakGroupJson(text, spec.satClass, spec.limit) };
   } catch {
-    return { status: 0, items: null };
+    return { status: 0, parsed: null };
   }
 }
 
@@ -328,6 +431,8 @@ export function createSatellitesGateway(
         const results = await Promise.allSettled(GROUPS.map((g) => fetchGroup(fetchImpl, g)));
         const byNorad = new Map<string, SatelliteElement>();
         let throttled = false;
+        let receivedCount = 0;
+        let dockedFilteredCount = 0;
 
         for (let i = 0; i < results.length; i += 1) {
           const outcome = results[i];
@@ -337,12 +442,14 @@ export function createSatellitesGateway(
           if (outcome.value.status === 403 || outcome.value.status === 429) {
             throttled = true;
           }
-          const items = outcome.value.items;
-          if (items === null) {
+          const groupParsed = outcome.value.parsed;
+          if (groupParsed === null) {
             continue;
           }
-          for (let j = 0; j < items.length && byNorad.size < MAX_SATELLITES; j += 1) {
-            const sat = items[j];
+          receivedCount += groupParsed.rawCount;
+          dockedFilteredCount += groupParsed.dockedFilteredCount;
+          for (let j = 0; j < groupParsed.items.length; j += 1) {
+            const sat = groupParsed.items[j];
             if (sat !== undefined && !byNorad.has(sat.noradId)) {
               byNorad.set(sat.noradId, sat);
             }
@@ -366,13 +473,21 @@ export function createSatellitesGateway(
           return null;
         }
 
-        const satellites = Array.from(byNorad.values());
+        const uniqueIdCount = byNorad.size;
+        const deduped = deduplicateColocatedSatellites(Array.from(byNorad.values()), nowMs);
+        const satellites = deduped.satellites.slice(0, MAX_SATELLITES);
         const payload = encodeSatellitesPayload({
           freshness: "live",
           observedAtMs: nowMs,
           totalTracked: satellites.length,
           staleReason: null,
           satellites,
+          diagnostics: {
+            receivedCount,
+            uniqueIdCount,
+            dockedFilteredCount,
+            colocatedFilteredCount: deduped.colocatedFilteredCount,
+          },
         });
         const entry: CachedEntry = { payload, cachedAtMs: nowMs };
         state.cache = entry;

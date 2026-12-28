@@ -162,6 +162,13 @@ export type TranslationDictionary = {
     presetHigh: string;
     presetMax: string;
     resetExperimental: string;
+    aircraftDiagSection: string;
+    satelliteDiagSection: string;
+    pipelineCounts: string;
+    dupAndOverlaps: string;
+    updateCpuAndRtt: string;
+    regionalDistribution: string;
+    orbitalRegimes: string;
   };
 };
 
@@ -327,6 +334,13 @@ const EN: TranslationDictionary = {
     presetHigh: "High",
     presetMax: "Max",
     resetExperimental: "Reset experimental",
+    aircraftDiagSection: "Aircraft Diagnostics",
+    satelliteDiagSection: "Satellite Diagnostics",
+    pipelineCounts: "Recv / Uniq / Rend",
+    dupAndOverlaps: "Dup / Filt / Ovlp",
+    updateCpuAndRtt: "Step CPU / RTT",
+    regionalDistribution: "Regional distribution",
+    orbitalRegimes: "Orbital altitude regimes",
   },
 };
 
@@ -492,6 +506,13 @@ const ES: TranslationDictionary = {
     presetHigh: "Alto",
     presetMax: "Máx",
     resetExperimental: "Restablecer",
+    aircraftDiagSection: "Diagnóstico de Aviones",
+    satelliteDiagSection: "Diagnóstico de Satélites",
+    pipelineCounts: "Rec / Únic / Rend",
+    dupAndOverlaps: "Dup / Filt / Solap",
+    updateCpuAndRtt: "CPU frame / RTT",
+    regionalDistribution: "Distribución regional",
+    orbitalRegimes: "Altitud orbital (regímenes)",
   },
 };
 
@@ -657,6 +678,13 @@ const ZH: TranslationDictionary = {
     presetHigh: "高密度",
     presetMax: "最大",
     resetExperimental: "重置实验",
+    aircraftDiagSection: "航班管线诊断",
+    satelliteDiagSection: "卫星轨道诊断",
+    pipelineCounts: "接收 / 唯一 / 渲染",
+    dupAndOverlaps: "重复 / 过滤 / 重叠",
+    updateCpuAndRtt: "帧耗时 / 网络RTT",
+    regionalDistribution: "全球区域分布",
+    orbitalRegimes: "轨道高度分层",
   },
 };
 

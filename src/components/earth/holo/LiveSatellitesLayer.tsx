@@ -42,11 +42,11 @@ function isBufferAttr(
   return attr !== undefined && "isBufferAttribute" in attr && attr.isBufferAttribute === true;
 }
 
-// Volumetric 3D satellite bus prism + dual solar array wings aligned with orbital velocity (+Y).
+// Compact volumetric 3D satellite bus prism + dual solar array wings aligned with orbital velocity (+Y).
 function buildSatelliteGlyph(): BufferGeometry {
-  const b = 0.34;
-  const z0 = -0.24;
-  const z1 = 0.24;
+  const b = 0.23;
+  const z0 = -0.17;
+  const z1 = 0.17;
   const vertices = new Float32Array([
     // Top face (+Z)
     -b, b, z1,  -b, -b, z1,  b, -b, z1,
@@ -65,17 +65,25 @@ function buildSatelliteGlyph(): BufferGeometry {
     -b, b, z1,  -b, -b, z0, -b, -b, z1,
     b, b, z1,    b, -b, z0,  b, b, z0,
     b, b, z1,    b, -b, z1,  b, -b, z0,
-    // Left solar array wing (double-sided thickness via subtle ridge)
-    -0.46, 0.24, 0.04,  -1.36, 0.24, -0.02,  -1.36, -0.24, -0.02,
-    -0.46, 0.24, 0.04,  -1.36, -0.24, -0.02, -0.46, -0.24, 0.04,
+    // Left solar array wing
+    -0.33, 0.17, 0.03,  -0.94, 0.17, -0.02,  -0.94, -0.17, -0.02,
+    -0.33, 0.17, 0.03,  -0.94, -0.17, -0.02, -0.33, -0.17, 0.03,
     // Right solar array wing
-    0.46, 0.24, 0.04,    1.36, -0.24, -0.02,  1.36, 0.24, -0.02,
-    0.46, 0.24, 0.04,    0.46, -0.24, 0.04,   1.36, -0.24, -0.02,
+    0.33, 0.17, 0.03,    0.94, -0.17, -0.02,  0.94, 0.17, -0.02,
+    0.33, 0.17, 0.03,    0.33, -0.17, 0.03,   0.94, -0.17, -0.02,
   ]);
   const geo = new BufferGeometry();
   geo.setAttribute("position", new BufferAttribute(vertices, 3));
   geo.computeVertexNormals();
   return geo;
+}
+
+export function computeSatelliteInstanceScale(distToCamera: number, isSelected: boolean): number {
+  if (distToCamera < 0.09) {
+    return 0;
+  }
+  const base = Math.max(0.00065, Math.min(0.0115, distToCamera * 0.0043));
+  return isSelected ? base * 1.65 : base;
 }
 
 function buildOrbitGeometry(): BufferGeometry {
@@ -94,8 +102,10 @@ const satVertex = `
   attribute float aSelected;
   varying float vSelected;
   varying float vShade;
+  varying float vBusMask;
   void main() {
     vSelected = aSelected;
+    vBusMask = 1.0 - smoothstep(0.24, 0.36, abs(position.x));
     vec3 facetWorld = normalize(mat3(instanceMatrix) * normal);
     vec3 facetView = normalize(normalMatrix * facetWorld);
     vShade = 0.68 + 0.32 * max(0.0, dot(facetView, normalize(vec3(0.4, 0.6, 0.7))));
@@ -111,12 +121,14 @@ const satFragment = `
   uniform float uTime;
   varying float vSelected;
   varying float vShade;
+  varying float vBusMask;
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float pulse = 0.88 + 0.12 * sin(uTime * 4.0);
-    vec3 col = mix(uSatelliteColor * vShade, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
-    float alpha = mix(0.86, 1.0, vSelected) * reveal * (0.55 + 0.45 * uTone);
+    vec3 busCol = mix(uSatelliteColor * 0.82, mix(uSatelliteColor, vec3(0.94, 0.99, 1.0), 0.45), vBusMask);
+    vec3 col = mix(busCol * vShade, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
+    float alpha = mix(0.88, 1.0, vSelected) * reveal * (0.55 + 0.45 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -240,7 +252,11 @@ export function LiveSatellitesLayer({
 }): ReactElement | null {
   const meshRef = useRef<InstancedMesh>(null);
   const orbitRef = useRef<ThreeLineSegments>(null);
-  const lastOrbitTargetRef = useRef<{ id: string | null; atMs: number }>({ id: null, atMs: 0 });
+  const lastOrbitTargetRef = useRef<{ id: string | null; atMs: number; ringVertices: number }>({
+    id: null,
+    atMs: 0,
+    ringVertices: 0,
+  });
   const { camera, gl } = useThree();
 
   const { glyphGeo, selectedAttr } = useMemo(() => {
@@ -360,8 +376,16 @@ export function LiveSatellitesLayer({
     const count = store.count;
     mesh.count = count;
 
-    const camDist = scratchCamLocal.copy(camera.position).length();
-    const baseScale = Math.max(0.008, Math.min(0.022, camDist * 0.0055));
+    const spin = spinRef.current;
+    scratchCamLocal.copy(camera.position);
+    if (spin !== null) {
+      spin.updateWorldMatrix(true, false);
+      scratchInvSpin.copy(spin.matrixWorld).invert();
+      scratchCamLocal.applyMatrix4(scratchInvSpin);
+    }
+    const camX = scratchCamLocal.x;
+    const camY = scratchCamLocal.y;
+    const camZ = scratchCamLocal.z;
     const selectedIndex = selectedId === null ? -1 : store.getIndexById(selectedId);
     const matArr = mesh.instanceMatrix.array;
     const selArr = selectedAttr.array;
@@ -370,6 +394,7 @@ export function LiveSatellitesLayer({
       const px = store.posX[i] ?? 0;
       const py = store.posY[i] ?? 0;
       const pz = store.posZ[i] ?? 0;
+      const distToCam = Math.hypot(px - camX, py - camY, pz - camZ);
       scratchUp.set(px, py, pz).normalize();
       // Align forward axis (+Y) along true orbital velocity tangent; solar wings span perpendicular.
       scratchFwd.set(store.velX[i] ?? 0, store.velY[i] ?? 1, store.velZ[i] ?? 0);
@@ -386,7 +411,7 @@ export function LiveSatellitesLayer({
       scratchFwd.crossVectors(scratchUp, scratchRight).normalize();
 
       const isSel = i === selectedIndex;
-      const scale = isSel ? baseScale * 1.7 : baseScale;
+      const scale = computeSatelliteInstanceScale(distToCam, isSel);
       const o = i * 16;
 
       matArr[o] = scratchRight.x * scale;
@@ -420,12 +445,7 @@ export function LiveSatellitesLayer({
     }
     if (selectedId === null || selectedIndex < 0) {
       orbitObj.visible = false;
-      lastOrbitTargetRef.current = { id: null, atMs: 0 };
-      return;
-    }
-    const shouldRebuildOrbit =
-      lastOrbitTargetRef.current.id !== selectedId || nowMs - lastOrbitTargetRef.current.atMs > 4000;
-    if (!shouldRebuildOrbit) {
+      lastOrbitTargetRef.current = { id: null, atMs: 0, ringVertices: 0 };
       return;
     }
     const live = store.getLiveById(selectedId);
@@ -435,48 +455,56 @@ export function LiveSatellitesLayer({
       orbitObj.visible = false;
       return;
     }
-    const pts = sampleSatelliteOrbitPoints(live.element, nowMs, 96);
     const posArr = posAttr.array;
     const alphaArr = alphaAttr.array;
-    let cursor = 0;
-    for (let i = 0; i < pts.length - 1 && cursor + 2 <= MAX_ORBIT_VERTICES - 2; i += 1) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (a === undefined || b === undefined) {
-        continue;
+
+    const shouldRebuildOrbit =
+      lastOrbitTargetRef.current.id !== selectedId || nowMs - lastOrbitTargetRef.current.atMs > 4000;
+    let ringCursor = lastOrbitTargetRef.current.ringVertices;
+    if (shouldRebuildOrbit) {
+      const pts = sampleSatelliteOrbitPoints(live.element, nowMs, 96);
+      ringCursor = 0;
+      for (let i = 0; i < pts.length - 1 && ringCursor + 2 <= MAX_ORBIT_VERTICES - 2; i += 1) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        if (a === undefined || b === undefined) {
+          continue;
+        }
+        const alphaVal = 0.25 + 0.65 * (1 - Math.abs(i / Math.max(1, pts.length - 1) - 0.5) * 2);
+        posArr[ringCursor * 3] = a[0];
+        posArr[ringCursor * 3 + 1] = a[1];
+        posArr[ringCursor * 3 + 2] = a[2];
+        alphaArr[ringCursor] = alphaVal;
+        ringCursor += 1;
+        posArr[ringCursor * 3] = b[0];
+        posArr[ringCursor * 3 + 1] = b[1];
+        posArr[ringCursor * 3 + 2] = b[2];
+        alphaArr[ringCursor] = alphaVal;
+        ringCursor += 1;
       }
-      const alphaVal = 0.25 + 0.65 * (1 - Math.abs(i / Math.max(1, pts.length - 1) - 0.5) * 2);
-      posArr[cursor * 3] = a[0];
-      posArr[cursor * 3 + 1] = a[1];
-      posArr[cursor * 3 + 2] = a[2];
-      alphaArr[cursor] = alphaVal;
-      cursor += 1;
-      posArr[cursor * 3] = b[0];
-      posArr[cursor * 3 + 1] = b[1];
-      posArr[cursor * 3 + 2] = b[2];
-      alphaArr[cursor] = alphaVal;
-      cursor += 1;
+      lastOrbitTargetRef.current = { id: selectedId, atMs: nowMs, ringVertices: ringCursor };
     }
-    // Vertical nadir beam from satellite to sub-satellite surface point (r = 1.001)
+
+    // Update vertical nadir beam at 60 FPS so Follow mode tracks with zero lag.
+    let totalCursor = ringCursor;
     const ground = latLngToLocal(live.latDeg, live.lngDeg, 1.001);
-    if (cursor + 2 <= MAX_ORBIT_VERTICES) {
-      posArr[cursor * 3] = live.localX;
-      posArr[cursor * 3 + 1] = live.localY;
-      posArr[cursor * 3 + 2] = live.localZ;
-      alphaArr[cursor] = 0.9;
-      cursor += 1;
-      posArr[cursor * 3] = ground[0];
-      posArr[cursor * 3 + 1] = ground[1];
-      posArr[cursor * 3 + 2] = ground[2];
-      alphaArr[cursor] = 0.18;
-      cursor += 1;
+    if (totalCursor + 2 <= MAX_ORBIT_VERTICES) {
+      posArr[totalCursor * 3] = live.localX;
+      posArr[totalCursor * 3 + 1] = live.localY;
+      posArr[totalCursor * 3 + 2] = live.localZ;
+      alphaArr[totalCursor] = 0.9;
+      totalCursor += 1;
+      posArr[totalCursor * 3] = ground[0];
+      posArr[totalCursor * 3 + 1] = ground[1];
+      posArr[totalCursor * 3 + 2] = ground[2];
+      alphaArr[totalCursor] = 0.18;
+      totalCursor += 1;
     }
 
     posAttr.needsUpdate = true;
     alphaAttr.needsUpdate = true;
-    orbitGeo.setDrawRange(0, cursor);
-    orbitObj.visible = cursor >= 2;
-    lastOrbitTargetRef.current = { id: selectedId, atMs: nowMs };
+    orbitGeo.setDrawRange(0, totalCursor);
+    orbitObj.visible = totalCursor >= 2;
   });
 
   if (!enabled) {

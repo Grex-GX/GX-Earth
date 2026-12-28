@@ -10,6 +10,7 @@ import type {
   AircraftTelemetry,
   FlightCoverage,
   FlightsApiPayload,
+  FlightsDiagnosticsMeta,
   FlightsSnapshot,
   FlightWireTuple,
 } from "./types";
@@ -29,27 +30,31 @@ const openSkyResponseSchema = z.object({
 });
 
 const adsbLolAircraftSchema = z.object({
-  hex: z.string().optional(),
-  flight: z.string().optional(),
-  lat: z.number().finite().optional(),
-  lon: z.number().finite().optional(),
-  alt_baro: z.union([z.number().finite(), z.string()]).optional(),
-  alt_geom: z.number().finite().optional(),
-  gs: z.number().finite().optional(),
-  track: z.number().finite().optional(),
-  baro_rate: z.number().finite().optional(),
-  geom_rate: z.number().finite().optional(),
-  squawk: z.string().optional(),
-  category: z.string().optional(),
-  seen_pos: z.number().finite().optional(),
-  seen: z.number().finite().optional(),
-  dbFlags: z.number().finite().optional(),
+  hex: z.string().nullable().optional(),
+  flight: z.string().nullable().optional(),
+  lat: z.number().finite().nullable().optional(),
+  lon: z.number().finite().nullable().optional(),
+  alt_baro: z.union([z.number().finite(), z.string()]).nullable().optional(),
+  alt_geom: z.union([z.number().finite(), z.string()]).nullable().optional(),
+  gs: z.number().finite().nullable().optional(),
+  track: z.number().finite().nullable().optional(),
+  baro_rate: z.number().finite().nullable().optional(),
+  geom_rate: z.number().finite().nullable().optional(),
+  squawk: z
+    .union([z.string(), z.number().finite()])
+    .transform(String)
+    .nullable()
+    .optional(),
+  category: z.string().nullable().optional(),
+  seen_pos: z.number().finite().nullable().optional(),
+  seen: z.number().finite().nullable().optional(),
+  dbFlags: z.number().finite().nullable().optional(),
 });
 
 const adsbLolResponseSchema = z.object({
   now: z.number().finite().optional(),
-  ac: z.array(adsbLolAircraftSchema).optional(),
-  aircraft: z.array(adsbLolAircraftSchema).optional(),
+  ac: z.array(z.unknown()).optional(),
+  aircraft: z.array(z.unknown()).optional(),
 });
 
 function cleanCallsign(raw: string): string {
@@ -135,12 +140,16 @@ function isValidLatLng(lat: number, lng: number): boolean {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 }
 
-// Two-stage anti-clustering and density-preserving global sampler:
-// 1. De-overlap inside 0.25 deg x 0.25 deg micro-cells (1 highest-altitude moving aircraft per cell first).
-// 2. Distribute macro quotas across 10 deg x 10 deg cells via sqrt(count) weighting so dense EU/US
+// Three-stage anti-clustering and density-preserving global sampler:
+// 1. Deduplicate identical ICAO24 transponders and exact ~1 km (0.01 deg) duplicate coordinates.
+// 2. De-overlap inside latitude-corrected 0.22 deg (~24 km) spherical micro-cells (max 1 aircraft/cell,
+//    never re-stacking overflow aircraft or airport gate transponders onto occupied terminal cells).
+// 3. Distribute macro quotas across 10 deg x 10 deg cells via sqrt(count) weighting so dense EU/US
 //    corridors stay naturally dense while sparse regions (SA, AF, OC, ATL, PAC) remain visible.
-const MICRO_CELL_DEG = 0.25;
-const MICRO_LNG_BINS = Math.round(360 / MICRO_CELL_DEG);
+const MICRO_CELL_DEG = 0.22;
+const MICRO_LAT_BINS = Math.ceil(180 / MICRO_CELL_DEG) + 1;
+const MICRO_MAX_LNG_BINS = Math.ceil(360 / MICRO_CELL_DEG) + 1;
+const DUP_COORD_SCALE = 100;
 const MACRO_CELL_DEG = 10;
 const MACRO_LAT_BINS = Math.round(180 / MACRO_CELL_DEG);
 const MACRO_LNG_BINS = Math.round(360 / MACRO_CELL_DEG);
@@ -151,41 +160,60 @@ function pickAltitudeScore(item: AircraftTelemetry): number {
   return movingBonus + alt;
 }
 
-type MicroCellSplit = {
-  primary: Array<AircraftTelemetry>;
-  overflow: Array<AircraftTelemetry>;
+function sphericalMicroCellKey(lat: number, lng: number): number {
+  const latBin = Math.max(0, Math.min(MICRO_LAT_BINS - 1, Math.floor((lat + 90) / MICRO_CELL_DEG)));
+  const cosLat = Math.max(0.22, Math.cos((lat * Math.PI) / 180));
+  const lngStep = MICRO_CELL_DEG / cosLat;
+  const normLng = (((lng + 180) % 360) + 360) % 360;
+  const lngBin = Math.max(0, Math.min(MICRO_MAX_LNG_BINS - 1, Math.floor(normLng / lngStep)));
+  return latBin * MICRO_MAX_LNG_BINS + lngBin;
+}
+
+function exactCoordKey(lat: number, lng: number): number {
+  const latGrid = Math.round((lat + 90) * DUP_COORD_SCALE);
+  const lngGrid = Math.round(((((lng + 180) % 360) + 360) % 360) * DUP_COORD_SCALE);
+  return latGrid * 40_000 + lngGrid;
+}
+
+type MicroCellSelection = {
+  selected: Array<AircraftTelemetry>;
+  occupiedCells: Set<number>;
 };
 
-function splitByMicroCell(list: ReadonlyArray<AircraftTelemetry>): MicroCellSplit {
-  const bestByCell = new Map<number, AircraftTelemetry>();
-  const overflow: Array<AircraftTelemetry> = [];
+export type SampledFlightsResult = {
+  flights: Array<AircraftTelemetry>;
+  diagnostics: FlightsDiagnosticsMeta;
+};
 
+export type NormalizedFlightsBatch = {
+  observedAtMs: number;
+  totalTracked: number;
+  flights: Array<AircraftTelemetry>;
+  diagnostics: FlightsDiagnosticsMeta;
+};
+
+function selectBestPerMicroCell(
+  list: ReadonlyArray<AircraftTelemetry>,
+  excludedCells?: ReadonlySet<number>,
+): MicroCellSelection {
+  const bestByCell = new Map<number, AircraftTelemetry>();
   for (let i = 0; i < list.length; i += 1) {
     const item = list[i];
     if (item === undefined) {
       continue;
     }
-    const latBin = Math.max(0, Math.min(Math.round(180 / MICRO_CELL_DEG) - 1, Math.floor((item.lat + 90) / MICRO_CELL_DEG)));
-    const normLng = (((item.lng + 180) % 360) + 360) % 360;
-    const lngBin = Math.max(0, Math.min(MICRO_LNG_BINS - 1, Math.floor(normLng / MICRO_CELL_DEG)));
-    const key = latBin * MICRO_LNG_BINS + lngBin;
-
-    const current = bestByCell.get(key);
-    if (current === undefined) {
-      bestByCell.set(key, item);
+    const key = sphericalMicroCellKey(item.lat, item.lng);
+    if (excludedCells !== undefined && excludedCells.has(key)) {
       continue;
     }
-    if (pickAltitudeScore(item) > pickAltitudeScore(current)) {
+    const current = bestByCell.get(key);
+    if (current === undefined || pickAltitudeScore(item) > pickAltitudeScore(current)) {
       bestByCell.set(key, item);
-      overflow.push(current);
-    } else {
-      overflow.push(item);
     }
   }
-
   return {
-    primary: Array.from(bestByCell.values()),
-    overflow,
+    selected: Array.from(bestByCell.values()),
+    occupiedCells: new Set(bestByCell.keys()),
   };
 }
 
@@ -296,52 +324,89 @@ function selectWithSqrtMacroQuotas(
   return result;
 }
 
-function sampleLayer(
-  list: ReadonlyArray<AircraftTelemetry>,
-  maxCount: number,
-): Array<AircraftTelemetry> {
-  if (maxCount <= 0 || list.length === 0) {
-    return [];
-  }
-  if (list.length <= maxCount) {
-    return [...list];
-  }
-  const { primary, overflow } = splitByMicroCell(list);
-  if (primary.length >= maxCount) {
-    return selectWithSqrtMacroQuotas(primary, maxCount);
-  }
-  const extra = selectWithSqrtMacroQuotas(overflow, maxCount - primary.length);
-  return [...primary, ...extra];
-}
-
-export function sampleFlightsUniformly(
+export function dedupeAndSampleFlights(
   flights: ReadonlyArray<AircraftTelemetry>,
   maxCount: number,
-): Array<AircraftTelemetry> {
-  if (maxCount <= 0) {
-    return [];
+  rawReceivedOverride?: number,
+): SampledFlightsResult {
+  const receivedCount = rawReceivedOverride ?? flights.length;
+  if (maxCount <= 0 || flights.length === 0) {
+    return {
+      flights: [],
+      diagnostics: {
+        receivedCount,
+        uniqueCount: 0,
+        duplicateCoordCount: 0,
+        microCellFilteredCount: 0,
+      },
+    };
   }
-  const airborne: Array<AircraftTelemetry> = [];
-  const grounded: Array<AircraftTelemetry> = [];
+
+  const byIcao = new Map<string, AircraftTelemetry>();
   for (let i = 0; i < flights.length; i += 1) {
     const item = flights[i];
     if (item === undefined) {
       continue;
     }
+    const prev = byIcao.get(item.icao24);
+    if (prev === undefined || item.positionTimeMs >= prev.positionTimeMs) {
+      byIcao.set(item.icao24, item);
+    }
+  }
+
+  const uniqueCount = byIcao.size;
+  const seenCoords = new Map<number, AircraftTelemetry>();
+  let duplicateCoordCount = 0;
+  for (const item of byIcao.values()) {
+    const cKey = exactCoordKey(item.lat, item.lng);
+    const existing = seenCoords.get(cKey);
+    if (existing === undefined) {
+      seenCoords.set(cKey, item);
+      continue;
+    }
+    duplicateCoordCount += 1;
+    if (pickAltitudeScore(item) > pickAltitudeScore(existing)) {
+      seenCoords.set(cKey, item);
+    }
+  }
+
+  const airborne: Array<AircraftTelemetry> = [];
+  const grounded: Array<AircraftTelemetry> = [];
+  for (const item of seenCoords.values()) {
     if (item.onGround) {
       grounded.push(item);
     } else {
       airborne.push(item);
     }
   }
-  if (airborne.length >= maxCount) {
-    return sampleLayer(airborne, maxCount);
+
+  const airDeoverlapped = selectBestPerMicroCell(airborne);
+  let candidates = airDeoverlapped.selected;
+  if (candidates.length < maxCount && grounded.length > 0) {
+    const groundDeoverlapped = selectBestPerMicroCell(grounded, airDeoverlapped.occupiedCells);
+    candidates = [...candidates, ...groundDeoverlapped.selected];
   }
-  const remaining = maxCount - airborne.length;
-  if (grounded.length <= remaining) {
-    return [...airborne, ...grounded];
-  }
-  return [...airborne, ...sampleLayer(grounded, remaining)];
+
+  const microCellFilteredCount = Math.max(0, seenCoords.size - candidates.length);
+  const sampled =
+    candidates.length <= maxCount ? candidates : selectWithSqrtMacroQuotas(candidates, maxCount);
+
+  return {
+    flights: sampled,
+    diagnostics: {
+      receivedCount,
+      uniqueCount,
+      duplicateCoordCount,
+      microCellFilteredCount,
+    },
+  };
+}
+
+export function sampleFlightsUniformly(
+  flights: ReadonlyArray<AircraftTelemetry>,
+  maxCount: number,
+): Array<AircraftTelemetry> {
+  return dedupeAndSampleFlights(flights, maxCount).flights;
 }
 
 type OpenSkyCell = string | number | boolean | null | undefined;
@@ -378,7 +443,7 @@ export function normalizeOpenSkyJson(
   rawJson: string,
   nowMs: number,
   maxFlights: number = MAX_WIRE_FLIGHTS,
-): { observedAtMs: number; totalTracked: number; flights: Array<AircraftTelemetry> } | null {
+): NormalizedFlightsBatch | null {
   let decoded: ReturnType<typeof JSON.parse>;
   try {
     decoded = JSON.parse(rawJson);
@@ -437,18 +502,20 @@ export function normalizeOpenSkyJson(
     });
   }
 
+  const sampled = dedupeAndSampleFlights(accepted, maxFlights, states.length);
   return {
     observedAtMs: Math.trunc(snapshotTimeSec * 1000),
     totalTracked: accepted.length,
-    flights: sampleFlightsUniformly(accepted, maxFlights),
+    flights: sampled.flights,
+    diagnostics: sampled.diagnostics,
   };
 }
 
 export function normalizeAdsbLolJson(
   rawJson: string,
   nowMs: number,
-  options: { isMilitaryFeed?: boolean; maxFlights?: number } = {},
-): { observedAtMs: number; totalTracked: number; flights: Array<AircraftTelemetry> } | null {
+  options: { isMilitaryFeed?: boolean; maxFlights?: number; skipSampling?: boolean } = {},
+): NormalizedFlightsBatch | null {
   let decoded: ReturnType<typeof JSON.parse>;
   try {
     decoded = JSON.parse(rawJson);
@@ -461,6 +528,7 @@ export function normalizeAdsbLolJson(
   }
   const maxFlights = options.maxFlights ?? MAX_WIRE_FLIGHTS;
   const isMilitaryFeed = options.isMilitaryFeed ?? false;
+  const skipSampling = options.skipSampling ?? false;
   const nowField = parsed.data.now;
   const observedAtMs =
     nowField === undefined
@@ -468,27 +536,28 @@ export function normalizeAdsbLolJson(
       : nowField > 1e12
         ? Math.trunc(nowField)
         : Math.trunc(nowField * 1000);
-  const aircraft = parsed.data.ac ?? parsed.data.aircraft ?? [];
+  const rawList = parsed.data.ac ?? parsed.data.aircraft ?? [];
   const accepted: Array<AircraftTelemetry> = [];
 
-  for (let i = 0; i < aircraft.length; i += 1) {
-    const item = aircraft[i];
-    if (item === undefined) {
+  for (let i = 0; i < rawList.length; i += 1) {
+    const parsedItem = adsbLolAircraftSchema.safeParse(rawList[i]);
+    if (!parsedItem.success) {
       continue;
     }
+    const item = parsedItem.data;
     const icao24 = (item.hex ?? "").trim().toLowerCase();
     if (!ICAO24_PATTERN.test(icao24)) {
       continue;
     }
-    const lat = item.lat;
-    const lng = item.lon;
+    const lat = item.lat ?? undefined;
+    const lng = item.lon ?? undefined;
     if (lat === undefined || lng === undefined || !isValidLatLng(lat, lng)) {
       continue;
     }
     const onGround =
       isStringCell(item.alt_baro) && item.alt_baro.trim().toLowerCase() === "ground";
     const baroFeet = isFiniteNumberCell(item.alt_baro) ? item.alt_baro : null;
-    const geomFeet = item.alt_geom ?? null;
+    const geomFeet = isFiniteNumberCell(item.alt_geom) ? item.alt_geom : null;
     const bestFeet = geomFeet ?? baroFeet;
     const altitudeM =
       bestFeet === null
@@ -496,10 +565,11 @@ export function normalizeAdsbLolJson(
           ? 0
           : null
         : Math.max(-500, Math.min(35_000, Math.round(bestFeet * FEET_TO_METERS)));
+    const gsKnots = item.gs ?? null;
     const speedMps =
-      item.gs === undefined
+      gsKnots === null
         ? null
-        : Math.max(0, Math.min(1200, Math.round(item.gs * KNOTS_TO_MPS * 10) / 10));
+        : Math.max(0, Math.min(1200, Math.round(gsKnots * KNOTS_TO_MPS * 10) / 10));
     const headingDeg = normalizeHeading(item.track ?? null);
     const rawRateFpm = item.geom_rate ?? item.baro_rate ?? null;
     const verticalRateMps = rawRateFpm === null ? null : round1(rawRateFpm * FPM_TO_MPS);
@@ -507,6 +577,7 @@ export function normalizeAdsbLolJson(
     const posTimeMs = Math.max(0, Math.trunc(observedAtMs - seenAgeSec * 1000));
     const dbFlags = item.dbFlags ?? 0;
     const isMilitary = isMilitaryFeed || (dbFlags & 1) === 1;
+    const rawSquawk = item.squawk ?? "";
 
     accepted.push({
       icao24,
@@ -520,15 +591,31 @@ export function normalizeAdsbLolJson(
       verticalRateMps,
       onGround,
       category: classifyAdsbEmitter(item.category ?? "", onGround, isMilitary),
-      squawk: cleanSquawk(item.squawk ?? ""),
+      squawk: cleanSquawk(rawSquawk),
       positionTimeMs: posTimeMs,
     });
   }
 
+  if (skipSampling) {
+    return {
+      observedAtMs,
+      totalTracked: accepted.length,
+      flights: accepted,
+      diagnostics: {
+        receivedCount: rawList.length,
+        uniqueCount: accepted.length,
+        duplicateCoordCount: 0,
+        microCellFilteredCount: 0,
+      },
+    };
+  }
+
+  const sampled = dedupeAndSampleFlights(accepted, maxFlights, rawList.length);
   return {
     observedAtMs,
     totalTracked: accepted.length,
-    flights: sampleFlightsUniformly(accepted, maxFlights),
+    flights: sampled.flights,
+    diagnostics: sampled.diagnostics,
   };
 }
 
@@ -540,6 +627,7 @@ export function encodeFlightsPayload(params: {
   totalTracked: number;
   staleReason: string | null;
   flights: ReadonlyArray<AircraftTelemetry>;
+  diagnostics?: FlightsDiagnosticsMeta | undefined;
 }): FlightsApiPayload {
   const wire: Array<FlightWireTuple> = params.flights.map((f) => [
     f.icao24,
@@ -565,6 +653,7 @@ export function encodeFlightsPayload(params: {
     totalTracked: Math.max(0, Math.trunc(params.totalTracked)),
     staleReason: params.staleReason,
     flights: wire,
+    diagnostics: params.diagnostics,
   };
 }
 
@@ -603,5 +692,6 @@ export function decodeFlightsPayload(rawJson: string): FlightsSnapshot | null {
     totalTracked: data.totalTracked,
     staleReason: data.staleReason,
     flights,
+    diagnostics: data.diagnostics,
   };
 }

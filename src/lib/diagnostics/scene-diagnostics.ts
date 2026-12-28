@@ -1,3 +1,21 @@
+export type AircraftRegionSnapshot = {
+  na: number;
+  eu: number;
+  asia: number;
+  me: number;
+  sa: number;
+  af: number;
+  oc: number;
+  ocean: number;
+};
+
+export type SatelliteRegimeSnapshot = {
+  leo: number;
+  meo: number;
+  geo: number;
+  heo: number;
+};
+
 export type SceneDiagnostics = {
   fps: number;
   frameTimeMs: number;
@@ -13,6 +31,20 @@ export type SceneDiagnostics = {
   instancedSatellites: number;
   instancedRockets: number;
   cableSegments: number;
+  aircraftReceived: number;
+  aircraftUnique: number;
+  aircraftDupCoords: number;
+  aircraftMicroFiltered: number;
+  aircraftOverlaps: number;
+  aircraftStepMs: number;
+  aircraftRegions: AircraftRegionSnapshot;
+  satellitesReceived: number;
+  satellitesUniqueIds: number;
+  satellitesFiltered: number;
+  satellitesDupPositions: number;
+  satellitesOverlapPairs: number;
+  satellitesPropagationMs: number;
+  satelliteRegimes: SatelliteRegimeSnapshot;
 };
 
 export type SceneDiagnosticsRef = {
@@ -35,6 +67,20 @@ export function createSceneDiagnostics(): SceneDiagnostics {
     instancedSatellites: 0,
     instancedRockets: 0,
     cableSegments: 0,
+    aircraftReceived: 0,
+    aircraftUnique: 0,
+    aircraftDupCoords: 0,
+    aircraftMicroFiltered: 0,
+    aircraftOverlaps: 0,
+    aircraftStepMs: 0,
+    aircraftRegions: { na: 0, eu: 0, asia: 0, me: 0, sa: 0, af: 0, oc: 0, ocean: 0 },
+    satellitesReceived: 0,
+    satellitesUniqueIds: 0,
+    satellitesFiltered: 0,
+    satellitesDupPositions: 0,
+    satellitesOverlapPairs: 0,
+    satellitesPropagationMs: 0,
+    satelliteRegimes: { leo: 0, meo: 0, geo: 0, heo: 0 },
   };
 }
 

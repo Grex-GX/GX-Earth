@@ -12,12 +12,60 @@ export const HASH_LNG_BINS = 180;
 export const HASH_CELL_COUNT = HASH_LAT_BINS * HASH_LNG_BINS;
 const TRAIL_MAX_POINTS = 40;
 
+export type FlightRegionBreakdown = {
+  na: number;
+  eu: number;
+  asia: number;
+  me: number;
+  sa: number;
+  af: number;
+  oc: number;
+  ocean: number;
+};
+
+export function classifyFlightRegion(
+  lat: number,
+  lng: number,
+): keyof FlightRegionBreakdown {
+  if (lat >= 35 && lat <= 72 && lng >= -11 && lng <= 40) {
+    return "eu";
+  }
+  if (lat >= 12 && lat <= 42 && lng > 32 && lng <= 63) {
+    return "me";
+  }
+  if (
+    (lat >= 12 && lat <= 72 && lng >= -130 && lng <= -52) ||
+    (lat >= 54 && lat <= 72 && lng >= -168 && lng < -130)
+  ) {
+    return "na";
+  }
+  if (lat >= -58 && lat < 12 && lng >= -84 && lng <= -33) {
+    return "sa";
+  }
+  if (lat >= -36 && lat < 35 && lng >= -19 && lng <= 52) {
+    return "af";
+  }
+  if (
+    (lat >= -11 && lat <= 75 && lng > 63 && lng <= 155) ||
+    (lat > 42 && lat <= 75 && lng > 40 && lng <= 63)
+  ) {
+    return "asia";
+  }
+  if (lat >= -50 && lat < -11 && lng >= 110 && lng <= 180) {
+    return "oc";
+  }
+  return "ocean";
+}
+
 export type TrailSample = {
   latDeg: number;
   lngDeg: number;
   altitudeM: number | null;
   atMs: number;
 };
+
+const OVERLAP_DIAG_DEG = 0.2;
+const OVERLAP_DIAG_LNG_BINS = Math.round(360 / OVERLAP_DIAG_DEG);
 
 // Zero-React-re-render typed storage for live aircraft.
 // React only reads metadata for the single selected aircraft; Three.js reads Float32Arrays in useFrame.
@@ -27,6 +75,24 @@ export class FlightBufferStore {
   public visibleCount = 0;
   public observedAtMs = 0;
   public version = 0;
+
+  // Live pipeline & spatial overlap diagnostics (updated at 1 Hz with zero heap churn).
+  public receivedCount = 0;
+  public uniqueCount = 0;
+  public duplicateCoordCount = 0;
+  public microCellFilteredCount = 0;
+  public renderedOverlapCount = 0;
+  public stepTimeMs = 0;
+  public readonly regionCounts: FlightRegionBreakdown = {
+    na: 0,
+    eu: 0,
+    asia: 0,
+    me: 0,
+    sa: 0,
+    af: 0,
+    oc: 0,
+    ocean: 0,
+  };
 
   // Packed local positions & orthonormal tangent vectors in HoloEarth `spin` space.
   public readonly posX: Float32Array;
@@ -52,6 +118,7 @@ export class FlightBufferStore {
   private flights: Array<AircraftTelemetry> = [];
   private readonly byIcao = new Map<string, number>();
   private readonly trails = new Map<string, Array<TrailSample>>();
+  private readonly diagCellSet = new Set<number>();
   private lastHashRebuildMs = 0;
 
   public constructor(maxCapacity: number = MAX_WIRE_FLIGHTS) {
@@ -80,8 +147,23 @@ export class FlightBufferStore {
   public clear(): void {
     this.count = 0;
     this.visibleCount = 0;
+    this.receivedCount = 0;
+    this.uniqueCount = 0;
+    this.duplicateCoordCount = 0;
+    this.microCellFilteredCount = 0;
+    this.renderedOverlapCount = 0;
+    this.stepTimeMs = 0;
+    this.regionCounts.na = 0;
+    this.regionCounts.eu = 0;
+    this.regionCounts.asia = 0;
+    this.regionCounts.me = 0;
+    this.regionCounts.sa = 0;
+    this.regionCounts.af = 0;
+    this.regionCounts.oc = 0;
+    this.regionCounts.ocean = 0;
     this.flights = [];
     this.byIcao.clear();
+    this.diagCellSet.clear();
     this.hashHead.fill(-1);
     this.version += 1;
   }
@@ -92,6 +174,11 @@ export class FlightBufferStore {
     this.flights = incoming.slice(0, limit);
     this.count = limit;
     this.observedAtMs = snapshot.observedAtMs;
+    const meta = snapshot.diagnostics;
+    this.receivedCount = meta?.receivedCount ?? snapshot.totalTracked;
+    this.uniqueCount = meta?.uniqueCount ?? snapshot.totalTracked;
+    this.duplicateCoordCount = meta?.duplicateCoordCount ?? 0;
+    this.microCellFilteredCount = meta?.microCellFilteredCount ?? 0;
     this.byIcao.clear();
 
     const activeIds = new Set<string>();
@@ -142,11 +229,22 @@ export class FlightBufferStore {
   }
 
   public stepFrame(nowMs: number, maxVisible: number, forceHash = false): void {
+    const tStart = performance.now();
     const activeLimit = Math.min(this.count, Math.max(0, maxVisible));
     this.visibleCount = activeLimit;
     const shouldRebuildHash = forceHash || nowMs - this.lastHashRebuildMs >= 1000;
     if (shouldRebuildHash) {
       this.hashHead.fill(-1);
+      this.diagCellSet.clear();
+      this.renderedOverlapCount = 0;
+      this.regionCounts.na = 0;
+      this.regionCounts.eu = 0;
+      this.regionCounts.asia = 0;
+      this.regionCounts.me = 0;
+      this.regionCounts.sa = 0;
+      this.regionCounts.af = 0;
+      this.regionCounts.oc = 0;
+      this.regionCounts.ocean = 0;
       this.lastHashRebuildMs = nowMs;
     }
 
@@ -195,8 +293,22 @@ export class FlightBufferStore {
         const cell = latLngToHashCell(projected.latDeg, projected.lngDeg);
         this.hashNext[i] = this.hashHead[cell] ?? -1;
         this.hashHead[cell] = i;
+
+        const region = classifyFlightRegion(projected.latDeg, projected.lngDeg);
+        this.regionCounts[region] += 1;
+
+        const oLat = Math.floor((projected.latDeg + 90) / OVERLAP_DIAG_DEG);
+        const normLng = (((projected.lngDeg + 180) % 360) + 360) % 360;
+        const oLng = Math.floor(normLng / OVERLAP_DIAG_DEG);
+        const oKey = oLat * OVERLAP_DIAG_LNG_BINS + oLng;
+        if (this.diagCellSet.has(oKey)) {
+          this.renderedOverlapCount += 1;
+        } else {
+          this.diagCellSet.add(oKey);
+        }
       }
     }
+    this.stepTimeMs = Math.round((performance.now() - tStart) * 100) / 100;
   }
 
   public getFlightAt(index: number): AircraftTelemetry | null {

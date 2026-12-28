@@ -151,7 +151,12 @@ export function DeveloperPanel({
       return () => {};
     }
     const sync = (): void => {
-      setDiag({ ...diagnosticsRef.current });
+      const cur = diagnosticsRef.current;
+      setDiag({
+        ...cur,
+        aircraftRegions: { ...cur.aircraftRegions },
+        satelliteRegimes: { ...cur.satelliteRegimes },
+      });
       setMemory(readMemoryUsageMb());
     };
     sync();
@@ -262,6 +267,64 @@ export function DeveloperPanel({
               label={`${t.layers.cables} (${settings.dataMode.toUpperCase()})`}
               value={`${String(cables.count)} / ${String(cables.generatedCount)}`}
             />
+          </div>
+        </div>
+
+        <div
+          data-testid="dev-aircraft-diagnostics"
+          className="mt-2.5 space-y-1.5 border-t border-hud/12 pt-2"
+        >
+          <p className="hud-label text-[0.5rem]">{t.developer.aircraftDiagSection}</p>
+          <div className="grid grid-cols-3 gap-1.5">
+            <Metric
+              label={t.developer.pipelineCounts}
+              value={`${String(diag.aircraftReceived)}/${String(diag.aircraftUnique)}/${String(diag.instancedAircraft)}`}
+            />
+            <Metric
+              label={t.developer.dupAndOverlaps}
+              value={`${String(diag.aircraftDupCoords)}/${String(diag.aircraftMicroFiltered)}/${String(diag.aircraftOverlaps)}`}
+            />
+            <Metric
+              label={t.developer.updateCpuAndRtt}
+              value={`${diag.aircraftStepMs.toFixed(2)}ms/${flights.responseTimeMs === null ? "—" : `${String(flights.responseTimeMs)}ms`}`}
+            />
+          </div>
+          <div className="rounded-lg border border-hud/10 bg-space/40 px-2 py-1 font-mono text-[0.48rem]">
+            <p className="uppercase tracking-wider text-muted-foreground">
+              {t.developer.regionalDistribution}
+            </p>
+            <p translate="no" className="notranslate mt-0.5 text-[0.54rem] text-foreground/90">
+              {`NA:${String(diag.aircraftRegions.na)} EU:${String(diag.aircraftRegions.eu)} AS:${String(diag.aircraftRegions.asia)} ME:${String(diag.aircraftRegions.me)} SA:${String(diag.aircraftRegions.sa)} AF:${String(diag.aircraftRegions.af)} OC:${String(diag.aircraftRegions.oc)} OCN:${String(diag.aircraftRegions.ocean)}`}
+            </p>
+          </div>
+        </div>
+
+        <div
+          data-testid="dev-satellite-diagnostics"
+          className="mt-2.5 space-y-1.5 border-t border-hud/12 pt-2"
+        >
+          <p className="hud-label text-[0.5rem]">{t.developer.satelliteDiagSection}</p>
+          <div className="grid grid-cols-3 gap-1.5">
+            <Metric
+              label={t.developer.pipelineCounts}
+              value={`${String(diag.satellitesReceived)}/${String(diag.satellitesUniqueIds)}/${String(diag.instancedSatellites)}`}
+            />
+            <Metric
+              label={t.developer.dupAndOverlaps}
+              value={`${String(diag.satellitesDupPositions)}/${String(diag.satellitesFiltered)}/${String(diag.satellitesOverlapPairs)}`}
+            />
+            <Metric
+              label={t.developer.updateCpuAndRtt}
+              value={`${diag.satellitesPropagationMs.toFixed(2)}ms/${satellites.responseTimeMs === null ? "—" : `${String(satellites.responseTimeMs)}ms`}`}
+            />
+          </div>
+          <div className="rounded-lg border border-hud/10 bg-space/40 px-2 py-1 font-mono text-[0.48rem]">
+            <p className="uppercase tracking-wider text-muted-foreground">
+              {t.developer.orbitalRegimes}
+            </p>
+            <p translate="no" className="notranslate mt-0.5 text-[0.54rem] text-foreground/90">
+              {`LEO:${String(diag.satelliteRegimes.leo)} MEO:${String(diag.satelliteRegimes.meo)} GEO:${String(diag.satelliteRegimes.geo)} HEO:${String(diag.satelliteRegimes.heo)}`}
+            </p>
           </div>
         </div>
 

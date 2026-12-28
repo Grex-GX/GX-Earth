@@ -72,6 +72,15 @@ export const satelliteWireTupleSchema = z.tuple([
   z.number().min(0).max(360),
 ]);
 
+export const satellitesDiagnosticsMetaSchema = z.object({
+  receivedCount: z.number().int().min(0),
+  uniqueIdCount: z.number().int().min(0),
+  dockedFilteredCount: z.number().int().min(0),
+  colocatedFilteredCount: z.number().int().min(0),
+});
+
+export type SatellitesDiagnosticsMeta = z.infer<typeof satellitesDiagnosticsMetaSchema>;
+
 export const satellitesApiPayloadSchema = z.object({
   v: z.literal(1),
   provider: z.literal("celestrak"),
@@ -80,6 +89,7 @@ export const satellitesApiPayloadSchema = z.object({
   totalTracked: z.number().int().min(0),
   staleReason: z.string().nullable(),
   satellites: z.array(satelliteWireTupleSchema),
+  diagnostics: satellitesDiagnosticsMetaSchema.optional(),
 });
 
 export type SatellitesApiPayload = z.infer<typeof satellitesApiPayloadSchema>;
@@ -91,6 +101,7 @@ export type SatellitesSnapshot = {
   totalTracked: number;
   staleReason: string | null;
   satellites: Array<SatelliteElement>;
+  diagnostics?: SatellitesDiagnosticsMeta | undefined;
 };
 
 export function satClassToIndex(satClass: SatelliteClass): number {

@@ -69,6 +69,15 @@ export const flightWireTupleSchema = z.tuple([
   z.number().int().min(0),
 ]);
 
+export const flightsDiagnosticsMetaSchema = z.object({
+  receivedCount: z.number().int().min(0),
+  uniqueCount: z.number().int().min(0),
+  duplicateCoordCount: z.number().int().min(0),
+  microCellFilteredCount: z.number().int().min(0),
+});
+
+export type FlightsDiagnosticsMeta = z.infer<typeof flightsDiagnosticsMetaSchema>;
+
 export const flightsApiPayloadSchema = z.object({
   v: z.literal(1),
   provider: z.enum(["opensky", "adsb-lol"]),
@@ -78,6 +87,7 @@ export const flightsApiPayloadSchema = z.object({
   totalTracked: z.number().int().min(0),
   staleReason: z.string().nullable(),
   flights: z.array(flightWireTupleSchema),
+  diagnostics: flightsDiagnosticsMetaSchema.optional(),
 });
 
 export type FlightsApiPayload = z.infer<typeof flightsApiPayloadSchema>;
@@ -90,6 +100,7 @@ export type FlightsSnapshot = {
   totalTracked: number;
   staleReason: string | null;
   flights: Array<AircraftTelemetry>;
+  diagnostics?: FlightsDiagnosticsMeta | undefined;
 };
 
 export function categoryToIndex(category: AircraftCategory): number {

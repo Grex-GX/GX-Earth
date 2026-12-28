@@ -8,6 +8,7 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   InstancedBufferAttribute,
+  Matrix4,
   NormalBlending,
   Vector3,
 } from "three";
@@ -236,14 +237,14 @@ const trailFragment = `
   }
 `;
 
-// Volumetric 3D swept delta dart (dorsal spine + ventral keel + swept wings), pointing +Y, radial +Z.
+// Volumetric 3D swept delta dart (dorsal spine + ventral keel + crisp swept wings), pointing +Y, radial +Z.
 function buildChevronGeometry(): BufferGeometry {
-  const nose = [0, 1.05, 0.04] as const;
-  const ridge = [0, -0.22, 0.28] as const;
-  const keel = [0, -0.28, -0.08] as const;
-  const tail = [0, -0.44, 0.02] as const;
-  const wingL = [-0.72, -0.78, -0.02] as const;
-  const wingR = [0.72, -0.78, -0.02] as const;
+  const nose = [0, 0.95, 0.04] as const;
+  const ridge = [0, -0.18, 0.24] as const;
+  const keel = [0, -0.24, -0.07] as const;
+  const tail = [0, -0.36, 0.02] as const;
+  const wingL = [-0.54, -0.68, -0.02] as const;
+  const wingR = [0.54, -0.68, -0.02] as const;
 
   const vertices = new Float32Array([
     // Upper left wing facet
@@ -269,6 +270,12 @@ function buildChevronGeometry(): BufferGeometry {
   return geo;
 }
 
+export function computeAircraftInstanceScale(distToCamera: number, isSelected: boolean): number {
+  const safeDist = Math.max(0.12, distToCamera);
+  const base = Math.max(0.00075, Math.min(0.0105, safeDist * 0.0044));
+  return isSelected ? base * 1.65 : base;
+}
+
 function buildTrailGeometry(): BufferGeometry {
   const geo = new BufferGeometry();
   const pos = new BufferAttribute(new Float32Array(MAX_TRAIL_VERTICES * 3), 3);
@@ -282,6 +289,7 @@ function buildTrailGeometry(): BufferGeometry {
 }
 
 const scratchCamLocal = new Vector3();
+const scratchInvSpin = new Matrix4();
 
 export function LiveAircraftLayer({
   enabled,
@@ -535,16 +543,28 @@ export function LiveAircraftLayer({
     const visible = store.visibleCount;
     mesh.count = visible;
 
-    const camDist = scratchCamLocal.copy(camera.position).length();
-    const baseScale = Math.max(0.0055, Math.min(0.017, camDist * 0.0046));
+    const spin = spinRef.current;
+    scratchCamLocal.copy(camera.position);
+    if (spin !== null) {
+      spin.updateWorldMatrix(true, false);
+      scratchInvSpin.copy(spin.matrixWorld).invert();
+      scratchCamLocal.applyMatrix4(scratchInvSpin);
+    }
+    const camX = scratchCamLocal.x;
+    const camY = scratchCamLocal.y;
+    const camZ = scratchCamLocal.z;
     const selectedIndex = selectedIcao === null ? -1 : store.getIndexByIcao(selectedIcao);
 
     const matrixArray = mesh.instanceMatrix.array;
     const selectedArray = selectedAttr.array;
 
     for (let i = 0; i < visible; i += 1) {
+      const px = store.posX[i] ?? 0;
+      const py = store.posY[i] ?? 0;
+      const pz = store.posZ[i] ?? 0;
+      const distToCam = Math.hypot(px - camX, py - camY, pz - camZ);
       const isSelected = i === selectedIndex;
-      const scale = isSelected ? baseScale * 1.65 : baseScale;
+      const scale = computeAircraftInstanceScale(distToCam, isSelected);
       const baseOffset = i * 16;
 
       const rx = (store.rightX[i] ?? 1) * scale;
@@ -574,9 +594,9 @@ export function LiveAircraftLayer({
       matrixArray[baseOffset + 10] = uz;
       matrixArray[baseOffset + 11] = 0;
 
-      matrixArray[baseOffset + 12] = store.posX[i] ?? 0;
-      matrixArray[baseOffset + 13] = store.posY[i] ?? 0;
-      matrixArray[baseOffset + 14] = store.posZ[i] ?? 0;
+      matrixArray[baseOffset + 12] = px;
+      matrixArray[baseOffset + 13] = py;
+      matrixArray[baseOffset + 14] = pz;
       matrixArray[baseOffset + 15] = 1;
 
       selectedArray[i] = isSelected ? 1 : 0;
@@ -595,7 +615,6 @@ export function LiveAircraftLayer({
     const nowPerf = performance.now();
     if (gesture.enabled && nowPerf - reticleLastSampleRef.current >= RETICLE_SAMPLE_MS) {
       reticleLastSampleRef.current = nowPerf;
-      const spin = spinRef.current;
       if (spin !== null && isPerspectiveCamera(camera) && visible > 0) {
         const hit = pickFlightFromNdc({
           ndcX: 0,

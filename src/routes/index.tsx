@@ -120,11 +120,14 @@ function Index() {
   const makeSatelliteFocus = useCallback(
     (noradId: string, focusMode: "focus" | "follow"): CameraFocusCommand => {
       focusSeqRef.current += 1;
+      const live = satellites.store.getLiveById(noradId);
+      const targetDistance =
+        live === null ? 2.05 : Math.min(2.35, Math.max(1.76, live.shellRadius + 0.72));
       return {
         entityId: `sat:${noradId}`,
         getLocalPosition: () => satellites.store.getLocalPositionById(noradId),
         mode: focusMode,
-        distance: 2.05,
+        distance: targetDistance,
         seq: focusSeqRef.current,
       };
     },
