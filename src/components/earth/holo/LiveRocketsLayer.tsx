@@ -79,12 +79,15 @@ function buildRocketGlyph(): BufferGeometry {
 const rocketVertex = `
   attribute float aSelected;
   attribute float aActive;
+  attribute float aUpcoming;
   varying float vSelected;
   varying float vActive;
+  varying float vUpcoming;
   varying float vShade;
   void main() {
     vSelected = aSelected;
     vActive = aActive;
+    vUpcoming = aUpcoming;
     vec3 facetWorld = normalize(mat3(instanceMatrix) * normal);
     vec3 facetView = normalize(normalMatrix * facetWorld);
     vShade = 0.65 + 0.35 * max(0.0, dot(facetView, normalize(vec3(0.4, 0.6, 0.7))));
@@ -100,15 +103,20 @@ const rocketFragment = `
   uniform float uTime;
   varying float vSelected;
   varying float vActive;
+  varying float vUpcoming;
   varying float vShade;
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float pulse = 0.86 + 0.14 * sin(uTime * 5.5);
-    vec3 idleCol = mix(uRocketColor * 0.72, vec3(0.45, 0.85, 1.0), 0.35);
-    vec3 baseCol = mix(idleCol, uRocketColor, vActive) * vShade;
+    vec3 historicalCol = vec3(0.42, 0.72, 0.92);
+    vec3 upcomingCol = mix(uRocketColor, vec3(0.35, 0.9, 1.0), 0.38);
+    vec3 baseCol = mix(historicalCol, upcomingCol, vUpcoming);
+    baseCol = mix(baseCol, uRocketColor, vActive) * vShade;
     vec3 col = mix(baseCol, vec3(1.0, 0.98, 0.92) * pulse, vSelected);
-    float alpha = mix(0.88, 1.0, max(vSelected, vActive)) * reveal * (0.55 + 0.45 * uTone);
+    float roleAlpha = mix(0.62, 0.92, vUpcoming);
+    roleAlpha = mix(roleAlpha, 1.0, max(vActive, vSelected));
+    float alpha = roleAlpha * reveal * (0.55 + 0.45 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -176,18 +184,21 @@ export function LiveRocketsLayer({
   const livePosRef = useRef<Array<readonly [number, number, number]>>([]);
   const { camera, gl } = useThree();
 
-  const { glyphGeo, selectedAttr, activeAttr } = useMemo(() => {
+  const { glyphGeo, selectedAttr, activeAttr, upcomingAttr } = useMemo(() => {
     const geo = buildRocketGlyph();
     const sel = new InstancedBufferAttribute(new Float32Array(MAX_LAUNCHES), 1);
     sel.setUsage(DynamicDrawUsage);
     const act = new InstancedBufferAttribute(new Float32Array(MAX_LAUNCHES), 1);
     act.setUsage(DynamicDrawUsage);
+    const upc = new InstancedBufferAttribute(new Float32Array(MAX_LAUNCHES), 1);
+    upc.setUsage(DynamicDrawUsage);
     geo.setAttribute("aSelected", sel);
     geo.setAttribute("aActive", act);
-    return { glyphGeo: geo, selectedAttr: sel, activeAttr: act };
+    geo.setAttribute("aUpcoming", upc);
+    return { glyphGeo: geo, selectedAttr: sel, activeAttr: act, upcomingAttr: upc };
   }, []);
 
-  // Build static trajectory arcs geometry whenever launches or selection changes.
+  // Draw ascent arcs only for active/simulated flights or the currently selected launch.
   const arcsGeo = useMemo(() => {
     const capped = launches.slice(0, MAX_LAUNCHES);
     const totalVerts = capped.length * ARC_SEGMENTS * 2;
@@ -201,11 +212,13 @@ export function LiveRocketsLayer({
       if (launch === undefined) {
         continue;
       }
+      const isSelected = launch.id === selectedId;
+      const isFlying = launch.eventKind === "active" || launch.eventKind === "simulated";
+      if (!isSelected && !isFlying) {
+        continue;
+      }
       const pts = sampleLaunchTrajectory(launch, ARC_SEGMENTS);
-      const isHi =
-        launch.id === selectedId || launch.eventKind === "active" || launch.eventKind === "simulated"
-          ? 1
-          : 0;
+      const isHi = isSelected || isFlying ? 1 : 0;
       for (let s = 0; s < pts.length - 1; s += 1) {
         const a = pts[s];
         const b = pts[s + 1];
@@ -338,7 +351,7 @@ export function LiveRocketsLayer({
       const tEarth = disc >= 0 ? -b - Math.sqrt(disc) : null;
       const pxPerRad = rect.height / (2 * Math.tan(((camera.fov * 0.5) * Math.PI) / 180));
 
-      let bestPx = downPointerType === "touch" ? 26 : 18;
+      let bestPx = downPointerType === "touch" ? 28 : 22;
       let bestId: string | null = null;
       const positions = livePosRef.current;
       const capped = launches.slice(0, MAX_LAUNCHES);
@@ -392,6 +405,7 @@ export function LiveRocketsLayer({
     const matArr = mesh.instanceMatrix.array;
     const selArr = selectedAttr.array;
     const actArr = activeAttr.array;
+    const upcArr = upcomingAttr.array;
     const nextPositions: Array<readonly [number, number, number]> = [];
 
     for (let i = 0; i < capped.length; i += 1) {
@@ -415,7 +429,14 @@ export function LiveRocketsLayer({
       scratchFwd.crossVectors(scratchUp, scratchRight).normalize();
 
       const isSel = launch.id === selectedId;
-      const scale = isSel ? baseScale * 1.6 : flight.isInFlight ? baseScale * 1.2 : baseScale * 0.9;
+      const isUpcoming = launch.eventKind === "upcoming";
+      const scale = isSel
+        ? baseScale * 1.65
+        : flight.isInFlight
+          ? baseScale * 1.3
+          : isUpcoming
+            ? baseScale * 1.15
+            : baseScale * 0.85;
       const o = i * 16;
 
       matArr[o] = scratchRight.x * scale;
@@ -441,12 +462,14 @@ export function LiveRocketsLayer({
 
       selArr[i] = isSel ? 1 : 0;
       actArr[i] = flight.isInFlight ? 1 : 0;
+      upcArr[i] = isUpcoming ? 1 : 0;
     }
 
     livePosRef.current = nextPositions;
     mesh.instanceMatrix.needsUpdate = true;
     selectedAttr.needsUpdate = true;
     activeAttr.needsUpdate = true;
+    upcomingAttr.needsUpdate = true;
   });
 
   if (!enabled) {

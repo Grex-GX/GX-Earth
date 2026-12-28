@@ -2,7 +2,11 @@ import { z } from "zod";
 
 export type LaunchEventKind = "active" | "upcoming" | "historical" | "simulated";
 
-export type LaunchFeedProvider = "launch-library-2" | "demo";
+export type LaunchFeedProvider =
+  | "launch-library-2"
+  | "launch-library-2-dev"
+  | "rocketlaunch-live"
+  | "demo";
 
 export type LaunchFeedFreshness = "live" | "stale" | "offline" | "demo";
 
@@ -44,7 +48,7 @@ export const rocketLaunchSchema = z.object({
 
 export const launchesApiPayloadSchema = z.object({
   v: z.literal(1),
-  provider: z.literal("launch-library-2"),
+  provider: z.enum(["launch-library-2", "launch-library-2-dev", "rocketlaunch-live"]),
   freshness: z.enum(["live", "stale"]),
   observedAtMs: z.number().int().min(0),
   staleReason: z.string().nullable(),

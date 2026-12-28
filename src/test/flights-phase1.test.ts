@@ -439,6 +439,60 @@ describe("Cloudflare Worker /api/flights gateway", () => {
     expect(decoded?.coverage).toBe("global");
     expect(decoded?.flights.length).toBe(2);
   });
+
+  it("supports progressive ?stage=fast (Wave 1) followed by ?stage=full (Wave 2 merge) with <=5 sockets/wave", async () => {
+    const clockMs = 1_760_000_000_000;
+    let activeSockets = 0;
+    let peakSockets = 0;
+    const fakeFetch: typeof fetch = (input) => {
+      activeSockets += 1;
+      peakSockets = Math.max(peakSockets, activeSockets);
+      try {
+        const url = extractFetchUrl(input);
+        if (url.includes("opensky-network.org")) {
+          return Promise.resolve(new Response("busy", { status: 429 }));
+        }
+        if (url.includes("/v2/point/51.5/-0.1/")) {
+          return Promise.resolve(
+            Response.json({
+              now: Math.floor(clockMs / 1000),
+              ac: [{ hex: "400001", flight: "BAW1", lat: 51.5, lon: -0.1, alt_baro: 34_000, gs: 460, track: 90 }],
+            }),
+          );
+        }
+        if (url.includes("/v2/point/-23.5/-46.6/")) {
+          return Promise.resolve(
+            Response.json({
+              now: Math.floor(clockMs / 1000),
+              ac: [{ hex: "e40002", flight: "TAM2", lat: -23.5, lon: -46.6, alt_baro: 36_000, gs: 470, track: 180 }],
+            }),
+          );
+        }
+        return Promise.resolve(new Response("not found", { status: 404 }));
+      } finally {
+        activeSockets -= 1;
+      }
+    };
+
+    const gateway = createFlightsGateway({
+      fetchImpl: fakeFetch,
+      now: () => clockMs,
+      credentials: () => ({}),
+    });
+
+    const fastRes = await gateway(new Request("https://earth.gxspace.tech/api/flights?stage=fast&lat=48&lng=8"));
+    expect(fastRes.status).toBe(200);
+    expect(fastRes.headers.get("x-flights-stage")).toBe("fast");
+    const fastDecoded = decodeFlightsPayload(await fastRes.text());
+    expect(fastDecoded?.flights.length).toBe(1);
+
+    const fullRes = await gateway(new Request("https://earth.gxspace.tech/api/flights?stage=full&lat=48&lng=8"));
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.headers.get("x-flights-stage")).toBe("full");
+    const fullDecoded = decodeFlightsPayload(await fullRes.text());
+    expect(fullDecoded?.flights.length).toBe(2);
+    expect(peakSockets).toBeLessThanOrEqual(5);
+  });
 });
 
 describe("Phase A global stratification and DEMO aircraft simulation", () => {

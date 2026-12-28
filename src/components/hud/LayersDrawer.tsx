@@ -368,10 +368,23 @@ export function LayersDrawer({
                     ? launches.count > 0
                       ? dataMode === "demo"
                         ? `${launches.count.toLocaleString("en-US")} simulated launches`
-                        : `${launches.count.toLocaleString("en-US")} recent launches`
+                        : (() => {
+                            let activeN = 0;
+                            let upcomingN = 0;
+                            for (const item of launches.launches) {
+                              if (item.eventKind === "active") {
+                                activeN += 1;
+                              } else if (item.eventKind === "upcoming") {
+                                upcomingN += 1;
+                              }
+                            }
+                            return `${String(activeN)} active · ${String(upcomingN)} upcoming`;
+                          })()
                       : launches.status === "loading"
-                        ? "Fetching Launch Library 2…"
-                        : "Awaiting launch schedule"
+                        ? "Fetching launch feeds…"
+                        : launches.status === "error"
+                          ? "Feed unavailable"
+                          : "Awaiting launch schedule"
                     : dataMode === "demo"
                       ? `${String(demoSettings.rocketCount)} simulated ascent trajectories`
                       : "Global launch trajectories"}

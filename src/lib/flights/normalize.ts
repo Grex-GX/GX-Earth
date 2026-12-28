@@ -135,13 +135,61 @@ function isValidLatLng(lat: number, lng: number): boolean {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 }
 
-// Geographically stratified sampling across 15 deg x 15 deg global cells so capping never
-// drops lower-density continents (South America, Africa, Asia, Oceania) in favor of dense US/EU hubs.
-const STRATIFY_LAT_STEP = 15;
-const STRATIFY_LNG_STEP = 15;
-const STRATIFY_LNG_BINS = 360 / STRATIFY_LNG_STEP;
+// Two-stage anti-clustering and density-preserving global sampler:
+// 1. De-overlap inside 0.25 deg x 0.25 deg micro-cells (1 highest-altitude moving aircraft per cell first).
+// 2. Distribute macro quotas across 10 deg x 10 deg cells via sqrt(count) weighting so dense EU/US
+//    corridors stay naturally dense while sparse regions (SA, AF, OC, ATL, PAC) remain visible.
+const MICRO_CELL_DEG = 0.25;
+const MICRO_LNG_BINS = Math.round(360 / MICRO_CELL_DEG);
+const MACRO_CELL_DEG = 10;
+const MACRO_LAT_BINS = Math.round(180 / MACRO_CELL_DEG);
+const MACRO_LNG_BINS = Math.round(360 / MACRO_CELL_DEG);
 
-function stratifyByRegion(
+function pickAltitudeScore(item: AircraftTelemetry): number {
+  const alt = item.altitudeM ?? 0;
+  const movingBonus = item.speedMps !== null && item.speedMps > 20 ? 50_000 : 0;
+  return movingBonus + alt;
+}
+
+type MicroCellSplit = {
+  primary: Array<AircraftTelemetry>;
+  overflow: Array<AircraftTelemetry>;
+};
+
+function splitByMicroCell(list: ReadonlyArray<AircraftTelemetry>): MicroCellSplit {
+  const bestByCell = new Map<number, AircraftTelemetry>();
+  const overflow: Array<AircraftTelemetry> = [];
+
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    if (item === undefined) {
+      continue;
+    }
+    const latBin = Math.max(0, Math.min(Math.round(180 / MICRO_CELL_DEG) - 1, Math.floor((item.lat + 90) / MICRO_CELL_DEG)));
+    const normLng = (((item.lng + 180) % 360) + 360) % 360;
+    const lngBin = Math.max(0, Math.min(MICRO_LNG_BINS - 1, Math.floor(normLng / MICRO_CELL_DEG)));
+    const key = latBin * MICRO_LNG_BINS + lngBin;
+
+    const current = bestByCell.get(key);
+    if (current === undefined) {
+      bestByCell.set(key, item);
+      continue;
+    }
+    if (pickAltitudeScore(item) > pickAltitudeScore(current)) {
+      bestByCell.set(key, item);
+      overflow.push(current);
+    } else {
+      overflow.push(item);
+    }
+  }
+
+  return {
+    primary: Array.from(bestByCell.values()),
+    overflow,
+  };
+}
+
+function selectWithSqrtMacroQuotas(
   list: ReadonlyArray<AircraftTelemetry>,
   maxCount: number,
 ): Array<AircraftTelemetry> {
@@ -154,10 +202,10 @@ function stratifyByRegion(
     if (item === undefined) {
       continue;
     }
-    const latBin = Math.max(0, Math.min(11, Math.floor((item.lat + 90) / STRATIFY_LAT_STEP)));
+    const latBin = Math.max(0, Math.min(MACRO_LAT_BINS - 1, Math.floor((item.lat + 90) / MACRO_CELL_DEG)));
     const normLng = (((item.lng + 180) % 360) + 360) % 360;
-    const lngBin = Math.max(0, Math.min(STRATIFY_LNG_BINS - 1, Math.floor(normLng / STRATIFY_LNG_STEP)));
-    const key = latBin * STRATIFY_LNG_BINS + lngBin;
+    const lngBin = Math.max(0, Math.min(MACRO_LNG_BINS - 1, Math.floor(normLng / MACRO_CELL_DEG)));
+    const key = latBin * MACRO_LNG_BINS + lngBin;
     let bucket = buckets.get(key);
     if (bucket === undefined) {
       bucket = [];
@@ -166,26 +214,104 @@ function stratifyByRegion(
     bucket.push(item);
   }
 
-  const orderedBuckets = Array.from(buckets.values());
-  const result: Array<AircraftTelemetry> = [];
-  let cursor = 0;
-  let addedInRound = true;
-  while (result.length < maxCount && addedInRound) {
-    addedInRound = false;
-    for (let b = 0; b < orderedBuckets.length && result.length < maxCount; b += 1) {
-      const bucket = orderedBuckets[b];
-      if (bucket === undefined || cursor >= bucket.length) {
-        continue;
-      }
-      const picked = bucket[cursor];
-      if (picked !== undefined) {
-        result.push(picked);
-        addedInRound = true;
+  const cells = Array.from(buckets.values());
+  let totalWeight = 0;
+  const weights: Array<number> = [];
+  for (let i = 0; i < cells.length; i += 1) {
+    const cell = cells[i];
+    const w = cell === undefined ? 0 : Math.sqrt(cell.length);
+    weights.push(w);
+    totalWeight += w;
+  }
+
+  const quotas: Array<number> = [];
+  let assigned = 0;
+  const allowOnePerCell = cells.length <= maxCount;
+  for (let i = 0; i < cells.length; i += 1) {
+    const cell = cells[i];
+    const w = weights[i] ?? 0;
+    if (cell === undefined || totalWeight <= 0) {
+      quotas.push(0);
+      continue;
+    }
+    const raw = Math.floor((w / totalWeight) * maxCount);
+    const base = allowOnePerCell ? Math.max(1, raw) : raw;
+    const q = Math.min(cell.length, base);
+    quotas.push(q);
+    assigned += q;
+  }
+
+  // Distribute leftover budget round-robin across cells with remaining capacity.
+  let remaining = maxCount - assigned;
+  let guard = 0;
+  while (remaining > 0 && guard < 12) {
+    let progressed = false;
+    for (let i = 0; i < cells.length && remaining > 0; i += 1) {
+      const cell = cells[i];
+      const q = quotas[i] ?? 0;
+      if (cell !== undefined && q < cell.length) {
+        quotas[i] = q + 1;
+        remaining -= 1;
+        progressed = true;
       }
     }
-    cursor += 1;
+    if (!progressed) {
+      break;
+    }
+    guard += 1;
+  }
+
+  // Trim if floor-of-1 slightly exceeded maxCount.
+  let over = assigned - maxCount;
+  while (over > 0) {
+    let trimmed = false;
+    for (let i = 0; i < quotas.length && over > 0; i += 1) {
+      const q = quotas[i] ?? 0;
+      if (q > 1) {
+        quotas[i] = q - 1;
+        over -= 1;
+        trimmed = true;
+      }
+    }
+    if (!trimmed) {
+      break;
+    }
+  }
+
+  const result: Array<AircraftTelemetry> = [];
+  for (let i = 0; i < cells.length; i += 1) {
+    const cell = cells[i];
+    const q = quotas[i] ?? 0;
+    if (cell === undefined || q <= 0) {
+      continue;
+    }
+    for (let k = 0; k < q; k += 1) {
+      const idx = Math.floor((k * cell.length) / q);
+      const picked = cell[idx];
+      if (picked !== undefined && result.length < maxCount) {
+        result.push(picked);
+      }
+    }
   }
   return result;
+}
+
+function sampleLayer(
+  list: ReadonlyArray<AircraftTelemetry>,
+  maxCount: number,
+): Array<AircraftTelemetry> {
+  if (maxCount <= 0 || list.length === 0) {
+    return [];
+  }
+  if (list.length <= maxCount) {
+    return [...list];
+  }
+  const { primary, overflow } = splitByMicroCell(list);
+  if (primary.length >= maxCount) {
+    return selectWithSqrtMacroQuotas(primary, maxCount);
+  }
+  const extra = selectWithSqrtMacroQuotas(overflow, maxCount - primary.length);
+  return [...primary, ...extra];
 }
 
 export function sampleFlightsUniformly(
@@ -209,13 +335,13 @@ export function sampleFlightsUniformly(
     }
   }
   if (airborne.length >= maxCount) {
-    return stratifyByRegion(airborne, maxCount);
+    return sampleLayer(airborne, maxCount);
   }
   const remaining = maxCount - airborne.length;
   if (grounded.length <= remaining) {
     return [...airborne, ...grounded];
   }
-  return [...airborne, ...stratifyByRegion(grounded, remaining)];
+  return [...airborne, ...sampleLayer(grounded, remaining)];
 }
 
 type OpenSkyCell = string | number | boolean | null | undefined;

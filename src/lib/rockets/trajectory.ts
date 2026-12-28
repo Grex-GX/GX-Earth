@@ -6,7 +6,7 @@ import type { RocketLaunchRecord } from "./types";
 const EARTH_RADIUS_KM = 6371;
 const ASCENT_DURATION_SEC = 540;
 const ASCENT_DOWNRANGE_KM = 2100;
-const PAD_SURFACE_RADIUS = 1.0035;
+const PAD_SURFACE_RADIUS = 1.014;
 
 export type RocketFlightState = {
   progress: number;
@@ -116,7 +116,7 @@ export function computeRocketFlightState(launch: RocketLaunchRecord, nowMs: numb
     isInFlight = true;
   } else if (launch.eventKind === "historical") {
     missionSec = ASCENT_DURATION_SEC;
-    progress = 1;
+    progress = 0;
     isInFlight = false;
   } else {
     missionSec = Math.round((nowMs - launch.netMs) / 1000);
@@ -125,7 +125,7 @@ export function computeRocketFlightState(launch: RocketLaunchRecord, nowMs: numb
   }
 
   const pt = evaluateLaunchPoint(launch, progress);
-  const velocityKmS = isInFlight ? 0.12 + 7.58 * (progress ** 1.25) : progress >= 1 ? 7.66 : 0;
+  const velocityKmS = isInFlight ? 0.12 + 7.58 * progress ** 1.25 : 0;
 
   return {
     progress,

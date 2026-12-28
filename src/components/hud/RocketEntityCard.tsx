@@ -187,19 +187,21 @@ export function RocketEntityCard({
           <Crosshair className="size-3 text-hud" />
           Focus Pad
         </button>
-        <button
-          type="button"
-          aria-pressed={following}
-          onClick={onToggleFollow}
-          className={`hud-label touch-manipulation flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full border px-3 text-[0.58rem] transition-all ${
-            following
-              ? "border-hud bg-hud/20 text-hud shadow-[0_0_16px_rgba(0,200,255,0.28)]"
-              : "border-hud/35 bg-hud/8 text-foreground hover:border-hud/70 hover:bg-hud/16 hover:text-hud"
-          }`}
-        >
-          <Navigation className="size-3 text-hud" />
-          {following ? "Tracking" : "Track Ascent"}
-        </button>
+        {flight.isInFlight ? (
+          <button
+            type="button"
+            aria-pressed={following}
+            onClick={onToggleFollow}
+            className={`hud-label touch-manipulation flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full border px-3 text-[0.58rem] transition-all ${
+              following
+                ? "border-hud bg-hud/20 text-hud shadow-[0_0_16px_rgba(0,200,255,0.28)]"
+                : "border-hud/35 bg-hud/8 text-foreground hover:border-hud/70 hover:bg-hud/16 hover:text-hud"
+            }`}
+          >
+            <Navigation className="size-3 text-hud" />
+            {following ? "Tracking" : "Track Ascent"}
+          </button>
+        ) : null}
       </div>
     </aside>
   );

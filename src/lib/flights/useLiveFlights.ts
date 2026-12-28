@@ -56,14 +56,17 @@ type FetchFlightsResult = {
   snapshot: FlightsSnapshot;
   responseTimeMs: number;
   cacheStatus: string;
+  stage: "fast" | "full";
 };
 
 async function fetchFlightsSnapshot(
   anchor: { lat: number; lng: number },
+  stage: "fast" | "full",
   signal: AbortSignal,
 ): Promise<FetchFlightsResult> {
   const startedMs = performance.now();
   const params = new URLSearchParams({
+    stage,
     lat: String(Math.round(anchor.lat / 4) * 4),
     lng: String(Math.round(anchor.lng / 4) * 4),
   });
@@ -80,10 +83,12 @@ async function fetchFlightsSnapshot(
   if (decoded === null) {
     throw new Error("Invalid flights payload");
   }
+  const respStage = response.headers.get("x-flights-stage") === "fast" ? "fast" : "full";
   return {
     snapshot: decoded,
     responseTimeMs: Math.round(performance.now() - startedMs),
     cacheStatus: response.headers.get("x-flights-cache") ?? "UNKNOWN",
+    stage: respStage,
   };
 }
 
@@ -109,6 +114,8 @@ export function useLiveFlights(params: {
   const lastFetchedAnchorRef = useRef({ lat: 48, lng: 8 });
   const lastRegionalRefetchMsRef = useRef(0);
   const [demoObservedAtMs, setDemoObservedAtMs] = useState<number | null>(null);
+  const [enriched, setEnriched] = useState<FetchFlightsResult | null>(null);
+  const hasLoadedOnceRef = useRef(false);
   const isRealMode = dataMode === "real";
 
   const query = useQuery<FetchFlightsResult>({
@@ -116,7 +123,9 @@ export function useLiveFlights(params: {
     queryFn: ({ signal }) => {
       const anchor = { lat: cameraAnchorRef.current.lat, lng: cameraAnchorRef.current.lng };
       lastFetchedAnchorRef.current = anchor;
-      return fetchFlightsSnapshot(anchor, signal);
+      const stage: "fast" | "full" = hasLoadedOnceRef.current ? "full" : "fast";
+      hasLoadedOnceRef.current = true;
+      return fetchFlightsSnapshot(anchor, stage, signal);
     },
     enabled: enabled && isRealMode && isOnline,
     refetchInterval: enabled && isRealMode && isOnline ? FLIGHT_POLL_INTERVAL_MS : false,
@@ -126,7 +135,50 @@ export function useLiveFlights(params: {
     retry: 1,
   });
 
-  const data = query.data?.snapshot;
+  // Progressive Wave 2 follow-up: when Wave 1 returned a fast fallback slice,
+  // enrich globally in the background without clearing or flickering existing aircraft.
+  const primaryResult = query.data;
+  useEffect(() => {
+    if (
+      !enabled ||
+      !isRealMode ||
+      !isOnline ||
+      primaryResult === undefined ||
+      primaryResult.stage !== "fast" ||
+      primaryResult.snapshot.provider === "opensky"
+    ) {
+      return () => {};
+    }
+    const controller = new AbortController();
+    const run = async (): Promise<void> => {
+      try {
+        const full = await fetchFlightsSnapshot(
+          lastFetchedAnchorRef.current,
+          "full",
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setEnriched(full);
+          store.ingestSnapshot(full.snapshot);
+        }
+      } catch {
+        // Keep the valid fast snapshot if Wave 2 enrichment fails.
+      }
+    };
+    void run();
+    return () => {
+      controller.abort();
+    };
+  }, [enabled, isRealMode, isOnline, primaryResult, store]);
+
+  const activeResult =
+    enriched !== null &&
+    primaryResult !== undefined &&
+    enriched.snapshot.observedAtMs >= primaryResult.snapshot.observedAtMs
+      ? enriched
+      : primaryResult;
+  const data = activeResult?.snapshot;
+
   const isRegionalFallback =
     isRealMode && data?.provider === "adsb-lol" && data.coverage === "regional";
   const refetchFlights = query.refetch;
@@ -152,19 +204,23 @@ export function useLiveFlights(params: {
 
   useEffect(() => {
     store.clear();
+    setEnriched(null);
+    hasLoadedOnceRef.current = false;
   }, [dataMode, store]);
 
   useEffect(() => {
     if (!enabled) {
       store.clear();
+      setEnriched(null);
+      hasLoadedOnceRef.current = false;
     }
   }, [enabled, store]);
 
   useEffect(() => {
-    if (enabled && isRealMode && data !== undefined) {
-      store.ingestSnapshot(data);
+    if (enabled && isRealMode && primaryResult !== undefined) {
+      store.ingestSnapshot(primaryResult.snapshot);
     }
-  }, [enabled, isRealMode, data, store]);
+  }, [enabled, isRealMode, primaryResult, store]);
 
   useEffect(() => {
     if (!enabled || isRealMode) {
@@ -234,8 +290,8 @@ export function useLiveFlights(params: {
     totalTracked: enabled ? (data?.totalTracked ?? 0) : 0,
     observedAtMs: data?.observedAtMs ?? null,
     staleReason: data?.staleReason ?? null,
-    responseTimeMs: query.data?.responseTimeMs ?? null,
-    cacheStatus: enabled ? (query.data?.cacheStatus ?? "WAIT") : "OFF",
+    responseTimeMs: activeResult?.responseTimeMs ?? null,
+    cacheStatus: enabled ? (activeResult?.cacheStatus ?? "WAIT") : "OFF",
     lastError,
     store,
   };

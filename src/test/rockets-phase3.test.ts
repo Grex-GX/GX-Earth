@@ -53,8 +53,61 @@ describe("Phase C rockets, launch trajectories and /api/launches gateway", () =>
     if (historical !== undefined) {
       const h = computeRocketFlightState(historical, t0);
       expect(h.isInFlight).toBe(false);
+      expect(h.progress).toBe(0);
+      expect(h.velocityKmS).toBe(0);
       expect(h.stageLabel).toBe("MISSION COMPLETE");
     }
+  });
+
+  it("falls back from LL2 429 to LL2 dev mirror and RocketLaunch.Live with verified pad coords", async () => {
+    const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
+    const rllPayload = JSON.stringify({
+      result: [
+        {
+          id: 9901,
+          name: "USSF Test Mission",
+          win_open: new Date(nowMs + 86_400_000).toISOString(),
+          provider: { name: "SpaceX" },
+          vehicle: { name: "Falcon 9" },
+          pad: {
+            name: "SLC-4E",
+            location: { name: "Vandenberg SFB", country: "United States", slug: "vandenberg-sfb" },
+          },
+          suborbital: false,
+        },
+        {
+          id: 9902,
+          name: "Unknown Pad Skip",
+          win_open: new Date(nowMs + 86_400_000).toISOString(),
+          pad: { name: "Mystery", location: { name: "Nowhere", slug: "nowhere-pad" } },
+        },
+      ],
+    });
+
+    const gateway = createLaunchesGateway({
+      now: () => nowMs,
+      fetchImpl: (input) => {
+        const url = new Request(input).url;
+        if (url.includes("ll.thespacedevs.com")) {
+          return Promise.resolve(new Response("rate limited", { status: 429 }));
+        }
+        if (url.includes("lldev.thespacedevs.com")) {
+          return Promise.resolve(new Response("down", { status: 503 }));
+        }
+        if (url.includes("fdo.rocketlaunch.live")) {
+          return Promise.resolve(new Response(rllPayload, { status: 200 }));
+        }
+        return Promise.resolve(new Response("not found", { status: 404 }));
+      },
+    });
+    const res = await gateway(new Request("https://earth.gxspace.tech/api/launches"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-launches-cache")).toBe("FALLBACK");
+    const decoded = decodeLaunchesPayload(await res.text());
+    expect(decoded?.provider).toBe("rocketlaunch-live");
+    expect(decoded?.launches.length).toBe(1);
+    expect(decoded?.launches[0]?.eventKind).toBe("upcoming");
+    expect(decoded?.launches[0]?.padLat).toBeCloseTo(34.632, 3);
   });
 
   it("normalizes Launch Library 2 payloads and caches /api/launches", async () => {

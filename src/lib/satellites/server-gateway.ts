@@ -19,7 +19,7 @@ const CACHE_TTL_MS = 6 * 3_600_000;
 const COOLDOWN_MS = 10 * 60_000;
 const UPSTREAM_TIMEOUT_MS = 9500;
 const MAX_SATELLITES = 480;
-const USER_AGENT = "GX-EARTH/0.9.5 (+https://earth.gxspace.tech)";
+const USER_AGENT = "GX-EARTH/0.9.6 (+https://earth.gxspace.tech)";
 
 const ommRecordSchema = z.object({
   OBJECT_NAME: z.string().min(1),
@@ -246,6 +246,25 @@ function buildJsonResponse(
   return Response.json(payload, { status: 200, headers });
 }
 
+interface EdgeCacheStorage extends CacheStorage {
+  readonly default?: Cache;
+}
+
+function hasDefaultEdgeCache(storage: CacheStorage): storage is EdgeCacheStorage {
+  return "default" in storage;
+}
+
+function getEdgeCache(): Cache | null {
+  if (!("caches" in globalThis)) {
+    return null;
+  }
+  const cacheStorage = globalThis.caches;
+  if (hasDefaultEdgeCache(cacheStorage) && cacheStorage.default !== undefined) {
+    return cacheStorage.default;
+  }
+  return null;
+}
+
 export function createSatellitesGateway(
   deps: SatellitesGatewayDeps = {},
 ): (request: Request) => Promise<Response> {
@@ -265,6 +284,29 @@ export function createSatellitesGateway(
     const nowMs = now();
     if (state.cache !== null && nowMs - state.cache.cachedAtMs < CACHE_TTL_MS) {
       return buildJsonResponse(state.cache.payload, "HIT", performance.now() - startedMs);
+    }
+
+    const edgeCache = getEdgeCache();
+    let requestOrigin = "https://earth.gxspace.tech";
+    try {
+      requestOrigin = new URL(request.url).origin;
+    } catch {
+      // Synthetic request fallback.
+    }
+    const edgeCacheKey = new Request(`${requestOrigin}/api/satellites`, { method: "GET" });
+    if (edgeCache !== null) {
+      try {
+        const edgeHit = await edgeCache.match(edgeCacheKey);
+        if (edgeHit !== undefined) {
+          return new Response(edgeHit.body, {
+            status: edgeHit.status,
+            statusText: edgeHit.statusText,
+            headers: new Headers(edgeHit.headers),
+          });
+        }
+      } catch {
+        // Proceed to CelesTrak fetch.
+      }
     }
 
     if (nowMs < state.cooldownUntilMs) {
@@ -347,11 +389,19 @@ export function createSatellitesGateway(
         { status: 503, headers: { "cache-control": "no-store", "retry-after": "120" } },
       );
     }
-    return buildJsonResponse(
+    const response = buildJsonResponse(
       result.payload,
       result.payload.freshness === "stale" ? "STALE" : "MISS",
       performance.now() - startedMs,
     );
+    if (edgeCache !== null && result.payload.freshness === "live") {
+      try {
+        await edgeCache.put(edgeCacheKey, response.clone());
+      } catch {
+        // Non-fatal if edge cache refuses entry.
+      }
+    }
+    return response;
   };
 }
 

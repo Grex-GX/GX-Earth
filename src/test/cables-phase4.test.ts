@@ -70,4 +70,23 @@ describe("Phase D submarine cables dataset, spherical geometry and extensible Ge
     expect(parsed?.[0]?.sourceKind).toBe("geojson");
     expect(parsed?.[0]?.segments[0]?.[0]).toEqual([59.91, 10.75]);
   });
+
+  it("ensures all 36 curated real submarine cables have unique IDs and valid ocean coordinates", () => {
+    const ids = new Set<string>();
+    for (const cable of CURATED_SUBMARINE_CABLES) {
+      expect(ids.has(cable.id)).toBe(false);
+      ids.add(cable.id);
+      expect(cable.segments.length).toBeGreaterThanOrEqual(1);
+      for (const seg of cable.segments) {
+        expect(seg.length).toBeGreaterThanOrEqual(2);
+        for (const [lat, lng] of seg) {
+          expect(lat).toBeGreaterThanOrEqual(-90);
+          expect(lat).toBeLessThanOrEqual(90);
+          expect(lng).toBeGreaterThanOrEqual(-180);
+          expect(lng).toBeLessThanOrEqual(180);
+        }
+      }
+    }
+    expect(ids.size).toBeGreaterThanOrEqual(36);
+  });
 });
