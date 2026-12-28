@@ -70,10 +70,29 @@ export function FlightEntityCard({
   }
 
   const title = view.callsign.length > 0 ? view.callsign : view.icao24.toUpperCase();
+  const isDemo = flights.status === "demo";
   const isLive = flights.status === "live";
-  const badgeText = isLive ? "LIVE" : flights.status === "offline" ? "OFFLINE" : "CACHED · STALE";
-  const badgeDot = isLive ? "bg-online" : flights.status === "offline" ? "border border-muted-foreground/60" : "bg-amber-400";
-  const badgeColor = isLive ? "text-online" : flights.status === "offline" ? "text-muted-foreground" : "text-amber-300/90";
+  const badgeText = isDemo
+    ? "DEMO"
+    : isLive
+      ? "LIVE"
+      : flights.status === "offline"
+        ? "OFFLINE"
+        : "CACHED · STALE";
+  const badgeDot = isDemo
+    ? "bg-amber-300"
+    : isLive
+      ? "bg-online"
+      : flights.status === "offline"
+        ? "border border-muted-foreground/60"
+        : "bg-amber-400";
+  const badgeColor = isDemo
+    ? "text-amber-200/95"
+    : isLive
+      ? "text-online"
+      : flights.status === "offline"
+        ? "text-muted-foreground"
+        : "text-amber-300/90";
 
   if (compactBar) {
     return (

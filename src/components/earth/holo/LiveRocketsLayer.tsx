@@ -1,0 +1,460 @@
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
+import type { ReactElement, RefObject } from "react";
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  DynamicDrawUsage,
+  InstancedBufferAttribute,
+  Matrix4,
+  NormalBlending,
+  Vector3,
+} from "three";
+import type {
+  Camera,
+  Group,
+  InstancedMesh,
+  LineSegments as ThreeLineSegments,
+  PerspectiveCamera,
+} from "three";
+
+import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { EARTH_OCCLUSION_RADIUS } from "@/lib/geo/coordinates";
+import {
+  computeRocketFlightState,
+  sampleLaunchTrajectory,
+} from "@/lib/rockets/trajectory";
+import type { RocketLaunchRecord } from "@/lib/rockets/types";
+import { colorUniform } from "./uniforms";
+import type { SharedUniforms } from "./uniforms";
+
+const MAX_LAUNCHES = 48;
+const ARC_SEGMENTS = 26;
+const TAP_MAX_MOVE_PX = 6;
+const TAP_MAX_DURATION_MS = 450;
+
+function isPerspectiveCamera(cam: Camera): cam is PerspectiveCamera {
+  return "isPerspectiveCamera" in cam && cam.isPerspectiveCamera === true;
+}
+
+// Sharp holographic rocket nose/fin marker pointing radially outward (+Y).
+function buildRocketGlyph(): BufferGeometry {
+  const vertices = new Float32Array([
+    0, 1.15, 0,
+    -0.36, -0.55, 0,
+    0.36, -0.55, 0,
+    -0.36, -0.35, 0,
+    -0.72, -0.9, 0,
+    -0.18, -0.62, 0,
+    0.36, -0.35, 0,
+    0.18, -0.62, 0,
+    0.72, -0.9, 0,
+  ]);
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(vertices, 3));
+  return geo;
+}
+
+const rocketVertex = `
+  attribute float aSelected;
+  attribute float aActive;
+  varying float vSelected;
+  varying float vActive;
+  void main() {
+    vSelected = aSelected;
+    vActive = aActive;
+    vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const rocketFragment = `
+  uniform vec3 uCyan;
+  uniform vec3 uActive;
+  uniform float uDetail;
+  uniform float uTone;
+  uniform float uTime;
+  varying float vSelected;
+  varying float vActive;
+  void main() {
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    if (reveal <= 0.01) discard;
+    float pulse = 0.86 + 0.14 * sin(uTime * 5.5);
+    vec3 baseCol = mix(uCyan, uActive, vActive);
+    vec3 col = mix(baseCol, vec3(1.0, 0.98, 0.92) * pulse, vSelected);
+    float alpha = mix(0.88, 1.0, max(vSelected, vActive)) * reveal * (0.55 + 0.45 * uTone);
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
+const arcVertex = `
+  attribute float aAlpha;
+  attribute float aHighlight;
+  varying float vAlpha;
+  varying float vHighlight;
+  void main() {
+    vAlpha = aAlpha;
+    vHighlight = aHighlight;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const arcFragment = `
+  uniform vec3 uCyan;
+  uniform vec3 uBlue;
+  uniform vec3 uActive;
+  uniform float uDetail;
+  uniform float uTone;
+  varying float vAlpha;
+  varying float vHighlight;
+  void main() {
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    vec3 baseCol = mix(uBlue, uCyan, vAlpha);
+    vec3 col = mix(baseCol, uActive, vHighlight);
+    float alpha = vAlpha * reveal * mix(0.42, 0.92, vHighlight) * (0.45 + 0.55 * uTone);
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
+const scratchInvSpin = new Matrix4();
+const scratchRayOrigin = new Vector3();
+const scratchRayDir = new Vector3();
+const scratchCamLocal = new Vector3();
+const scratchUp = new Vector3();
+const scratchRight = new Vector3();
+const scratchFwd = new Vector3();
+const scratchWorldUp = new Vector3(0, 1, 0);
+const scratchAltUp = new Vector3(1, 0, 0);
+
+export function LiveRocketsLayer({
+  enabled,
+  shared,
+  launches,
+  spinRef,
+  selectedId,
+  onSelectLaunch,
+}: {
+  enabled: boolean;
+  shared: SharedUniforms;
+  launches: ReadonlyArray<RocketLaunchRecord>;
+  spinRef: RefObject<Group | null>;
+  selectedId: string | null;
+  onSelectLaunch: (launchId: string | null) => void;
+}): ReactElement | null {
+  const meshRef = useRef<InstancedMesh>(null);
+  const arcsRef = useRef<ThreeLineSegments>(null);
+  const livePosRef = useRef<Array<readonly [number, number, number]>>([]);
+  const { camera, gl } = useThree();
+
+  const { glyphGeo, selectedAttr, activeAttr } = useMemo(() => {
+    const geo = buildRocketGlyph();
+    const sel = new InstancedBufferAttribute(new Float32Array(MAX_LAUNCHES), 1);
+    sel.setUsage(DynamicDrawUsage);
+    const act = new InstancedBufferAttribute(new Float32Array(MAX_LAUNCHES), 1);
+    act.setUsage(DynamicDrawUsage);
+    geo.setAttribute("aSelected", sel);
+    geo.setAttribute("aActive", act);
+    return { glyphGeo: geo, selectedAttr: sel, activeAttr: act };
+  }, []);
+
+  // Build static trajectory arcs geometry whenever launches or selection changes.
+  const arcsGeo = useMemo(() => {
+    const capped = launches.slice(0, MAX_LAUNCHES);
+    const totalVerts = capped.length * ARC_SEGMENTS * 2;
+    const pos = new Float32Array(Math.max(6, totalVerts * 3));
+    const alpha = new Float32Array(Math.max(2, totalVerts));
+    const highlight = new Float32Array(Math.max(2, totalVerts));
+    let cursor = 0;
+
+    for (let i = 0; i < capped.length; i += 1) {
+      const launch = capped[i];
+      if (launch === undefined) {
+        continue;
+      }
+      const pts = sampleLaunchTrajectory(launch, ARC_SEGMENTS);
+      const isHi =
+        launch.id === selectedId || launch.eventKind === "active" || launch.eventKind === "simulated"
+          ? 1
+          : 0;
+      for (let s = 0; s < pts.length - 1; s += 1) {
+        const a = pts[s];
+        const b = pts[s + 1];
+        if (a === undefined || b === undefined) {
+          continue;
+        }
+        const aAlpha = 0.25 + 0.75 * (1 - s / ARC_SEGMENTS);
+        const bAlpha = 0.25 + 0.75 * (1 - (s + 1) / ARC_SEGMENTS);
+        pos[cursor * 3] = a[0];
+        pos[cursor * 3 + 1] = a[1];
+        pos[cursor * 3 + 2] = a[2];
+        alpha[cursor] = aAlpha;
+        highlight[cursor] = isHi;
+        cursor += 1;
+
+        pos[cursor * 3] = b[0];
+        pos[cursor * 3 + 1] = b[1];
+        pos[cursor * 3 + 2] = b[2];
+        alpha[cursor] = bAlpha;
+        highlight[cursor] = isHi;
+        cursor += 1;
+      }
+    }
+
+    const geo = new BufferGeometry();
+    geo.setAttribute("position", new BufferAttribute(pos, 3));
+    geo.setAttribute("aAlpha", new BufferAttribute(alpha, 1));
+    geo.setAttribute("aHighlight", new BufferAttribute(highlight, 1));
+    geo.setDrawRange(0, cursor);
+    return geo;
+  }, [launches, selectedId]);
+
+  const rocketUniforms = useMemo(
+    () => ({
+      uCyan: colorUniform(HOLO_CYAN),
+      uActive: colorUniform("#fbbf24"),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uTime: shared.uTime,
+    }),
+    [shared],
+  );
+
+  const arcUniforms = useMemo(
+    () => ({
+      uCyan: colorUniform(HOLO_CYAN),
+      uBlue: colorUniform(HOLO_BLUE),
+      uActive: colorUniform("#fbbf24"),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+    }),
+    [shared],
+  );
+
+  useEffect(() => {
+    return () => {
+      arcsGeo.dispose();
+    };
+  }, [arcsGeo]);
+
+  const disposeTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (disposeTimerRef.current !== null) {
+      window.clearTimeout(disposeTimerRef.current);
+      disposeTimerRef.current = null;
+    }
+    return () => {
+      disposeTimerRef.current = window.setTimeout(() => {
+        glyphGeo.dispose();
+        disposeTimerRef.current = null;
+      }, 0);
+    };
+  }, [glyphGeo]);
+
+  useEffect(() => {
+    if (!enabled) {
+      return () => {};
+    }
+    const dom = gl.domElement;
+    let downX = 0;
+    let downY = 0;
+    let downAt = 0;
+    let downPointerType = "mouse";
+
+    const handleDown = (event: PointerEvent): void => {
+      if (event.button !== 0) {
+        return;
+      }
+      downX = event.clientX;
+      downY = event.clientY;
+      downAt = performance.now();
+      downPointerType = event.pointerType;
+    };
+
+    const handleUp = (event: PointerEvent): void => {
+      if (event.button !== 0) {
+        return;
+      }
+      if (
+        Math.hypot(event.clientX - downX, event.clientY - downY) > TAP_MAX_MOVE_PX ||
+        performance.now() - downAt > TAP_MAX_DURATION_MS
+      ) {
+        return;
+      }
+      const spin = spinRef.current;
+      if (spin === null || !isPerspectiveCamera(camera)) {
+        return;
+      }
+      const rect = dom.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
+      const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
+
+      scratchRayOrigin.setFromMatrixPosition(camera.matrixWorld);
+      scratchRayDir.set(ndcX, ndcY, 0.5).unproject(camera).sub(scratchRayOrigin).normalize();
+      scratchInvSpin.copy(spin.matrixWorld).invert();
+      scratchRayOrigin.applyMatrix4(scratchInvSpin);
+      scratchRayDir.transformDirection(scratchInvSpin).normalize();
+
+      const ox = scratchRayOrigin.x;
+      const oy = scratchRayOrigin.y;
+      const oz = scratchRayOrigin.z;
+      const dx = scratchRayDir.x;
+      const dy = scratchRayDir.y;
+      const dz = scratchRayDir.z;
+      const b = ox * dx + oy * dy + oz * dz;
+      const cEarth = ox * ox + oy * oy + oz * oz - EARTH_OCCLUSION_RADIUS * EARTH_OCCLUSION_RADIUS;
+      const disc = b * b - cEarth;
+      const tEarth = disc >= 0 ? -b - Math.sqrt(disc) : null;
+      const pxPerRad = rect.height / (2 * Math.tan(((camera.fov * 0.5) * Math.PI) / 180));
+
+      let bestPx = downPointerType === "touch" ? 26 : 18;
+      let bestId: string | null = null;
+      const positions = livePosRef.current;
+      const capped = launches.slice(0, MAX_LAUNCHES);
+      for (let i = 0; i < capped.length; i += 1) {
+        const launch = capped[i];
+        const pt = positions[i];
+        if (launch === undefined || pt === undefined) {
+          continue;
+        }
+        const vx = pt[0] - ox;
+        const vy = pt[1] - oy;
+        const vz = pt[2] - oz;
+        const tProj = vx * dx + vy * dy + vz * dz;
+        if (tProj <= 0 || (tEarth !== null && tProj > tEarth + 0.03)) {
+          continue;
+        }
+        const perp = Math.hypot(vy * dz - vz * dy, vz * dx - vx * dz, vx * dy - vy * dx);
+        const distPx = (perp / tProj) * pxPerRad;
+        if (distPx < bestPx) {
+          bestPx = distPx;
+          bestId = launch.id;
+        }
+      }
+      if (bestId !== null) {
+        onSelectLaunch(bestId);
+      }
+    };
+
+    dom.addEventListener("pointerdown", handleDown);
+    dom.addEventListener("pointerup", handleUp);
+    return () => {
+      dom.removeEventListener("pointerdown", handleDown);
+      dom.removeEventListener("pointerup", handleUp);
+    };
+  }, [enabled, gl, camera, spinRef, launches, onSelectLaunch]);
+
+  useFrame(() => {
+    if (!enabled) {
+      return;
+    }
+    const mesh = meshRef.current;
+    if (mesh === null) {
+      return;
+    }
+    const capped = launches.slice(0, MAX_LAUNCHES);
+    const nowMs = Date.now();
+    mesh.count = capped.length;
+    const camDist = scratchCamLocal.copy(camera.position).length();
+    const baseScale = Math.max(0.011, Math.min(0.028, camDist * 0.007));
+
+    const matArr = mesh.instanceMatrix.array;
+    const selArr = selectedAttr.array;
+    const actArr = activeAttr.array;
+    const nextPositions: Array<readonly [number, number, number]> = [];
+
+    for (let i = 0; i < capped.length; i += 1) {
+      const launch = capped[i];
+      if (launch === undefined) {
+        continue;
+      }
+      const flight = computeRocketFlightState(launch, nowMs);
+      const pt = flight.localPosition;
+      nextPositions.push(pt);
+
+      scratchUp.set(pt[0], pt[1], pt[2]).normalize();
+      const refAxis = Math.abs(scratchUp.y) < 0.92 ? scratchWorldUp : scratchAltUp;
+      scratchRight.crossVectors(refAxis, scratchUp).normalize();
+      scratchFwd.crossVectors(scratchUp, scratchRight).normalize();
+
+      const isSel = launch.id === selectedId;
+      const scale = isSel ? baseScale * 1.6 : flight.isInFlight ? baseScale * 1.2 : baseScale * 0.9;
+      const o = i * 16;
+
+      matArr[o] = scratchRight.x * scale;
+      matArr[o + 1] = scratchRight.y * scale;
+      matArr[o + 2] = scratchRight.z * scale;
+      matArr[o + 3] = 0;
+
+      // Orient rocket nose (+Y) radially outward along local up.
+      matArr[o + 4] = scratchUp.x * scale;
+      matArr[o + 5] = scratchUp.y * scale;
+      matArr[o + 6] = scratchUp.z * scale;
+      matArr[o + 7] = 0;
+
+      matArr[o + 8] = scratchFwd.x * scale;
+      matArr[o + 9] = scratchFwd.y * scale;
+      matArr[o + 10] = scratchFwd.z * scale;
+      matArr[o + 11] = 0;
+
+      matArr[o + 12] = pt[0];
+      matArr[o + 13] = pt[1];
+      matArr[o + 14] = pt[2];
+      matArr[o + 15] = 1;
+
+      selArr[i] = isSel ? 1 : 0;
+      actArr[i] = flight.isInFlight ? 1 : 0;
+    }
+
+    livePosRef.current = nextPositions;
+    mesh.instanceMatrix.needsUpdate = true;
+    selectedAttr.needsUpdate = true;
+    activeAttr.needsUpdate = true;
+  });
+
+  if (!enabled) {
+    return null;
+  }
+
+  return (
+    <group>
+      <instancedMesh
+        ref={meshRef}
+        args={[glyphGeo, undefined, MAX_LAUNCHES]}
+        renderOrder={5.65}
+        frustumCulled={false}
+      >
+        <shaderMaterial
+          vertexShader={rocketVertex}
+          fragmentShader={rocketFragment}
+          uniforms={rocketUniforms}
+          transparent
+          depthWrite={false}
+          side={DoubleSide}
+          blending={NormalBlending}
+        />
+      </instancedMesh>
+      <lineSegments
+        ref={arcsRef}
+        geometry={arcsGeo}
+        renderOrder={5.6}
+        frustumCulled={false}
+      >
+        <shaderMaterial
+          vertexShader={arcVertex}
+          fragmentShader={arcFragment}
+          uniforms={arcUniforms}
+          transparent
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </lineSegments>
+    </group>
+  );
+}

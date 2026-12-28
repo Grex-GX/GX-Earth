@@ -4,11 +4,18 @@ import type { ReactElement } from "react";
 
 import type { HoveredFlight } from "@/components/earth/holo/LiveAircraftLayer";
 import { GesturePanel } from "@/components/gesture/GesturePanel";
+import type { SubmarineCablesController } from "@/lib/cables/useSubmarineCables";
+import type { DataMode } from "@/lib/data-mode";
 import type { LiveFlightsController } from "@/lib/flights/useLiveFlights";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
+import type { LiveLaunchesController } from "@/lib/rockets/useLiveLaunches";
+import type { LiveSatellitesController } from "@/lib/satellites/useLiveSatellites";
+import { CableEntityCard } from "./CableEntityCard";
 import { FlightEntityCard } from "./FlightEntityCard";
 import { LayersDrawer } from "./LayersDrawer";
 import { Logo } from "./Logo";
+import { RocketEntityCard } from "./RocketEntityCard";
+import { SatelliteEntityCard } from "./SatelliteEntityCard";
 import { StatusDot } from "./StatusDot";
 
 function hasStringTagName(
@@ -31,32 +38,59 @@ function isTypingElement(target: EventTarget | null): boolean {
 export function ExplorationOverlay({
   onExit,
   gesture,
+  dataMode,
+  onChangeDataMode,
   flights,
   onToggleFlights,
+  satellites,
+  onToggleSatellites,
+  launches,
+  onToggleLaunches,
+  cables,
+  onToggleCables,
   selectedFlightIcao,
+  selectedSatelliteId,
+  selectedLaunchId,
+  selectedCableId,
   hoveredFlight,
-  followingFlight,
+  followingEntity,
   reticleLabel,
-  onFocusFlight,
-  onToggleFollowFlight,
-  onCloseFlight,
+  onFocusEntity,
+  onToggleFollowEntity,
+  onCloseEntity,
   isOnline = true,
 }: {
   onExit: () => void;
   gesture: GestureInput;
+  dataMode: DataMode;
+  onChangeDataMode: (mode: DataMode) => void;
   flights: LiveFlightsController;
   onToggleFlights: () => void;
+  satellites: LiveSatellitesController;
+  onToggleSatellites: () => void;
+  launches: LiveLaunchesController;
+  onToggleLaunches: () => void;
+  cables: SubmarineCablesController;
+  onToggleCables: () => void;
   selectedFlightIcao: string | null;
+  selectedSatelliteId: string | null;
+  selectedLaunchId: string | null;
+  selectedCableId: string | null;
   hoveredFlight: HoveredFlight | null;
-  followingFlight: boolean;
+  followingEntity: boolean;
   reticleLabel: string | null;
-  onFocusFlight: () => void;
-  onToggleFollowFlight: () => void;
-  onCloseFlight: () => void;
+  onFocusEntity: () => void;
+  onToggleFollowEntity: () => void;
+  onCloseEntity: () => void;
   isOnline?: boolean;
 }): ReactElement {
   const [layersOpen, setLayersOpen] = useState(false);
   const [gestureOpen, setGestureOpen] = useState(false);
+  const hasSelectedEntity =
+    selectedFlightIcao !== null ||
+    selectedSatelliteId !== null ||
+    selectedLaunchId !== null ||
+    selectedCableId !== null;
 
   const handleToggleLayers = useCallback((): void => {
     setLayersOpen((prev) => !prev);
@@ -81,16 +115,16 @@ export function ExplorationOverlay({
         setLayersOpen((prev) => !prev);
         return;
       }
-      if (key === "f" && selectedFlightIcao !== null) {
+      if (key === "f" && hasSelectedEntity) {
         event.preventDefault();
         if (event.shiftKey) {
-          onToggleFollowFlight();
+          onToggleFollowEntity();
           return;
         }
-        onFocusFlight();
+        onFocusEntity();
         return;
       }
-      if (key === "escape" && selectedFlightIcao === null && layersOpen) {
+      if (key === "escape" && !hasSelectedEntity && layersOpen) {
         event.preventDefault();
         setLayersOpen(false);
       }
@@ -99,9 +133,9 @@ export function ExplorationOverlay({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [selectedFlightIcao, layersOpen, onFocusFlight, onToggleFollowFlight]);
+  }, [hasSelectedEntity, layersOpen, onFocusEntity, onToggleFollowEntity]);
 
-  const showLandscapeCard = selectedFlightIcao !== null && !layersOpen;
+  const showLandscapeCard = hasSelectedEntity && !layersOpen;
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] pt-[max(1rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
@@ -121,8 +155,16 @@ export function ExplorationOverlay({
           <LayersDrawer
             open={layersOpen}
             onToggleOpen={handleToggleLayers}
+            dataMode={dataMode}
+            onChangeDataMode={onChangeDataMode}
             flights={flights}
             onToggleFlights={onToggleFlights}
+            satellites={satellites}
+            onToggleSatellites={onToggleSatellites}
+            launches={launches}
+            onToggleLaunches={onToggleLaunches}
+            cables={cables}
+            onToggleCables={onToggleCables}
             direction="down"
           />
         </div>
@@ -132,11 +174,11 @@ export function ExplorationOverlay({
             <FlightEntityCard
               selectedIcao={selectedFlightIcao}
               flights={flights}
-              following={followingFlight}
+              following={followingEntity}
               compactBar
-              onFocus={onFocusFlight}
-              onToggleFollow={onToggleFollowFlight}
-              onClose={onCloseFlight}
+              onFocus={onFocusEntity}
+              onToggleFollow={onToggleFollowEntity}
+              onClose={onCloseEntity}
             />
           </div>
         ) : null}
@@ -196,11 +238,11 @@ export function ExplorationOverlay({
             <FlightEntityCard
               selectedIcao={selectedFlightIcao}
               flights={flights}
-              following={followingFlight}
+              following={followingEntity}
               compactBar={false}
-              onFocus={onFocusFlight}
-              onToggleFollow={onToggleFollowFlight}
-              onClose={onCloseFlight}
+              onFocus={onFocusEntity}
+              onToggleFollow={onToggleFollowEntity}
+              onClose={onCloseEntity}
             />
           </div>
           {gestureOpen ? null : (
@@ -208,11 +250,11 @@ export function ExplorationOverlay({
               <FlightEntityCard
                 selectedIcao={selectedFlightIcao}
                 flights={flights}
-                following={followingFlight}
+                following={followingEntity}
                 compactBar={false}
-                onFocus={onFocusFlight}
-                onToggleFollow={onToggleFollowFlight}
-                onClose={onCloseFlight}
+                onFocus={onFocusEntity}
+                onToggleFollow={onToggleFollowEntity}
+                onClose={onCloseEntity}
               />
             </div>
           )}
@@ -221,15 +263,78 @@ export function ExplorationOverlay({
               <FlightEntityCard
                 selectedIcao={selectedFlightIcao}
                 flights={flights}
-                following={followingFlight}
+                following={followingEntity}
                 compactBar={false}
-                onFocus={onFocusFlight}
-                onToggleFollow={onToggleFollowFlight}
-                onClose={onCloseFlight}
+                onFocus={onFocusEntity}
+                onToggleFollow={onToggleFollowEntity}
+                onClose={onCloseEntity}
               />
             </div>
           ) : null}
         </>
+      )}
+
+      {selectedSatelliteId === null ? null : (
+        <>
+          <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
+            <SatelliteEntityCard
+              selectedId={selectedSatelliteId}
+              satellites={satellites}
+              following={followingEntity}
+              onFocus={onFocusEntity}
+              onToggleFollow={onToggleFollowEntity}
+              onClose={onCloseEntity}
+            />
+          </div>
+          {gestureOpen ? null : (
+            <div className="fixed inset-x-4 bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+3.75rem))] z-20 flex justify-center desktop:hidden landscape-phone:hidden">
+              <SatelliteEntityCard
+                selectedId={selectedSatelliteId}
+                satellites={satellites}
+                following={followingEntity}
+                onFocus={onFocusEntity}
+                onToggleFollow={onToggleFollowEntity}
+                onClose={onCloseEntity}
+              />
+            </div>
+          )}
+          {showLandscapeCard ? (
+            <div className="hidden landscape-phone:fixed landscape-phone:left-[max(1rem,env(safe-area-inset-left))] landscape-phone:top-12 landscape-phone:z-20 landscape-phone:block">
+              <SatelliteEntityCard
+                selectedId={selectedSatelliteId}
+                satellites={satellites}
+                following={followingEntity}
+                onFocus={onFocusEntity}
+                onToggleFollow={onToggleFollowEntity}
+                onClose={onCloseEntity}
+              />
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {selectedLaunchId === null ? null : (
+        <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
+          <RocketEntityCard
+            selectedId={selectedLaunchId}
+            launches={launches}
+            following={followingEntity}
+            onFocus={onFocusEntity}
+            onToggleFollow={onToggleFollowEntity}
+            onClose={onCloseEntity}
+          />
+        </div>
+      )}
+
+      {selectedCableId === null ? null : (
+        <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
+          <CableEntityCard
+            selectedId={selectedCableId}
+            cables={cables}
+            onFocus={onFocusEntity}
+            onClose={onCloseEntity}
+          />
+        </div>
       )}
 
       {/* Bottom-left navigation control + Desktop/Landscape Layers trigger */}
@@ -246,8 +351,16 @@ export function ExplorationOverlay({
           <LayersDrawer
             open={layersOpen}
             onToggleOpen={handleToggleLayers}
+            dataMode={dataMode}
+            onChangeDataMode={onChangeDataMode}
             flights={flights}
             onToggleFlights={onToggleFlights}
+            satellites={satellites}
+            onToggleSatellites={onToggleSatellites}
+            launches={launches}
+            onToggleLaunches={onToggleLaunches}
+            cables={cables}
+            onToggleCables={onToggleCables}
             direction="up"
           />
         </div>

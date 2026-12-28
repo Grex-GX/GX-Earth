@@ -28,12 +28,18 @@ import { GridLines } from "./holo/GridLines";
 import { HoloShells } from "./holo/HoloShells";
 import { LiveAircraftLayer } from "./holo/LiveAircraftLayer";
 import type { HoveredFlight } from "./holo/LiveAircraftLayer";
+import { LiveCablesLayer } from "./holo/LiveCablesLayer";
+import { LiveRocketsLayer } from "./holo/LiveRocketsLayer";
+import { LiveSatellitesLayer } from "./holo/LiveSatellitesLayer";
 import { OrbitalSystem } from "./holo/OrbitalSystem";
 import { PulseLines } from "./holo/PulseLines";
 import { createSharedUniforms, syncSharedUniforms } from "./holo/uniforms";
 import { useLandMask } from "./holo/useLandMask";
+import type { BuiltCablePolylines } from "@/lib/cables/geometry";
 import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
+import type { RocketLaunchRecord } from "@/lib/rockets/types";
+import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
 import type { QualityTier } from "./useQualityTier";
 
 const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180);
@@ -65,9 +71,21 @@ export function HoloEarth({
   spinPaused,
   flightsEnabled,
   flightStore,
+  satellitesEnabled,
+  satelliteStore,
+  rocketsEnabled,
+  launches,
+  cablesEnabled,
+  builtCables,
   gesture,
   selectedFlightIcao,
+  selectedSatelliteId,
+  selectedLaunchId,
+  selectedCableId,
   onSelectFlight,
+  onSelectSatellite,
+  onSelectLaunch,
+  onSelectCable,
   onHoverFlight,
   onReticleLabel,
   onReady,
@@ -80,9 +98,21 @@ export function HoloEarth({
   spinPaused: boolean;
   flightsEnabled: boolean;
   flightStore: FlightBufferStore;
+  satellitesEnabled: boolean;
+  satelliteStore: SatelliteBufferStore;
+  rocketsEnabled: boolean;
+  launches: ReadonlyArray<RocketLaunchRecord>;
+  cablesEnabled: boolean;
+  builtCables: ReadonlyArray<BuiltCablePolylines>;
   gesture: GestureInput;
   selectedFlightIcao: string | null;
+  selectedSatelliteId: string | null;
+  selectedLaunchId: string | null;
+  selectedCableId: string | null;
   onSelectFlight: (icao24: string | null) => void;
+  onSelectSatellite: (noradId: string | null) => void;
+  onSelectLaunch: (launchId: string | null) => void;
+  onSelectCable: (cableId: string | null) => void;
   onHoverFlight: (hovered: HoveredFlight | null) => void;
   onReticleLabel: (label: string | null) => void;
   onReady: () => void;
@@ -215,6 +245,14 @@ export function HoloEarth({
           </>
         )}
         <PulseLines kind="connections" compact={tier.segments < 90} shared={shared} />
+        <LiveCablesLayer
+          enabled={mode === "exploring" && cablesEnabled}
+          shared={shared}
+          built={builtCables}
+          spinRef={spin}
+          selectedId={selectedCableId}
+          onSelectCable={onSelectCable}
+        />
         <LiveAircraftLayer
           enabled={mode === "exploring" && flightsEnabled}
           compact={tier.segments < 90}
@@ -227,6 +265,22 @@ export function HoloEarth({
           onSelectFlight={onSelectFlight}
           onHoverFlight={onHoverFlight}
           onReticleLabel={onReticleLabel}
+        />
+        <LiveSatellitesLayer
+          enabled={mode === "exploring" && satellitesEnabled}
+          shared={shared}
+          store={satelliteStore}
+          spinRef={spin}
+          selectedId={selectedSatelliteId}
+          onSelectSatellite={onSelectSatellite}
+        />
+        <LiveRocketsLayer
+          enabled={mode === "exploring" && rocketsEnabled}
+          shared={shared}
+          launches={launches}
+          spinRef={spin}
+          selectedId={selectedLaunchId}
+          onSelectLaunch={onSelectLaunch}
         />
       </group>
       <Atmosphere segments={tier.segments} compact={tier.segments < 90} shared={shared} />

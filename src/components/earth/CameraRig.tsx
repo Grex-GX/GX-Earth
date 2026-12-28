@@ -25,7 +25,6 @@ import {
   viewportKind,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
-import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import { localToLatLng } from "@/lib/geo/coordinates";
 import { GESTURE_CONFIG } from "@/lib/gestures/gesture-config";
 import { nextGesturePolarAngle, nextZoomDistance } from "@/lib/gestures/gesture-input";
@@ -42,8 +41,10 @@ const scratchInvSpin = new Matrix4();
 const scratchCamLocal = new Vector3();
 
 export type CameraFocusCommand = {
-  icao24: string;
+  entityId: string;
+  getLocalPosition: () => readonly [number, number, number] | null;
   mode: "focus" | "follow";
+  distance?: number;
   seq: number;
 };
 
@@ -55,7 +56,6 @@ export function CameraRig({
   interacting,
   gesture,
   spinRef,
-  flightStore,
   focusCommand,
   onFocusRelease,
   cameraAnchorRef,
@@ -65,7 +65,6 @@ export function CameraRig({
   interacting: RefObject<boolean>;
   gesture: GestureInput;
   spinRef: RefObject<Group | null>;
-  flightStore: FlightBufferStore;
   focusCommand: CameraFocusCommand | null;
   onFocusRelease: () => void;
   cameraAnchorRef: RefObject<{ lat: number; lng: number }>;
@@ -77,7 +76,12 @@ export function CameraRig({
   const shift = useRef({ x: 0, y: 0 });
   const physical = useRef(false);
   const physicalUntil = useRef(0);
-  const focusState = useRef<{ icao24: string; mode: "focus" | "follow"; distance: number } | null>(null);
+  const focusState = useRef<{
+    entityId: string;
+    getLocalPosition: () => readonly [number, number, number] | null;
+    mode: "focus" | "follow";
+    distance: number;
+  } | null>(null);
   const lastSeqRef = useRef(0);
 
   const aspect = size.width / size.height;
@@ -125,10 +129,12 @@ export function CameraRig({
     }
     lastSeqRef.current = focusCommand.seq;
     easing.current = false;
-    const focusDist =
+    const defaultDist =
       kind === "mobile-portrait" ? 1.82 : kind === "mobile-landscape" ? 1.72 : 1.62;
+    const focusDist = focusCommand.distance ?? defaultDist;
     focusState.current = {
-      icao24: focusCommand.icao24,
+      entityId: focusCommand.entityId,
+      getLocalPosition: focusCommand.getLocalPosition,
       mode: focusCommand.mode,
       distance: Math.min(maxZoom, Math.max(MIN_ZOOM_DISTANCE, focusDist)),
     };
@@ -181,16 +187,15 @@ export function CameraRig({
       onFocusRelease();
     }
 
-    // Smooth spherical focus/follow on tracked aircraft (respects root tilt & spin yaw).
+    // Smooth spherical focus/follow on tracked entity (aircraft or satellite; respects root tilt & spin yaw).
     const activeFocus = focusState.current;
     if (activeFocus !== null && !physical.current && spinGroup !== null) {
-      const idx = flightStore.getIndexByIcao(activeFocus.icao24);
-      if (idx >= 0 && idx < flightStore.visibleCount) {
-        scratchWorldPos.set(
-          flightStore.posX[idx] ?? 0,
-          flightStore.posY[idx] ?? 0,
-          flightStore.posZ[idx] ?? 0,
-        );
+      const localPos = activeFocus.getLocalPosition();
+      if (localPos === null) {
+        focusState.current = null;
+        onFocusRelease();
+      } else {
+        scratchWorldPos.set(localPos[0], localPos[1], localPos[2]);
         scratchWorldPos.applyMatrix4(spinGroup.matrixWorld);
         targetSpherical.setFromVector3(scratchWorldPos);
         const targetPhi = Math.max(GESTURE_MIN_POLAR, Math.min(GESTURE_MAX_POLAR, targetSpherical.phi));
@@ -230,9 +235,6 @@ export function CameraRig({
         ) {
           focusState.current = null;
         }
-      } else {
-        focusState.current = null;
-        onFocusRelease();
       }
     }
 

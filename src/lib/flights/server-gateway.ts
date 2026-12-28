@@ -5,8 +5,9 @@ import {
   MAX_WIRE_FLIGHTS,
   normalizeAdsbLolJson,
   normalizeOpenSkyJson,
+  sampleFlightsUniformly,
 } from "./normalize";
-import type { FlightsApiPayload } from "./types";
+import type { AircraftTelemetry, FlightsApiPayload } from "./types";
 
 const OPENSKY_STATES_URL = "https://opensky-network.org/api/states/all";
 const OPENSKY_TOKEN_URL =
@@ -15,14 +16,27 @@ const ADSB_LOL_POINT_BASE = "https://api.adsb.lol/v2/point";
 const ADSB_LOL_MIL_URL = "https://api.adsb.lol/v2/mil";
 
 const FRESH_TTL_MS = 15_000;
+const FALLBACK_TTL_MS = 25_000;
 const REGIONAL_RADIUS_NM = 250;
-const UPSTREAM_TIMEOUT_MS = 9000;
+const UPSTREAM_TIMEOUT_MS = 8500;
 const MAX_UPSTREAM_BYTES = 10 * 1024 * 1024;
 const DEFAULT_429_COOLDOWN_MS = 120_000;
 const MIN_COOLDOWN_MS = 30_000;
 const MAX_COOLDOWN_MS = 30 * 60_000;
 const FAILURE_COOLDOWN_MS = 20_000;
 const USER_AGENT = "GX-EARTH/0.9 (+https://earth.gxspace.tech)";
+
+// Globally balanced hubs queried in parallel when OpenSky is unavailable so real fallback
+// aircraft cover multiple continents instead of clumping inside a single 250 nm circle.
+const GLOBAL_FALLBACK_HUBS: ReadonlyArray<{ lat: number; lng: number }> = [
+  { lat: 48.8, lng: 2.3 },
+  { lat: 40.7, lng: -74.0 },
+  { lat: 34.0, lng: -118.2 },
+  { lat: 25.2, lng: 55.3 },
+  { lat: 35.7, lng: 139.7 },
+  { lat: -23.5, lng: -46.6 },
+  { lat: -33.9, lng: 151.2 },
+];
 
 const oauthTokenSchema = z.object({
   access_token: z.string().min(1),
@@ -52,6 +66,8 @@ type TokenCache = {
 
 type GatewayState = {
   globalCache: CachedEntry | null;
+  fallbackCache: CachedEntry | null;
+  lastGoodCache: CachedEntry | null;
   regionalCache: Map<string, CachedEntry>;
   inFlight: Map<string, Promise<CachedEntry | null>>;
   openSkyCooldownUntilMs: number;
@@ -64,6 +80,8 @@ const MAX_REGIONAL_ENTRIES = 16;
 function createGatewayState(): GatewayState {
   return {
     globalCache: null,
+    fallbackCache: null,
+    lastGoodCache: null,
     regionalCache: new Map(),
     inFlight: new Map(),
     openSkyCooldownUntilMs: 0,
@@ -273,6 +291,7 @@ async function fetchOpenSkySnapshot(
     });
     const entry: CachedEntry = { payload, cachedAtMs: nowMs };
     state.globalCache = entry;
+    state.lastGoodCache = entry;
     return { entry, reason: null };
   } catch {
     state.openSkyCooldownUntilMs = nowMs + FAILURE_COOLDOWN_MS;
@@ -280,18 +299,20 @@ async function fetchOpenSkySnapshot(
   }
 }
 
-async function fetchAdsbLolCandidate(
+type AdsbHubResult = {
+  observedAtMs: number;
+  flights: Array<AircraftTelemetry>;
+  isMilitaryFeed: boolean;
+};
+
+async function fetchAdsbLolRaw(
   fetchImpl: typeof fetch,
   nowMs: number,
-  candidate: {
-    url: string;
-    coverage: "regional" | "global";
-    isMilitaryFeed: boolean;
-  },
-  fallbackReason: string,
-): Promise<CachedEntry | null> {
+  url: string,
+  isMilitaryFeed: boolean,
+): Promise<AdsbHubResult | null> {
   try {
-    const response = await fetchImpl(candidate.url, {
+    const response = await fetchImpl(url, {
       method: "GET",
       headers: {
         accept: "application/json",
@@ -308,22 +329,17 @@ async function fetchAdsbLolCandidate(
       return null;
     }
     const normalized = normalizeAdsbLolJson(text, nowMs, {
-      isMilitaryFeed: candidate.isMilitaryFeed,
-      maxFlights: MAX_WIRE_FLIGHTS,
+      isMilitaryFeed,
+      maxFlights: 1200,
     });
     if (normalized === null || normalized.flights.length === 0) {
       return null;
     }
-    const payload = encodeFlightsPayload({
-      provider: "adsb-lol",
-      coverage: candidate.coverage,
-      freshness: "live",
+    return {
       observedAtMs: normalized.observedAtMs,
-      totalTracked: normalized.totalTracked,
-      staleReason: fallbackReason,
       flights: normalized.flights,
-    });
-    return { payload, cachedAtMs: nowMs };
+      isMilitaryFeed,
+    };
   } catch {
     return null;
   }
@@ -335,29 +351,86 @@ async function fetchAdsbLolFallback(
   anchor: { lat: number; lng: number },
   fallbackReason: string,
 ): Promise<CachedEntry | null> {
-  const regional = await fetchAdsbLolCandidate(
-    fetchImpl,
-    nowMs,
+  const urls: Array<{ url: string; isMilitaryFeed: boolean }> = [
     {
       url: `${ADSB_LOL_POINT_BASE}/${String(anchor.lat)}/${String(anchor.lng)}/${String(REGIONAL_RADIUS_NM)}`,
-      coverage: "regional",
       isMilitaryFeed: false,
     },
-    fallbackReason,
-  );
-  if (regional !== null) {
-    return regional;
+  ];
+  for (let i = 0; i < GLOBAL_FALLBACK_HUBS.length; i += 1) {
+    const hub = GLOBAL_FALLBACK_HUBS[i];
+    if (hub === undefined) {
+      continue;
+    }
+    if (Math.abs(hub.lat - anchor.lat) < 4 && Math.abs(hub.lng - anchor.lng) < 4) {
+      continue;
+    }
+    urls.push({
+      url: `${ADSB_LOL_POINT_BASE}/${String(hub.lat)}/${String(hub.lng)}/${String(REGIONAL_RADIUS_NM)}`,
+      isMilitaryFeed: false,
+    });
   }
-  return fetchAdsbLolCandidate(
-    fetchImpl,
-    nowMs,
-    {
-      url: ADSB_LOL_MIL_URL,
-      coverage: "global",
-      isMilitaryFeed: true,
-    },
-    fallbackReason,
+  urls.push({ url: ADSB_LOL_MIL_URL, isMilitaryFeed: true });
+
+  const settled = await Promise.allSettled(
+    urls.map((item) => fetchAdsbLolRaw(fetchImpl, nowMs, item.url, item.isMilitaryFeed)),
   );
+
+  const byIcao = new Map<string, AircraftTelemetry>();
+  let latestObserved = nowMs;
+  let contributingHubs = 0;
+  let milContributed = false;
+
+  for (let i = 0; i < settled.length; i += 1) {
+    const outcome = settled[i];
+    if (outcome === undefined || outcome.status !== "fulfilled" || outcome.value === null) {
+      continue;
+    }
+    const hubData = outcome.value;
+    let addedHere = 0;
+    for (let j = 0; j < hubData.flights.length; j += 1) {
+      const flight = hubData.flights[j];
+      if (flight === undefined || byIcao.has(flight.icao24)) {
+        continue;
+      }
+      byIcao.set(flight.icao24, flight);
+      addedHere += 1;
+    }
+    if (addedHere > 0) {
+      contributingHubs += 1;
+      if (hubData.isMilitaryFeed) {
+        milContributed = true;
+      }
+      if (hubData.observedAtMs > latestObserved) {
+        latestObserved = hubData.observedAtMs;
+      }
+    }
+  }
+
+  if (byIcao.size === 0) {
+    return null;
+  }
+
+  const combined = Array.from(byIcao.values());
+  const sampled = sampleFlightsUniformly(combined, MAX_WIRE_FLIGHTS);
+  const coverage = contributingHubs >= 2 || milContributed ? "global" : "regional";
+  const reasonTag =
+    contributingHubs >= 2
+      ? `${fallbackReason}:multi_hub`
+      : milContributed
+        ? `${fallbackReason}:military`
+        : fallbackReason;
+
+  const payload = encodeFlightsPayload({
+    provider: "adsb-lol",
+    coverage,
+    freshness: "live",
+    observedAtMs: latestObserved,
+    totalTracked: combined.length,
+    staleReason: reasonTag,
+    flights: sampled,
+  });
+  return { payload, cachedAtMs: nowMs };
 }
 
 interface EdgeCacheStorage extends CacheStorage {
@@ -421,14 +494,29 @@ export function createFlightsGateway(deps: FlightsGatewayDeps = {}): (request: R
       );
     }
 
-    const url = new URL(request.url);
+    let url: URL;
+    try {
+      url = new URL(request.url);
+    } catch {
+      return Response.json(
+        { error: "Invalid request URL" },
+        { status: 400, headers: { "cache-control": "no-store" } },
+      );
+    }
     const rawAnchor = parseAnchorFromUrl(url);
     const anchor = snapAnchor(rawAnchor.lat, rawAnchor.lng);
     const nowMs = now();
 
-    // 1. Check isolate memory cache (fresh global snapshot serves every viewer).
+    // 1. Check isolate memory cache (fresh global OpenSky or multi-hub fallback serves every viewer).
     if (state.globalCache !== null && nowMs - state.globalCache.cachedAtMs < FRESH_TTL_MS) {
       return buildJsonResponse(state.globalCache.payload, "HIT");
+    }
+    if (
+      state.fallbackCache !== null &&
+      nowMs < state.openSkyCooldownUntilMs &&
+      nowMs - state.fallbackCache.cachedAtMs < FALLBACK_TTL_MS
+    ) {
+      return buildJsonResponse(state.fallbackCache.payload, "HIT");
     }
 
     // 2. Check Cloudflare Edge Cache API (shared across Worker isolates in the same PoP).
@@ -440,7 +528,11 @@ export function createFlightsGateway(deps: FlightsGatewayDeps = {}): (request: R
       try {
         const edgeHit = await edgeCache.match(edgeCacheKey);
         if (edgeHit !== undefined) {
-          return edgeHit;
+          return new Response(edgeHit.body, {
+            status: edgeHit.status,
+            statusText: edgeHit.statusText,
+            headers: new Headers(edgeHit.headers),
+          });
         }
       } catch {
         // Ignore edge cache errors and proceed to origin fetch.
@@ -448,56 +540,83 @@ export function createFlightsGateway(deps: FlightsGatewayDeps = {}): (request: R
     }
 
     // 3. Single-flight refresh coalescing per anchor key.
-    let refreshPromise = state.inFlight.get(anchor.key);
+    const flightKey = nowMs < state.openSkyCooldownUntilMs ? "global-fallback" : anchor.key;
+    let refreshPromise = state.inFlight.get(flightKey);
     if (refreshPromise === undefined) {
       refreshPromise = (async (): Promise<CachedEntry | null> => {
-        const openSky = await fetchOpenSkySnapshot(state, fetchImpl, nowMs, credentials());
-        if (openSky.entry !== null) {
-          return openSky.entry;
-        }
+        try {
+          const openSky = await fetchOpenSkySnapshot(state, fetchImpl, nowMs, credentials());
+          if (openSky.entry !== null) {
+            return openSky.entry;
+          }
 
-        // If we already hold a global OpenSky snapshot, prefer serving it stale over shrinking coverage.
-        if (state.globalCache !== null) {
-          return {
-            cachedAtMs: state.globalCache.cachedAtMs,
-            payload: {
-              ...state.globalCache.payload,
-              freshness: "stale",
-              staleReason: openSky.reason ?? "opensky_unavailable",
-            },
-          };
-        }
+          // If we already hold a global OpenSky snapshot, prefer serving it stale over shrinking coverage.
+          if (state.globalCache !== null) {
+            return {
+              cachedAtMs: state.globalCache.cachedAtMs,
+              payload: {
+                ...state.globalCache.payload,
+                freshness: "stale",
+                staleReason: openSky.reason ?? "opensky_unavailable",
+              },
+            };
+          }
 
-        // Cold-cache fallback to adsb.lol regional point query (or global mil backup).
-        const regionalHit = state.regionalCache.get(anchor.key);
-        if (regionalHit !== undefined && nowMs - regionalHit.cachedAtMs < FRESH_TTL_MS) {
-          return regionalHit;
+          // Multi-hub global fallback via adsb.lol (cached across anchors to prevent upstream bursts).
+          if (
+            state.fallbackCache !== null &&
+            nowMs - state.fallbackCache.cachedAtMs < FALLBACK_TTL_MS
+          ) {
+            return state.fallbackCache;
+          }
+          const regionalHit = state.regionalCache.get(anchor.key);
+          if (regionalHit !== undefined && nowMs - regionalHit.cachedAtMs < FRESH_TTL_MS) {
+            return regionalHit;
+          }
+          const fallback = await fetchAdsbLolFallback(
+            fetchImpl,
+            nowMs,
+            anchor,
+            openSky.reason ?? "opensky_unavailable",
+          );
+          if (fallback !== null) {
+            if (fallback.payload.coverage === "global") {
+              state.fallbackCache = fallback;
+            } else {
+              storeRegionalCache(state, anchor.key, fallback);
+            }
+            state.lastGoodCache = fallback;
+            return fallback;
+          }
+          const staleCandidate = state.fallbackCache ?? regionalHit ?? state.lastGoodCache;
+          if (staleCandidate !== null && staleCandidate !== undefined) {
+            return {
+              cachedAtMs: staleCandidate.cachedAtMs,
+              payload: {
+                ...staleCandidate.payload,
+                freshness: "stale",
+                staleReason: openSky.reason ?? "upstream_unavailable",
+              },
+            };
+          }
+          return null;
+        } catch {
+          if (state.lastGoodCache !== null) {
+            return {
+              cachedAtMs: state.lastGoodCache.cachedAtMs,
+              payload: {
+                ...state.lastGoodCache.payload,
+                freshness: "stale",
+                staleReason: "gateway_error_stale",
+              },
+            };
+          }
+          return null;
         }
-        const fallback = await fetchAdsbLolFallback(
-          fetchImpl,
-          nowMs,
-          anchor,
-          openSky.reason ?? "opensky_unavailable",
-        );
-        if (fallback !== null) {
-          storeRegionalCache(state, anchor.key, fallback);
-          return fallback;
-        }
-        if (regionalHit !== undefined) {
-          return {
-            cachedAtMs: regionalHit.cachedAtMs,
-            payload: {
-              ...regionalHit.payload,
-              freshness: "stale",
-              staleReason: openSky.reason ?? "upstream_unavailable",
-            },
-          };
-        }
-        return null;
       })().finally(() => {
-        state.inFlight.delete(anchor.key);
+        state.inFlight.delete(flightKey);
       });
-      state.inFlight.set(anchor.key, refreshPromise);
+      state.inFlight.set(flightKey, refreshPromise);
     }
 
     const result = await refreshPromise;

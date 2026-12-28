@@ -7,11 +7,16 @@ import type { HoveredFlight } from "@/components/earth/holo/LiveAircraftLayer";
 import { CornerBrackets } from "@/components/hud/CornerBrackets";
 import { ExplorationOverlay } from "@/components/hud/ExplorationOverlay";
 import { LandingOverlay } from "@/components/hud/LandingOverlay";
+import { useSubmarineCables } from "@/lib/cables/useSubmarineCables";
+import type { DataMode } from "@/lib/data-mode";
 import { APP_VERSION } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { useLiveFlights } from "@/lib/flights/useLiveFlights";
 import { createGestureInput } from "@/lib/gestures/gesture-input";
 import { usePwaState } from "@/lib/pwa";
+import { computeRocketFlightState } from "@/lib/rockets/trajectory";
+import { useLiveLaunches } from "@/lib/rockets/useLiveLaunches";
+import { useLiveSatellites } from "@/lib/satellites/useLiveSatellites";
 
 // WebGL is browser-only, so this page renders on the client.
 export const Route = createFileRoute("/")({
@@ -39,8 +44,15 @@ function Index() {
   const [mode, setMode] = useState<ExperienceMode>("landing");
   const [ready, setReady] = useState(false);
   const [gesture] = useState(createGestureInput);
+  const [dataMode, setDataMode] = useState<DataMode>("real");
   const [flightsEnabled, setFlightsEnabled] = useState(false);
+  const [satellitesEnabled, setSatellitesEnabled] = useState(false);
+  const [rocketsEnabled, setRocketsEnabled] = useState(false);
+  const [cablesEnabled, setCablesEnabled] = useState(false);
   const [selectedFlightIcao, setSelectedFlightIcao] = useState<string | null>(null);
+  const [selectedSatelliteId, setSelectedSatelliteId] = useState<string | null>(null);
+  const [selectedLaunchId, setSelectedLaunchId] = useState<string | null>(null);
+  const [selectedCableId, setSelectedCableId] = useState<string | null>(null);
   const [hoveredFlight, setHoveredFlight] = useState<HoveredFlight | null>(null);
   const [focusCommand, setFocusCommand] = useState<CameraFocusCommand | null>(null);
   const [reticleLabel, setReticleLabel] = useState<string | null>(null);
@@ -50,9 +62,112 @@ function Index() {
 
   const flights = useLiveFlights({
     enabled: mode === "exploring" && flightsEnabled,
+    dataMode,
     isOnline: pwa.isOnline,
     cameraAnchorRef,
   });
+
+  const satellites = useLiveSatellites({
+    enabled: mode === "exploring" && satellitesEnabled,
+    dataMode,
+    isOnline: pwa.isOnline,
+  });
+
+  const launches = useLiveLaunches({
+    enabled: mode === "exploring" && rocketsEnabled,
+    dataMode,
+    isOnline: pwa.isOnline,
+  });
+
+  const cables = useSubmarineCables({
+    enabled: mode === "exploring" && cablesEnabled,
+    dataMode,
+  });
+
+  const makeFlightFocus = useCallback(
+    (icao24: string, focusMode: "focus" | "follow"): CameraFocusCommand => {
+      focusSeqRef.current += 1;
+      return {
+        entityId: `flight:${icao24}`,
+        getLocalPosition: () => {
+          const idx = flights.store.getIndexByIcao(icao24);
+          if (idx < 0 || idx >= flights.store.visibleCount) {
+            return null;
+          }
+          return [
+            flights.store.posX[idx] ?? 0,
+            flights.store.posY[idx] ?? 0,
+            flights.store.posZ[idx] ?? 0,
+          ];
+        },
+        mode: focusMode,
+        seq: focusSeqRef.current,
+      };
+    },
+    [flights.store],
+  );
+
+  const makeSatelliteFocus = useCallback(
+    (noradId: string, focusMode: "focus" | "follow"): CameraFocusCommand => {
+      focusSeqRef.current += 1;
+      return {
+        entityId: `sat:${noradId}`,
+        getLocalPosition: () => satellites.store.getLocalPositionById(noradId),
+        mode: focusMode,
+        distance: 2.05,
+        seq: focusSeqRef.current,
+      };
+    },
+    [satellites.store],
+  );
+
+  const makeLaunchFocus = useCallback(
+    (launchId: string, focusMode: "focus" | "follow"): CameraFocusCommand => {
+      focusSeqRef.current += 1;
+      return {
+        entityId: `launch:${launchId}`,
+        getLocalPosition: () => {
+          const item = launches.launches.find((l) => l.id === launchId);
+          if (item === undefined) {
+            return null;
+          }
+          return computeRocketFlightState(item, Date.now()).localPosition;
+        },
+        mode: focusMode,
+        distance: 1.85,
+        seq: focusSeqRef.current,
+      };
+    },
+    [launches.launches],
+  );
+
+  const makeCableFocus = useCallback(
+    (cableId: string): CameraFocusCommand => {
+      focusSeqRef.current += 1;
+      return {
+        entityId: `cable:${cableId}`,
+        getLocalPosition: () => {
+          const item = cables.built.find((c) => c.cable.id === cableId);
+          return item === undefined ? null : item.midpoint;
+        },
+        mode: "focus",
+        distance: 2.15,
+        seq: focusSeqRef.current,
+      };
+    },
+    [cables.built],
+  );
+
+  const handleChangeDataMode = useCallback((nextMode: DataMode): void => {
+    setDataMode(nextMode);
+    setSelectedFlightIcao(null);
+    setSelectedSatelliteId(null);
+    setSelectedLaunchId(null);
+    setSelectedCableId(null);
+    setHoveredFlight(null);
+    setFocusCommand(null);
+    setReticleLabel(null);
+  }, []);
 
   const handleReady = useCallback((): void => {
     setReady(true);
@@ -70,58 +185,200 @@ function Index() {
     });
   }, []);
 
-  const handleSelectFlight = useCallback((icao24: string | null): void => {
-    setSelectedFlightIcao(icao24);
-    if (icao24 === null) {
-      setFocusCommand(null);
-      return;
-    }
-    focusSeqRef.current += 1;
-    setFocusCommand({ icao24, mode: "focus", seq: focusSeqRef.current });
+  const handleToggleSatellites = useCallback((): void => {
+    setSatellitesEnabled((prev) => {
+      if (prev) {
+        setSelectedSatelliteId(null);
+        setFocusCommand(null);
+      }
+      return !prev;
+    });
   }, []);
 
-  const handleFocusFlight = useCallback((): void => {
-    if (selectedFlightIcao === null) {
-      return;
-    }
-    focusSeqRef.current += 1;
-    setFocusCommand({ icao24: selectedFlightIcao, mode: "focus", seq: focusSeqRef.current });
-  }, [selectedFlightIcao]);
-
-  const handleToggleFollowFlight = useCallback((): void => {
-    if (selectedFlightIcao === null) {
-      return;
-    }
-    setFocusCommand((prev) => {
-      if (prev !== null && prev.mode === "follow" && prev.icao24 === selectedFlightIcao) {
-        return null;
+  const handleToggleLaunches = useCallback((): void => {
+    setRocketsEnabled((prev) => {
+      if (prev) {
+        setSelectedLaunchId(null);
+        setFocusCommand(null);
       }
-      focusSeqRef.current += 1;
-      return { icao24: selectedFlightIcao, mode: "follow", seq: focusSeqRef.current };
+      return !prev;
     });
-  }, [selectedFlightIcao]);
+  }, []);
+
+  const handleToggleCables = useCallback((): void => {
+    setCablesEnabled((prev) => {
+      if (prev) {
+        setSelectedCableId(null);
+        setFocusCommand(null);
+      }
+      return !prev;
+    });
+  }, []);
+
+  const handleSelectFlight = useCallback(
+    (icao24: string | null): void => {
+      setSelectedFlightIcao(icao24);
+      if (icao24 !== null) {
+        setSelectedSatelliteId(null);
+        setSelectedLaunchId(null);
+        setSelectedCableId(null);
+        setFocusCommand(makeFlightFocus(icao24, "focus"));
+        return;
+      }
+      setFocusCommand(null);
+    },
+    [makeFlightFocus],
+  );
+
+  const handleSelectSatellite = useCallback(
+    (noradId: string | null): void => {
+      setSelectedSatelliteId(noradId);
+      if (noradId !== null) {
+        setSelectedFlightIcao(null);
+        setSelectedLaunchId(null);
+        setSelectedCableId(null);
+        setFocusCommand(makeSatelliteFocus(noradId, "focus"));
+        return;
+      }
+      setFocusCommand(null);
+    },
+    [makeSatelliteFocus],
+  );
+
+  const handleSelectLaunch = useCallback(
+    (launchId: string | null): void => {
+      setSelectedLaunchId(launchId);
+      if (launchId !== null) {
+        setSelectedFlightIcao(null);
+        setSelectedSatelliteId(null);
+        setSelectedCableId(null);
+        setFocusCommand(makeLaunchFocus(launchId, "focus"));
+        return;
+      }
+      setFocusCommand(null);
+    },
+    [makeLaunchFocus],
+  );
+
+  const handleSelectCable = useCallback(
+    (cableId: string | null): void => {
+      setSelectedCableId(cableId);
+      if (cableId !== null) {
+        setSelectedFlightIcao(null);
+        setSelectedSatelliteId(null);
+        setSelectedLaunchId(null);
+        setFocusCommand(makeCableFocus(cableId));
+        return;
+      }
+      setFocusCommand(null);
+    },
+    [makeCableFocus],
+  );
+
+  const handleFocusEntity = useCallback((): void => {
+    if (selectedFlightIcao !== null) {
+      setFocusCommand(makeFlightFocus(selectedFlightIcao, "focus"));
+      return;
+    }
+    if (selectedSatelliteId !== null) {
+      setFocusCommand(makeSatelliteFocus(selectedSatelliteId, "focus"));
+      return;
+    }
+    if (selectedLaunchId !== null) {
+      setFocusCommand(makeLaunchFocus(selectedLaunchId, "focus"));
+      return;
+    }
+    if (selectedCableId !== null) {
+      setFocusCommand(makeCableFocus(selectedCableId));
+    }
+  }, [
+    selectedFlightIcao,
+    selectedSatelliteId,
+    selectedLaunchId,
+    selectedCableId,
+    makeFlightFocus,
+    makeSatelliteFocus,
+    makeLaunchFocus,
+    makeCableFocus,
+  ]);
+
+  const handleToggleFollowEntity = useCallback((): void => {
+    if (selectedFlightIcao !== null) {
+      const targetKey = `flight:${selectedFlightIcao}`;
+      setFocusCommand((prev) => {
+        if (prev !== null && prev.mode === "follow" && prev.entityId === targetKey) {
+          return null;
+        }
+        return makeFlightFocus(selectedFlightIcao, "follow");
+      });
+      return;
+    }
+    if (selectedSatelliteId !== null) {
+      const targetKey = `sat:${selectedSatelliteId}`;
+      setFocusCommand((prev) => {
+        if (prev !== null && prev.mode === "follow" && prev.entityId === targetKey) {
+          return null;
+        }
+        return makeSatelliteFocus(selectedSatelliteId, "follow");
+      });
+      return;
+    }
+    if (selectedLaunchId !== null) {
+      const targetKey = `launch:${selectedLaunchId}`;
+      setFocusCommand((prev) => {
+        if (prev !== null && prev.mode === "follow" && prev.entityId === targetKey) {
+          return null;
+        }
+        return makeLaunchFocus(selectedLaunchId, "follow");
+      });
+    }
+  }, [
+    selectedFlightIcao,
+    selectedSatelliteId,
+    selectedLaunchId,
+    makeFlightFocus,
+    makeSatelliteFocus,
+    makeLaunchFocus,
+  ]);
 
   const handleFocusRelease = useCallback((): void => {
     setFocusCommand(null);
   }, []);
 
-  const handleCloseFlight = useCallback((): void => {
+  const handleCloseEntity = useCallback((): void => {
     setSelectedFlightIcao(null);
+    setSelectedSatelliteId(null);
+    setSelectedLaunchId(null);
+    setSelectedCableId(null);
     setFocusCommand(null);
   }, []);
 
   const handleExit = useCallback((): void => {
     setMode("landing");
     setSelectedFlightIcao(null);
+    setSelectedSatelliteId(null);
+    setSelectedLaunchId(null);
+    setSelectedCableId(null);
     setHoveredFlight(null);
     setFocusCommand(null);
     setReticleLabel(null);
   }, []);
 
-  const followingFlight =
+  let activeEntityKey: string | null = null;
+  if (selectedFlightIcao !== null) {
+    activeEntityKey = `flight:${selectedFlightIcao}`;
+  } else if (selectedSatelliteId !== null) {
+    activeEntityKey = `sat:${selectedSatelliteId}`;
+  } else if (selectedLaunchId !== null) {
+    activeEntityKey = `launch:${selectedLaunchId}`;
+  } else if (selectedCableId !== null) {
+    activeEntityKey = `cable:${selectedCableId}`;
+  }
+  const followingEntity =
+    activeEntityKey !== null &&
     focusCommand !== null &&
     focusCommand.mode === "follow" &&
-    focusCommand.icao24 === selectedFlightIcao;
+    focusCommand.entityId === activeEntityKey;
 
   return (
     <main
@@ -133,9 +390,21 @@ function Index() {
         gesture={gesture}
         flightsEnabled={flightsEnabled}
         flightStore={flights.store}
+        satellitesEnabled={satellitesEnabled}
+        satelliteStore={satellites.store}
+        rocketsEnabled={rocketsEnabled}
+        launches={launches.launches}
+        cablesEnabled={cablesEnabled}
+        builtCables={cables.built}
         selectedFlightIcao={selectedFlightIcao}
+        selectedSatelliteId={selectedSatelliteId}
+        selectedLaunchId={selectedLaunchId}
+        selectedCableId={selectedCableId}
         focusCommand={focusCommand}
         onSelectFlight={handleSelectFlight}
+        onSelectSatellite={handleSelectSatellite}
+        onSelectLaunch={handleSelectLaunch}
+        onSelectCable={handleSelectCable}
         onHoverFlight={setHoveredFlight}
         onFocusRelease={handleFocusRelease}
         onReticleLabel={setReticleLabel}
@@ -158,15 +427,26 @@ function Index() {
       ) : (
         <ExplorationOverlay
           gesture={gesture}
+          dataMode={dataMode}
+          onChangeDataMode={handleChangeDataMode}
           flights={flights}
           onToggleFlights={handleToggleFlights}
+          satellites={satellites}
+          onToggleSatellites={handleToggleSatellites}
+          launches={launches}
+          onToggleLaunches={handleToggleLaunches}
+          cables={cables}
+          onToggleCables={handleToggleCables}
           selectedFlightIcao={selectedFlightIcao}
+          selectedSatelliteId={selectedSatelliteId}
+          selectedLaunchId={selectedLaunchId}
+          selectedCableId={selectedCableId}
           hoveredFlight={hoveredFlight}
-          followingFlight={followingFlight}
+          followingEntity={followingEntity}
           reticleLabel={reticleLabel}
-          onFocusFlight={handleFocusFlight}
-          onToggleFollowFlight={handleToggleFollowFlight}
-          onCloseFlight={handleCloseFlight}
+          onFocusEntity={handleFocusEntity}
+          onToggleFollowEntity={handleToggleFollowEntity}
+          onCloseEntity={handleCloseEntity}
           isOnline={pwa.isOnline}
           onExit={handleExit}
         />

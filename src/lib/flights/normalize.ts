@@ -9,7 +9,6 @@ import type {
   AircraftCategory,
   AircraftTelemetry,
   FlightCoverage,
-  FlightFeedProvider,
   FlightsApiPayload,
   FlightsSnapshot,
   FlightWireTuple,
@@ -135,7 +134,59 @@ function isValidLatLng(lat: number, lng: number): boolean {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 }
 
-// Uniformly samples across the sorted list so capping never drops entire continents or ICAO blocks.
+// Geographically stratified sampling across 15 deg x 15 deg global cells so capping never
+// drops lower-density continents (South America, Africa, Asia, Oceania) in favor of dense US/EU hubs.
+const STRATIFY_LAT_STEP = 15;
+const STRATIFY_LNG_STEP = 15;
+const STRATIFY_LNG_BINS = 360 / STRATIFY_LNG_STEP;
+
+function stratifyByRegion(
+  list: ReadonlyArray<AircraftTelemetry>,
+  maxCount: number,
+): Array<AircraftTelemetry> {
+  if (list.length <= maxCount) {
+    return [...list];
+  }
+  const buckets = new Map<number, Array<AircraftTelemetry>>();
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    if (item === undefined) {
+      continue;
+    }
+    const latBin = Math.max(0, Math.min(11, Math.floor((item.lat + 90) / STRATIFY_LAT_STEP)));
+    const normLng = (((item.lng + 180) % 360) + 360) % 360;
+    const lngBin = Math.max(0, Math.min(STRATIFY_LNG_BINS - 1, Math.floor(normLng / STRATIFY_LNG_STEP)));
+    const key = latBin * STRATIFY_LNG_BINS + lngBin;
+    let bucket = buckets.get(key);
+    if (bucket === undefined) {
+      bucket = [];
+      buckets.set(key, bucket);
+    }
+    bucket.push(item);
+  }
+
+  const orderedBuckets = Array.from(buckets.values());
+  const result: Array<AircraftTelemetry> = [];
+  let cursor = 0;
+  let addedInRound = true;
+  while (result.length < maxCount && addedInRound) {
+    addedInRound = false;
+    for (let b = 0; b < orderedBuckets.length && result.length < maxCount; b += 1) {
+      const bucket = orderedBuckets[b];
+      if (bucket === undefined || cursor >= bucket.length) {
+        continue;
+      }
+      const picked = bucket[cursor];
+      if (picked !== undefined) {
+        result.push(picked);
+        addedInRound = true;
+      }
+    }
+    cursor += 1;
+  }
+  return result;
+}
+
 export function sampleFlightsUniformly(
   flights: ReadonlyArray<AircraftTelemetry>,
   maxCount: number,
@@ -157,29 +208,13 @@ export function sampleFlightsUniformly(
     }
   }
   if (airborne.length >= maxCount) {
-    const result: Array<AircraftTelemetry> = [];
-    for (let i = 0; i < maxCount; i += 1) {
-      const idx = Math.floor((i * airborne.length) / maxCount);
-      const picked = airborne[idx];
-      if (picked !== undefined) {
-        result.push(picked);
-      }
-    }
-    return result;
+    return stratifyByRegion(airborne, maxCount);
   }
   const remaining = maxCount - airborne.length;
   if (grounded.length <= remaining) {
     return [...airborne, ...grounded];
   }
-  const result = [...airborne];
-  for (let i = 0; i < remaining; i += 1) {
-    const idx = Math.floor((i * grounded.length) / remaining);
-    const picked = grounded[idx];
-    if (picked !== undefined) {
-      result.push(picked);
-    }
-  }
-  return result;
+  return [...airborne, ...stratifyByRegion(grounded, remaining)];
 }
 
 type OpenSkyCell = string | number | boolean | null | undefined;
@@ -371,7 +406,7 @@ export function normalizeAdsbLolJson(
 }
 
 export function encodeFlightsPayload(params: {
-  provider: FlightFeedProvider;
+  provider: "opensky" | "adsb-lol";
   coverage: FlightCoverage;
   freshness: "live" | "stale";
   observedAtMs: number;

@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiFlightsRouteImport } from './routes/api/flights'
+import { Route as ApiLaunchesRouteImport } from './routes/api/launches'
+import { Route as ApiSatellitesRouteImport } from './routes/api/satellites'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +24,49 @@ const ApiFlightsRoute = ApiFlightsRouteImport.update({
   path: '/api/flights',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLaunchesRoute = ApiLaunchesRouteImport.update({
+  id: '/api/launches',
+  path: '/api/launches',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSatellitesRoute = ApiSatellitesRouteImport.update({
+  id: '/api/satellites',
+  path: '/api/satellites',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/flights': typeof ApiFlightsRoute
+  '/api/launches': typeof ApiLaunchesRoute
+  '/api/satellites': typeof ApiSatellitesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/flights': typeof ApiFlightsRoute
+  '/api/launches': typeof ApiLaunchesRoute
+  '/api/satellites': typeof ApiSatellitesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/flights': typeof ApiFlightsRoute
+  '/api/launches': typeof ApiLaunchesRoute
+  '/api/satellites': typeof ApiSatellitesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/flights'
+  fullPaths: '/' | '/api/flights' | '/api/launches' | '/api/satellites'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/flights'
-  id: '__root__' | '/' | '/api/flights'
+  to: '/' | '/api/flights' | '/api/launches' | '/api/satellites'
+  id: '__root__' | '/' | '/api/flights' | '/api/launches' | '/api/satellites'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiFlightsRoute: typeof ApiFlightsRoute
+  ApiLaunchesRoute: typeof ApiLaunchesRoute
+  ApiSatellitesRoute: typeof ApiSatellitesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +85,28 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFlightsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/launches': {
+      id: '/api/launches'
+      path: '/api/launches'
+      fullPath: '/api/launches'
+      preLoaderRoute: typeof ApiLaunchesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/satellites': {
+      id: '/api/satellites'
+      path: '/api/satellites'
+      fullPath: '/api/satellites'
+      preLoaderRoute: typeof ApiSatellitesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiFlightsRoute: ApiFlightsRoute,
+  ApiLaunchesRoute: ApiLaunchesRoute,
+  ApiSatellitesRoute: ApiSatellitesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

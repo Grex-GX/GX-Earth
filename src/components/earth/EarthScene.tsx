@@ -4,10 +4,13 @@ import { useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { Group } from "three";
 
+import type { BuiltCablePolylines } from "@/lib/cables/geometry";
 import { DEFAULT_SPACE_THEME } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
+import type { RocketLaunchRecord } from "@/lib/rockets/types";
+import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
 import { CameraRig } from "./CameraRig";
 import type { CameraFocusCommand } from "./CameraRig";
 import { HoloEarth } from "./HoloEarth";
@@ -21,9 +24,21 @@ export function EarthScene({
   gesture,
   flightsEnabled,
   flightStore,
+  satellitesEnabled,
+  satelliteStore,
+  rocketsEnabled,
+  launches,
+  cablesEnabled,
+  builtCables,
   selectedFlightIcao,
+  selectedSatelliteId,
+  selectedLaunchId,
+  selectedCableId,
   focusCommand,
   onSelectFlight,
+  onSelectSatellite,
+  onSelectLaunch,
+  onSelectCable,
   onHoverFlight,
   onFocusRelease,
   onReticleLabel,
@@ -34,9 +49,21 @@ export function EarthScene({
   gesture: GestureInput;
   flightsEnabled: boolean;
   flightStore: FlightBufferStore;
+  satellitesEnabled: boolean;
+  satelliteStore: SatelliteBufferStore;
+  rocketsEnabled: boolean;
+  launches: ReadonlyArray<RocketLaunchRecord>;
+  cablesEnabled: boolean;
+  builtCables: ReadonlyArray<BuiltCablePolylines>;
   selectedFlightIcao: string | null;
+  selectedSatelliteId: string | null;
+  selectedLaunchId: string | null;
+  selectedCableId: string | null;
   focusCommand: CameraFocusCommand | null;
   onSelectFlight: (icao24: string | null) => void;
+  onSelectSatellite: (noradId: string | null) => void;
+  onSelectLaunch: (launchId: string | null) => void;
+  onSelectCable: (cableId: string | null) => void;
   onHoverFlight: (hovered: HoveredFlight | null) => void;
   onFocusRelease: () => void;
   onReticleLabel: (label: string | null) => void;
@@ -75,12 +102,29 @@ export function EarthScene({
         extras={degrade < 2}
         interacting={interacting}
         spinRef={spinRef}
-        spinPaused={selectedFlightIcao !== null}
+        spinPaused={
+          selectedFlightIcao !== null ||
+          selectedSatelliteId !== null ||
+          selectedLaunchId !== null ||
+          selectedCableId !== null
+        }
         flightsEnabled={flightsEnabled}
         flightStore={flightStore}
+        satellitesEnabled={satellitesEnabled}
+        satelliteStore={satelliteStore}
+        rocketsEnabled={rocketsEnabled}
+        launches={launches}
+        cablesEnabled={cablesEnabled}
+        builtCables={builtCables}
         gesture={gesture}
         selectedFlightIcao={selectedFlightIcao}
+        selectedSatelliteId={selectedSatelliteId}
+        selectedLaunchId={selectedLaunchId}
+        selectedCableId={selectedCableId}
         onSelectFlight={onSelectFlight}
+        onSelectSatellite={onSelectSatellite}
+        onSelectLaunch={onSelectLaunch}
+        onSelectCable={onSelectCable}
         onHoverFlight={onHoverFlight}
         onReticleLabel={onReticleLabel}
         onReady={onReady}
@@ -92,7 +136,6 @@ export function EarthScene({
         interacting={interacting}
         gesture={gesture}
         spinRef={spinRef}
-        flightStore={flightStore}
         focusCommand={focusCommand}
         onFocusRelease={onFocusRelease}
         cameraAnchorRef={cameraAnchorRef}

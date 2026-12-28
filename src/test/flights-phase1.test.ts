@@ -8,14 +8,17 @@ import {
   formatSpeed,
   projectAircraftPosition,
 } from "@/lib/flights/dead-reckoning";
+import { DEMO_AIRCRAFT_COUNT, generateDemoFlightsSnapshot } from "@/lib/flights/demo-flights";
 import { FlightBufferStore } from "@/lib/flights/flight-store";
 import {
   decodeFlightsPayload,
   encodeFlightsPayload,
   normalizeAdsbLolJson,
   normalizeOpenSkyJson,
+  sampleFlightsUniformly,
 } from "@/lib/flights/normalize";
 import { createFlightsGateway, parseRetryAfterMs } from "@/lib/flights/server-gateway";
+import type { AircraftTelemetry } from "@/lib/flights/types";
 import {
   AIRCRAFT_MAX_RADIUS,
   AIRCRAFT_MIN_RADIUS,
@@ -392,5 +395,139 @@ describe("Cloudflare Worker /api/flights gateway", () => {
     });
     const res = await gateway(new Request("https://earth.gxspace.tech/api/flights", { method: "POST" }));
     expect(res.status).toBe(405);
+  });
+
+  it("merges multi-hub adsb.lol fallback into global coverage and deduplicates by icao24", async () => {
+    const clockMs = 1_760_000_000_000;
+    const fakeFetch: typeof fetch = (input) => {
+      const url = extractFetchUrl(input);
+      if (url.includes("opensky-network.org")) {
+        return Promise.resolve(new Response("Rate limited", { status: 429 }));
+      }
+      if (url.includes("/v2/point/48.8/2.3/")) {
+        return Promise.resolve(
+          Response.json({
+            now: Math.floor(clockMs / 1000),
+            ac: [{ hex: "390001", flight: "AFR101", lat: 48.8, lon: 2.3, alt_baro: 35_000, gs: 450, track: 90 }],
+          }),
+        );
+      }
+      if (url.includes("/v2/point/35.7/139.7/")) {
+        return Promise.resolve(
+          Response.json({
+            now: Math.floor(clockMs / 1000),
+            ac: [
+              { hex: "840001", flight: "JAL202", lat: 35.7, lon: 139.7, alt_baro: 36_000, gs: 460, track: 270 },
+              { hex: "390001", flight: "AFR101", lat: 48.8, lon: 2.3, alt_baro: 35_000, gs: 450, track: 90 },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+
+    const gateway = createFlightsGateway({
+      fetchImpl: fakeFetch,
+      now: () => clockMs,
+      credentials: () => ({}),
+    });
+
+    const res = await gateway(new Request("https://earth.gxspace.tech/api/flights?lat=40&lng=-4"));
+    expect(res.status).toBe(200);
+    const decoded = decodeFlightsPayload(await res.text());
+    expect(decoded?.provider).toBe("adsb-lol");
+    expect(decoded?.coverage).toBe("global");
+    expect(decoded?.flights.length).toBe(2);
+  });
+});
+
+describe("Phase A global stratification and DEMO aircraft simulation", () => {
+  it("stratifies global sampling so sparse continents survive heavy US/EU clustering", () => {
+    const flights: Array<AircraftTelemetry> = [];
+    for (let i = 0; i < 80; i += 1) {
+      flights.push({
+        icao24: `a0${i.toString(16).padStart(4, "0")}`,
+        callsign: `USA${String(i)}`,
+        originCountry: "United States",
+        lat: 40.5,
+        lng: -74.0,
+        altitudeM: 10_000,
+        speedMps: 230,
+        headingDeg: 90,
+        verticalRateMps: 0,
+        onGround: false,
+        category: "airliner",
+        squawk: "1200",
+        positionTimeMs: 1_760_000_000_000,
+      });
+    }
+    flights.push(
+      {
+        icao24: "e40001",
+        callsign: "GLO100",
+        originCountry: "Brazil",
+        lat: -23.5,
+        lng: -46.6,
+        altitudeM: 10_500,
+        speedMps: 235,
+        headingDeg: 180,
+        verticalRateMps: 0,
+        onGround: false,
+        category: "airliner",
+        squawk: "2100",
+        positionTimeMs: 1_760_000_000_000,
+      },
+      {
+        icao24: "7c0001",
+        callsign: "QFA001",
+        originCountry: "Australia",
+        lat: -33.9,
+        lng: 151.2,
+        altitudeM: 11_000,
+        speedMps: 245,
+        headingDeg: 310,
+        verticalRateMps: 0,
+        onGround: false,
+        category: "airliner",
+        squawk: "3100",
+        positionTimeMs: 1_760_000_000_000,
+      },
+    );
+
+    const sampled = sampleFlightsUniformly(flights, 10);
+    expect(sampled.length).toBe(10);
+    expect(sampled.some((f) => f.icao24 === "e40001")).toBe(true);
+    expect(sampled.some((f) => f.icao24 === "7c0001")).toBe(true);
+  });
+
+  it("generates >= 100 globally distributed, moving DEMO aircraft without external APIs", () => {
+    const t0 = 1_760_000_000_000;
+    const snap0 = generateDemoFlightsSnapshot(t0);
+    const snap1 = generateDemoFlightsSnapshot(t0 + 60_000);
+
+    expect(snap0.provider).toBe("demo");
+    expect(snap0.freshness).toBe("demo");
+    expect(snap0.flights.length).toBe(DEMO_AIRCRAFT_COUNT);
+    expect(snap0.flights.length).toBeGreaterThanOrEqual(100);
+
+    expect(snap0.flights.some((f) => f.lat > 30 && f.lng < -50)).toBe(true);
+    expect(snap0.flights.some((f) => f.lat < -15 && f.lng < -30)).toBe(true);
+    expect(snap0.flights.some((f) => f.lat > 30 && f.lng > 0 && f.lng < 40)).toBe(true);
+    expect(snap0.flights.some((f) => f.lat < -10 && f.lng > 10 && f.lng < 50)).toBe(true);
+    expect(snap0.flights.some((f) => f.lat > 10 && f.lng > 90)).toBe(true);
+    expect(snap0.flights.some((f) => f.lat < -20 && f.lng > 130)).toBe(true);
+
+    const f0 = snap0.flights[0];
+    const f1 = snap1.flights[0];
+    expect(f0).toBeDefined();
+    expect(f1).toBeDefined();
+    if (f0 !== undefined && f1 !== undefined) {
+      expect(Math.hypot(f1.lat - f0.lat, f1.lng - f0.lng)).toBeGreaterThan(0.05);
+    }
+
+    const store = new FlightBufferStore();
+    store.ingestSnapshot(snap0);
+    expect(store.count).toBe(DEMO_AIRCRAFT_COUNT);
+    expect(store.visibleCount).toBe(DEMO_AIRCRAFT_COUNT);
   });
 });

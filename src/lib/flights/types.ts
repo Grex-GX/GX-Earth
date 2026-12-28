@@ -13,9 +13,9 @@ export const AIRCRAFT_CATEGORIES = [
 
 export type AircraftCategory = (typeof AIRCRAFT_CATEGORIES)[number];
 
-export type FlightFeedFreshness = "live" | "stale" | "offline";
+export type FlightFeedFreshness = "live" | "stale" | "offline" | "demo";
 
-export type FlightFeedProvider = "opensky" | "adsb-lol";
+export type FlightFeedProvider = "opensky" | "adsb-lol" | "demo";
 
 export type FlightCoverage = "global" | "regional";
 
