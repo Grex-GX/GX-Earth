@@ -18,24 +18,28 @@ const vertexShader = `
 `;
 
 const haloFragment = `
-  uniform vec3 uColor;
+  uniform vec3 uAtmosphereColor;
   uniform float uStrength;
   uniform float uTime;
   uniform float uTone;
   uniform float uAtmosphereGlow;
   uniform float uSceneBrightness;
+  uniform float uOuterTint;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float d = -dot(normalize(vNormal), normalize(vView));
     float i = 1.0 - smoothstep(0.0, 0.42, d);
-    gl_FragColor = vec4(uColor * uSceneBrightness, pow(i, 2.4) * uStrength * (0.35 + 0.65 * uTone) * uAtmosphereGlow);
+    float glow = clamp(uAtmosphereGlow, 0.0, 2.0) / (1.0 + 0.22 * max(0.0, uAtmosphereGlow - 1.0));
+    float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
+    vec3 col = mix(uAtmosphereColor, uAtmosphereColor * vec3(0.45, 0.68, 1.0), uOuterTint);
+    gl_FragColor = vec4(col * sceneGain, clamp(pow(i, 2.4) * uStrength * (0.35 + 0.65 * uTone) * glow, 0.0, 1.0));
     #include <colorspace_fragment>
   }
 `;
 
 const rimFragment = `
-  uniform vec3 uColor;
+  uniform vec3 uAtmosphereColor;
   uniform float uTime;
   uniform float uTone;
   uniform float uAtmosphereGlow;
@@ -47,7 +51,10 @@ const rimFragment = `
     float i = pow(1.0 - clamp(d, 0.0, 1.0), 6.0);
     float breath = 0.97 + 0.03 * sin(uTime * 0.35);
     float tone = 0.55 + 0.45 * uTone;
-    gl_FragColor = vec4(mix(uColor, vec3(0.8, 0.97, 1.0), i * 0.4) * breath * 2.1 * tone * uSceneBrightness * uAtmosphereGlow, clamp(i * tone * uAtmosphereGlow, 0.0, 1.0));
+    float glow = clamp(uAtmosphereGlow, 0.0, 2.0) / (1.0 + 0.22 * max(0.0, uAtmosphereGlow - 1.0));
+    float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
+    vec3 rimCol = mix(uAtmosphereColor, vec3(0.86, 0.98, 1.0), i * 0.4);
+    gl_FragColor = vec4(rimCol * breath * 2.1 * tone * sceneGain * glow, clamp(i * tone * glow, 0.0, 1.0));
     #include <colorspace_fragment>
   }
 `;
@@ -63,7 +70,8 @@ export function Atmosphere({
 }): ReactElement {
   const haloUniforms = useMemo(
     () => ({
-      uColor: colorUniform(HOLO_BLUE),
+      uAtmosphereColor: colorUniform(HOLO_BLUE),
+      uOuterTint: { value: 0.7 },
       uTime: shared.uTime,
       uTone: shared.uTone,
       uAtmosphereGlow: shared.uAtmosphereGlow,
@@ -74,7 +82,8 @@ export function Atmosphere({
   );
   const innerHaloUniforms = useMemo(
     () => ({
-      uColor: colorUniform(HOLO_CYAN),
+      uAtmosphereColor: colorUniform(HOLO_CYAN),
+      uOuterTint: { value: 0.0 },
       uTime: shared.uTime,
       uTone: shared.uTone,
       uAtmosphereGlow: shared.uAtmosphereGlow,
@@ -85,7 +94,7 @@ export function Atmosphere({
   );
   const rimUniforms = useMemo(
     () => ({
-      uColor: colorUniform(HOLO_CYAN),
+      uAtmosphereColor: colorUniform(HOLO_CYAN),
       uTime: shared.uTime,
       uTone: shared.uTone,
       uAtmosphereGlow: shared.uAtmosphereGlow,

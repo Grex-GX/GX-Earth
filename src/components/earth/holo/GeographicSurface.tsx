@@ -43,7 +43,7 @@ export function GeographicSurface({
     () => ({
       ...shared,
       uAtlas: { value: atlas },
-      uCyan: colorUniform(HOLO_CYAN),
+      uBorderColor: colorUniform(HOLO_CYAN),
       uBlue: colorUniform(HOLO_BLUE),
     }),
     [atlas, shared],

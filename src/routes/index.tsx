@@ -9,6 +9,7 @@ import { ExplorationOverlay } from "@/components/hud/ExplorationOverlay";
 import { LandingOverlay } from "@/components/hud/LandingOverlay";
 import { useSubmarineCables } from "@/lib/cables/useSubmarineCables";
 import type { DataMode } from "@/lib/data-mode";
+import { createSceneDiagnostics } from "@/lib/diagnostics/scene-diagnostics";
 import { APP_VERSION } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { useLiveFlights } from "@/lib/flights/useLiveFlights";
@@ -62,6 +63,7 @@ function Index() {
   const [reticleLabel, setReticleLabel] = useState<string | null>(null);
   const focusSeqRef = useRef(0);
   const cameraAnchorRef = useRef({ lat: 48, lng: 8 });
+  const diagnosticsRef = useRef(createSceneDiagnostics());
   const pwa = usePwaState();
 
   const flights = useLiveFlights({
@@ -89,7 +91,7 @@ function Index() {
   const cables = useSubmarineCables({
     enabled: mode === "exploring" && cablesEnabled,
     dataMode,
-    densityPercent: settings.demo.cableDensity,
+    demoCount: settings.demo.cableCount,
   });
 
   const makeFlightFocus = useCallback(
@@ -415,6 +417,8 @@ function Index() {
         bordersVisible={settings.layers.borders}
         trajectoriesVisible={settings.layers.trajectories}
         lighting={settings.lighting}
+        colors={settings.colors}
+        diagnosticsRef={diagnosticsRef}
         selectedFlightIcao={selectedFlightIcao}
         selectedSatelliteId={selectedSatelliteId}
         selectedLaunchId={selectedLaunchId}
@@ -436,6 +440,7 @@ function Index() {
         <LandingOverlay
           isOnline={pwa.isOnline}
           canInstall={pwa.canInstall}
+          language={settings.language}
           onInstall={() => {
             void pwa.installApp();
           }}
@@ -447,6 +452,7 @@ function Index() {
         <ExplorationOverlay
           gesture={gesture}
           settingsController={settingsController}
+          diagnosticsRef={diagnosticsRef}
           onChangeDataMode={handleChangeDataMode}
           flights={flights}
           onToggleFlights={handleToggleFlights}

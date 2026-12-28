@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, GripHorizontal, Terminal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -6,18 +6,22 @@ import type { HoveredFlight } from "@/components/earth/holo/LiveAircraftLayer";
 import { GesturePanel } from "@/components/gesture/GesturePanel";
 import type { SubmarineCablesController } from "@/lib/cables/useSubmarineCables";
 import type { DataMode } from "@/lib/data-mode";
+import type { SceneDiagnosticsRef } from "@/lib/diagnostics/scene-diagnostics";
 import type { LiveFlightsController } from "@/lib/flights/useLiveFlights";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
+import { getTranslations } from "@/lib/i18n/translations";
 import type { LiveLaunchesController } from "@/lib/rockets/useLiveLaunches";
 import type { LiveSatellitesController } from "@/lib/satellites/useLiveSatellites";
 import type { AppSettingsController } from "@/lib/settings/config-store";
 import { CableEntityCard } from "./CableEntityCard";
-import { ConfigDrawer } from "./ConfigDrawer";
+import { DeveloperPanel, DeveloperTelemetryStrip } from "./DeveloperPanel";
+import { DraggablePanel } from "./DraggablePanel";
 import { FlightEntityCard } from "./FlightEntityCard";
 import { LayersDrawer } from "./LayersDrawer";
 import { Logo } from "./Logo";
 import { RocketEntityCard } from "./RocketEntityCard";
 import { SatelliteEntityCard } from "./SatelliteEntityCard";
+import { SettingsDrawer } from "./SettingsDrawer";
 import { StatusDot } from "./StatusDot";
 
 function hasStringTagName(
@@ -41,6 +45,7 @@ export function ExplorationOverlay({
   onExit,
   gesture,
   settingsController,
+  diagnosticsRef,
   onChangeDataMode,
   flights,
   onToggleFlights,
@@ -66,6 +71,7 @@ export function ExplorationOverlay({
   onExit: () => void;
   gesture: GestureInput;
   settingsController: AppSettingsController;
+  diagnosticsRef: SceneDiagnosticsRef;
   onChangeDataMode: (mode: DataMode) => void;
   flights: LiveFlightsController;
   onToggleFlights: () => void;
@@ -89,10 +95,16 @@ export function ExplorationOverlay({
   isOnline?: boolean;
 }): ReactElement {
   const [layersOpen, setLayersOpen] = useState(false);
-  const [configOpen, setConfigOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [developerOpen, setDeveloperOpen] = useState(false);
   const [gestureOpen, setGestureOpen] = useState(false);
-  const dataMode = settingsController.settings.dataMode;
-  const trajectoriesVisible = settingsController.settings.layers.trajectories;
+  const { settings, setPanelOffset } = settingsController;
+  const t = getTranslations(settings.language);
+  const dataMode = settings.dataMode;
+  const trajectoriesVisible = settings.layers.trajectories;
+  const shortcutsEnabled = settings.preferences.interface.enableShortcuts;
+  const tooltipsEnabled = settings.preferences.interface.showHoverTooltips;
+  const reticleEnabled = settings.preferences.handTracking.showReticle;
   const hasSelectedEntity =
     selectedFlightIcao !== null ||
     selectedSatelliteId !== null ||
@@ -102,14 +114,14 @@ export function ExplorationOverlay({
   const handleToggleLayers = useCallback((): void => {
     setLayersOpen((prev) => {
       if (!prev) {
-        setConfigOpen(false);
+        setSettingsOpen(false);
       }
       return !prev;
     });
   }, []);
 
-  const handleToggleConfig = useCallback((): void => {
-    setConfigOpen((prev) => {
+  const handleToggleSettings = useCallback((): void => {
+    setSettingsOpen((prev) => {
       if (!prev) {
         setLayersOpen(false);
       }
@@ -125,12 +137,15 @@ export function ExplorationOverlay({
     setGestureOpen(open);
     if (open) {
       setLayersOpen(false);
-      setConfigOpen(false);
+      setSettingsOpen(false);
     }
   }, []);
 
-  // Desktop keyboard shortcuts: L (Layers), C (Config), F (Focus), Shift+F (Follow), Esc (close drawer).
+  // Desktop keyboard shortcuts: L (Layers), S/C (Settings), D (Developer), F (Focus), Shift+F (Follow), Esc.
   useEffect(() => {
+    if (!shortcutsEnabled) {
+      return () => {};
+    }
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTypingElement(event.target)) {
         return;
@@ -138,14 +153,19 @@ export function ExplorationOverlay({
       const key = event.key.toLowerCase();
       if (key === "l") {
         event.preventDefault();
-        setConfigOpen(false);
+        setSettingsOpen(false);
         setLayersOpen((prev) => !prev);
         return;
       }
-      if (key === "c") {
+      if (key === "s" || key === "c") {
         event.preventDefault();
         setLayersOpen(false);
-        setConfigOpen((prev) => !prev);
+        setSettingsOpen((prev) => !prev);
+        return;
+      }
+      if (key === "d" && settings.developer.enabled) {
+        event.preventDefault();
+        setDeveloperOpen((prev) => !prev);
         return;
       }
       if (key === "f" && hasSelectedEntity) {
@@ -157,19 +177,29 @@ export function ExplorationOverlay({
         onFocusEntity();
         return;
       }
-      if (key === "escape" && !hasSelectedEntity && (layersOpen || configOpen)) {
+      if (key === "escape" && !hasSelectedEntity && (layersOpen || settingsOpen || developerOpen)) {
         event.preventDefault();
         setLayersOpen(false);
-        setConfigOpen(false);
+        setSettingsOpen(false);
+        setDeveloperOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [hasSelectedEntity, layersOpen, configOpen, onFocusEntity, onToggleFollowEntity]);
+  }, [
+    shortcutsEnabled,
+    settings.developer.enabled,
+    hasSelectedEntity,
+    layersOpen,
+    settingsOpen,
+    developerOpen,
+    onFocusEntity,
+    onToggleFollowEntity,
+  ]);
 
-  const showLandscapeCard = hasSelectedEntity && !layersOpen && !configOpen;
+  const showLandscapeCard = hasSelectedEntity && !layersOpen && !settingsOpen;
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] pt-[max(1rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
@@ -181,7 +211,7 @@ export function ExplorationOverlay({
         </div>
         {isOnline ? null : (
           <div className="desktop:hidden landscape-phone:hidden">
-            <StatusDot label="Offline · cached" variant="offline" />
+            <StatusDot label={t.landing.offlineCached} variant="offline" />
           </div>
         )}
         {/* Mobile portrait top command rail in clear sky above Earth */}
@@ -191,7 +221,8 @@ export function ExplorationOverlay({
             onToggleOpen={handleToggleLayers}
             dataMode={dataMode}
             onChangeDataMode={onChangeDataMode}
-            demoSettings={settingsController.settings.demo}
+            demoSettings={settings.demo}
+            language={settings.language}
             flights={flights}
             onToggleFlights={onToggleFlights}
             satellites={satellites}
@@ -219,8 +250,16 @@ export function ExplorationOverlay({
         ) : null}
       </header>
 
+      {/* Optional Developer HUD Telemetry Strip */}
+      {settings.developer.enabled && settings.developer.showDiagnosticOverlay ? (
+        <DeveloperTelemetryStrip
+          diagnosticsRef={diagnosticsRef}
+          controller={settingsController}
+        />
+      ) : null}
+
       {/* Desktop-only Liquid Glass hover tooltip when pointing at an aircraft */}
-      {hoveredFlight === null ? null : (
+      {!tooltipsEnabled || hoveredFlight === null ? null : (
         <div
           aria-hidden="true"
           data-testid="flight-hover-tooltip"
@@ -241,7 +280,7 @@ export function ExplorationOverlay({
       )}
 
       {/* Subtle center aim reticle shown ONLY when hand tracking locks onto a live aircraft */}
-      {flights.enabled && reticleLabel !== null ? (
+      {reticleEnabled && flights.enabled && reticleLabel !== null ? (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5"
@@ -263,25 +302,89 @@ export function ExplorationOverlay({
 
       {/* Single GesturePanel instance (survives portrait <-> landscape rotation) */}
       <div className="absolute bottom-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] right-4 z-20 desktop:bottom-auto desktop:right-10 desktop:top-8 landscape-phone:bottom-auto landscape-phone:right-[max(1rem,env(safe-area-inset-right))] landscape-phone:top-[max(0.7rem,env(safe-area-inset-top))]">
-        <GesturePanel input={gesture} onOpenChange={handleGestureOpenChange} />
+        <GesturePanel
+          input={gesture}
+          onOpenChange={handleGestureOpenChange}
+          defaultOpen={settings.preferences.handTracking.autoExpandPanel}
+          language={settings.language}
+          panelOffset={settings.panelLayout.gesture}
+          onPanelOffsetChange={setPanelOffset}
+        />
       </div>
 
-      {/* Contextual Entity Card: Desktop bottom-right | Portrait lower sky | Landscape left rail */}
+      {/* Desktop Draggable Entity Card container (bottom-right default) */}
+      {hasSelectedEntity ? (
+        <DraggablePanel
+          panelId="entity"
+          offset={settings.panelLayout.entity}
+          onOffsetChange={setPanelOffset}
+          className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block"
+        >
+          <div className="pointer-events-auto">
+            <div
+              data-drag-handle="true"
+              title={t.nav.dragPanel}
+              className="mb-1 flex cursor-grab justify-center active:cursor-grabbing"
+            >
+              <span className="inline-flex items-center gap-1 rounded-full border border-hud/20 bg-space/70 px-2 py-0.5 text-hud/60 hover:text-hud">
+                <GripHorizontal className="size-3" />
+              </span>
+            </div>
+            {selectedFlightIcao === null ? null : (
+              <FlightEntityCard
+                selectedIcao={selectedFlightIcao}
+                flights={flights}
+                following={followingEntity}
+                compactBar={false}
+                trajectoriesVisible={trajectoriesVisible}
+                onToggleTrajectories={handleToggleTrajectories}
+                onFocus={onFocusEntity}
+                onToggleFollow={onToggleFollowEntity}
+                onClose={onCloseEntity}
+              />
+            )}
+            {selectedSatelliteId === null ? null : (
+              <SatelliteEntityCard
+                selectedId={selectedSatelliteId}
+                satellites={satellites}
+                following={followingEntity}
+                trajectoriesVisible={trajectoriesVisible}
+                onToggleTrajectories={handleToggleTrajectories}
+                onFocus={onFocusEntity}
+                onToggleFollow={onToggleFollowEntity}
+                onClose={onCloseEntity}
+              />
+            )}
+            {selectedLaunchId === null ? null : (
+              <RocketEntityCard
+                selectedId={selectedLaunchId}
+                launches={launches}
+                following={followingEntity}
+                onFocusPad={(lat, lng) => {
+                  onFocusGeoPoint(lat, lng, 1.8);
+                }}
+                onToggleFollow={onToggleFollowEntity}
+                onClose={onCloseEntity}
+              />
+            )}
+            {selectedCableId === null ? null : (
+              <CableEntityCard
+                selectedId={selectedCableId}
+                cables={cables}
+                onFocusCorridor={onFocusEntity}
+                onFocusStation={(lat, lng) => {
+                  onFocusGeoPoint(lat, lng, 1.85);
+                }}
+                onClose={onCloseEntity}
+              />
+            )}
+          </div>
+        </DraggablePanel>
+      ) : null}
+
+      {/* Mobile Portrait & Landscape Entity Cards (preserved untouched for mobile ergonomics) */}
       {selectedFlightIcao === null ? null : (
         <>
-          <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
-            <FlightEntityCard
-              selectedIcao={selectedFlightIcao}
-              flights={flights}
-              following={followingEntity}
-              compactBar={false}
-              trajectoriesVisible={trajectoriesVisible}
-              onToggleTrajectories={handleToggleTrajectories}
-              onFocus={onFocusEntity}
-              onToggleFollow={onToggleFollowEntity}
-              onClose={onCloseEntity}
-            />
-          </div>
           {gestureOpen ? null : (
             <div className="fixed inset-x-4 bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+3.75rem))] z-20 flex justify-center desktop:hidden landscape-phone:hidden">
               <FlightEntityCard
@@ -313,18 +416,6 @@ export function ExplorationOverlay({
 
       {selectedSatelliteId === null ? null : (
         <>
-          <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
-            <SatelliteEntityCard
-              selectedId={selectedSatelliteId}
-              satellites={satellites}
-              following={followingEntity}
-              trajectoriesVisible={trajectoriesVisible}
-              onToggleTrajectories={handleToggleTrajectories}
-              onFocus={onFocusEntity}
-              onToggleFollow={onToggleFollowEntity}
-              onClose={onCloseEntity}
-            />
-          </div>
           {gestureOpen ? null : (
             <div className="fixed inset-x-4 bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+3.75rem))] z-20 flex justify-center desktop:hidden landscape-phone:hidden">
               <SatelliteEntityCard
@@ -352,36 +443,21 @@ export function ExplorationOverlay({
         </>
       )}
 
-      {selectedLaunchId === null ? null : (
-        <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
-          <RocketEntityCard
-            selectedId={selectedLaunchId}
-            launches={launches}
-            following={followingEntity}
-            onFocusPad={(lat, lng) => {
-              onFocusGeoPoint(lat, lng, 1.8);
-            }}
-            onToggleFollow={onToggleFollowEntity}
-            onClose={onCloseEntity}
-          />
-        </div>
-      )}
+      {/* Developer Mode Panel (Desktop, draggable, shown only when enabled) */}
+      <DeveloperPanel
+        open={developerOpen}
+        onClose={() => {
+          setDeveloperOpen(false);
+        }}
+        controller={settingsController}
+        diagnosticsRef={diagnosticsRef}
+        flights={flights}
+        satellites={satellites}
+        launches={launches}
+        cables={cables}
+      />
 
-      {selectedCableId === null ? null : (
-        <div className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block">
-          <CableEntityCard
-            selectedId={selectedCableId}
-            cables={cables}
-            onFocusCorridor={onFocusEntity}
-            onFocusStation={(lat, lng) => {
-              onFocusGeoPoint(lat, lng, 1.85);
-            }}
-            onClose={onCloseEntity}
-          />
-        </div>
-      )}
-
-      {/* Bottom-left navigation control + Desktop/Landscape Layers trigger */}
+      {/* Bottom-left navigation control + Desktop/Landscape Layers, Settings & Dev triggers */}
       <div className="mt-auto flex items-center gap-2.5 desktop:absolute desktop:bottom-8 desktop:left-10 landscape-phone:absolute landscape-phone:bottom-[max(0.75rem,env(safe-area-inset-bottom))] landscape-phone:left-[max(1rem,env(safe-area-inset-left))]">
         <button
           type="button"
@@ -389,7 +465,7 @@ export function ExplorationOverlay({
           className="hud-label hud-pill pointer-events-auto flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-3.5 text-[0.6rem] text-foreground/90 transition-all duration-200 hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud desktop:h-10 desktop:gap-2.5 desktop:px-4 desktop:text-[0.65rem] landscape-phone:h-8 landscape-phone:px-3.5"
         >
           <ArrowLeft className="size-3.5 text-hud" />
-          Exit
+          {t.nav.exit}
         </button>
         <div className="hidden desktop:flex desktop:items-center desktop:gap-2.5 landscape-phone:block">
           <LayersDrawer
@@ -397,7 +473,10 @@ export function ExplorationOverlay({
             onToggleOpen={handleToggleLayers}
             dataMode={dataMode}
             onChangeDataMode={onChangeDataMode}
-            demoSettings={settingsController.settings.demo}
+            demoSettings={settings.demo}
+            language={settings.language}
+            panelOffset={settings.panelLayout.layers}
+            onPanelOffsetChange={setPanelOffset}
             flights={flights}
             onToggleFlights={onToggleFlights}
             satellites={satellites}
@@ -409,17 +488,33 @@ export function ExplorationOverlay({
             direction="up"
           />
           <div className="hidden desktop:block">
-            <ConfigDrawer
-              open={configOpen}
-              onToggleOpen={handleToggleConfig}
+            <SettingsDrawer
+              open={settingsOpen}
+              onToggleOpen={handleToggleSettings}
               controller={settingsController}
               direction="up"
             />
           </div>
+          {settings.developer.enabled ? (
+            <button
+              type="button"
+              data-testid="developer-toggle-pill"
+              aria-expanded={developerOpen}
+              onClick={() => {
+                setDeveloperOpen((prev) => !prev);
+              }}
+              className={`hud-label hud-pill pointer-events-auto hidden h-10 items-center gap-1.5 rounded-full px-3.5 text-[0.62rem] transition-all hover:border-amber-300/60 hover:text-amber-200 desktop:flex ${
+                developerOpen ? "border-amber-300/55 text-amber-200" : "text-foreground/85"
+              }`}
+            >
+              <Terminal className="size-3.5 text-amber-300" />
+              <span>{t.nav.developer}</span>
+            </button>
+          ) : null}
         </div>
         {isOnline ? null : (
           <div className="hidden desktop:block landscape-phone:block">
-            <StatusDot label="Offline · cached" variant="offline" />
+            <StatusDot label={t.landing.offlineCached} variant="offline" />
           </div>
         )}
       </div>

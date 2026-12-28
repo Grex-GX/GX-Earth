@@ -5,7 +5,7 @@ export type ViewportKind = "desktop" | "mobile-portrait" | "mobile-landscape";
 export type SpaceTheme = "galactic" | "classic";
 
 export const DEFAULT_SPACE_THEME: SpaceTheme = "galactic";
-export const APP_VERSION = "v0.9.4";
+export const APP_VERSION = "v0.9.5";
 
 export const EARTH_RADIUS = 1;
 export const CAMERA_FOV = 45;

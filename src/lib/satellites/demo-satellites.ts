@@ -1,8 +1,8 @@
 import { classifyOrbitRegime } from "./orbital-math";
 import type { SatelliteClass, SatelliteElement, SatellitesSnapshot } from "./types";
 
-export const DEMO_SATELLITE_COUNT = 60;
-export const MAX_DEMO_SATELLITES = 500;
+export const DEMO_SATELLITE_COUNT = 500;
+export const MAX_DEMO_SATELLITES = 1000;
 
 // Base reference epoch for deterministic synthetic Keplerian elements (real-time propagation uses nowMs).
 const DEMO_EPOCH_MS = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -30,7 +30,7 @@ function makeElement(params: {
   };
 }
 
-// Pre-build a stable pool of 500 geographically balanced LEO/SSO/MEO/GEO orbits so
+// Pre-build a stable pool of 1000 geographically balanced LEO/SSO/MEO/GEO orbits so
 // adjusting the DEMO quantity slider slices the pool without regenerating existing satellites.
 function buildDemoSatellites(total: number): ReadonlyArray<SatelliteElement> {
   const list: Array<SatelliteElement> = [

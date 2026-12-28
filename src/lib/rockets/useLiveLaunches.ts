@@ -16,11 +16,22 @@ export type LiveLaunchesController = {
   status: LiveLaunchesStatus;
   provider: LaunchFeedProvider | null;
   count: number;
+  generatedCount: number;
   observedAtMs: number | null;
+  responseTimeMs: number | null;
+  cacheStatus: string;
+  lastError: string | null;
   launches: ReadonlyArray<RocketLaunchRecord>;
 };
 
-async function fetchLaunchesSnapshot(signal: AbortSignal): Promise<LaunchesSnapshot> {
+type FetchLaunchesResult = {
+  snapshot: LaunchesSnapshot;
+  responseTimeMs: number;
+  cacheStatus: string;
+};
+
+async function fetchLaunchesSnapshot(signal: AbortSignal): Promise<FetchLaunchesResult> {
+  const startedMs = performance.now();
   const response = await fetch("/api/launches", {
     method: "GET",
     headers: { accept: "application/json" },
@@ -33,7 +44,11 @@ async function fetchLaunchesSnapshot(signal: AbortSignal): Promise<LaunchesSnaps
   if (decoded === null) {
     throw new Error("Invalid launches payload");
   }
-  return decoded;
+  return {
+    snapshot: decoded,
+    responseTimeMs: Math.round(performance.now() - startedMs),
+    cacheStatus: response.headers.get("x-launches-cache") ?? "UNKNOWN",
+  };
 }
 
 export function useLiveLaunches(params: {
@@ -45,7 +60,7 @@ export function useLiveLaunches(params: {
   const { enabled, dataMode, isOnline, demoCount = DEMO_LAUNCH_COUNT } = params;
   const isRealMode = dataMode === "real";
 
-  const query = useQuery<LaunchesSnapshot>({
+  const query = useQuery<FetchLaunchesResult>({
     queryKey: ["gx-earth", "live-launches"],
     queryFn: ({ signal }) => fetchLaunchesSnapshot(signal),
     enabled: enabled && isRealMode && isOnline,
@@ -62,18 +77,23 @@ export function useLiveLaunches(params: {
   }, [enabled, isRealMode, demoCount]);
 
   if (!isRealMode) {
+    const cnt = demoSnapshot?.launches.length ?? 0;
     return {
       enabled,
       dataMode,
       status: enabled ? "demo" : "off",
       provider: enabled ? "demo" : null,
-      count: demoSnapshot?.launches.length ?? 0,
+      count: cnt,
+      generatedCount: cnt,
       observedAtMs: demoSnapshot?.observedAtMs ?? null,
+      responseTimeMs: null,
+      cacheStatus: enabled ? "DEMO" : "OFF",
+      lastError: null,
       launches: demoSnapshot?.launches ?? [],
     };
   }
 
-  const data = query.data;
+  const data = query.data?.snapshot;
   let status: LiveLaunchesStatus = "off";
   if (enabled) {
     if (!isOnline && data === undefined) {
@@ -87,13 +107,21 @@ export function useLiveLaunches(params: {
     }
   }
 
+  const cnt = enabled ? (data?.launches.length ?? 0) : 0;
+  const lastError =
+    query.error instanceof Error ? query.error.message : data?.staleReason ?? null;
+
   return {
     enabled,
     dataMode,
     status,
     provider: data?.provider ?? null,
-    count: enabled ? (data?.launches.length ?? 0) : 0,
+    count: cnt,
+    generatedCount: cnt,
     observedAtMs: data?.observedAtMs ?? null,
+    responseTimeMs: query.data?.responseTimeMs ?? null,
+    cacheStatus: enabled ? (query.data?.cacheStatus ?? "WAIT") : "OFF",
+    lastError,
     launches: enabled ? (data?.launches ?? []) : [],
   };
 }

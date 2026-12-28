@@ -20,7 +20,7 @@ import type {
   PerspectiveCamera,
 } from "three";
 
-import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { HOLO_CYAN } from "@/lib/earth-config";
 import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import { formatAltitude, projectAircraftPosition } from "@/lib/flights/dead-reckoning";
 import { MAX_WIRE_FLIGHTS } from "@/lib/flights/normalize";
@@ -186,8 +186,7 @@ const aircraftVertex = `
 `;
 
 const aircraftFragment = `
-  uniform vec3 uCyan;
-  uniform vec3 uNose;
+  uniform vec3 uAircraftColor;
   uniform float uDetail;
   uniform float uTone;
   uniform float uTime;
@@ -200,9 +199,10 @@ const aircraftFragment = `
     if (reveal <= 0.01) discard;
     float hemi = mix(0.05, 1.0, smoothstep(-0.08, 0.22, vFacing));
     float noseFactor = smoothstep(-0.2, 0.92, vLocalPos.y);
-    vec3 baseCol = mix(uCyan, uNose, noseFactor * 0.65) * vShade;
+    vec3 noseTint = mix(uAircraftColor, vec3(0.92, 0.99, 1.0), 0.72);
+    vec3 baseCol = mix(uAircraftColor, noseTint, noseFactor * 0.65) * vShade;
     float pulse = 0.88 + 0.12 * sin(uTime * 5.0);
-    vec3 col = mix(baseCol, vec3(0.92, 0.99, 1.0) * pulse, vSelected);
+    vec3 col = mix(baseCol, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
     float toneScale = 0.55 + 0.45 * uTone;
     float alpha = mix(0.86, 1.0, vSelected) * hemi * reveal * toneScale;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
@@ -220,8 +220,7 @@ const trailVertex = `
 `;
 
 const trailFragment = `
-  uniform vec3 uCyan;
-  uniform vec3 uBlue;
+  uniform vec3 uTrajectoryColor;
   uniform float uDetail;
   uniform float uTone;
   uniform float uTrajectoryOpacity;
@@ -229,8 +228,9 @@ const trailFragment = `
   void main() {
     if (uTrajectoryOpacity <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
-    vec3 col = mix(uBlue, uCyan, vAlpha);
-    float alpha = vAlpha * reveal * 0.72 * (0.45 + 0.55 * uTone) * uTrajectoryOpacity;
+    vec3 col = mix(uTrajectoryColor * 0.65, uTrajectoryColor, vAlpha);
+    float op = clamp(uTrajectoryOpacity, 0.0, 2.0);
+    float alpha = vAlpha * reveal * 0.72 * (0.45 + 0.55 * uTone) * op;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -326,8 +326,7 @@ export function LiveAircraftLayer({
 
   const aircraftUniforms = useMemo(
     () => ({
-      uCyan: colorUniform(HOLO_CYAN),
-      uNose: colorUniform("#d6f7ff"),
+      uAircraftColor: colorUniform(HOLO_CYAN),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTime: shared.uTime,
@@ -337,8 +336,7 @@ export function LiveAircraftLayer({
 
   const trailUniforms = useMemo(
     () => ({
-      uCyan: colorUniform(HOLO_CYAN),
-      uBlue: colorUniform(HOLO_BLUE),
+      uTrajectoryColor: colorUniform(HOLO_CYAN),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTrajectoryOpacity: shared.uTrajectoryOpacity,

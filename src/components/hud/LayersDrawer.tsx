@@ -1,12 +1,29 @@
-import { Cable, ChevronDown, ChevronUp, Layers, Plane, Rocket, Satellite } from "lucide-react";
+import {
+  Cable,
+  ChevronDown,
+  ChevronUp,
+  GripHorizontal,
+  Layers,
+  Plane,
+  Rocket,
+  Satellite,
+} from "lucide-react";
 import type { ReactElement } from "react";
 
 import type { SubmarineCablesController } from "@/lib/cables/useSubmarineCables";
 import type { DataMode } from "@/lib/data-mode";
 import type { LiveFlightsController } from "@/lib/flights/useLiveFlights";
+import { getTranslations } from "@/lib/i18n/translations";
+import type { TranslationDictionary } from "@/lib/i18n/translations";
 import type { LiveLaunchesController } from "@/lib/rockets/useLiveLaunches";
 import type { LiveSatellitesController } from "@/lib/satellites/useLiveSatellites";
-import type { DemoSimulationSettings } from "@/lib/settings/config-store";
+import type {
+  AppLanguage,
+  DemoSimulationSettings,
+  PanelId,
+  PanelOffset,
+} from "@/lib/settings/config-store";
+import { DraggablePanel } from "./DraggablePanel";
 
 type StatusPresentation = {
   label: string;
@@ -19,18 +36,19 @@ function statusMeta(
   flights: LiveFlightsController,
   satellites: LiveSatellitesController,
   launches: LiveLaunchesController,
+  t: TranslationDictionary,
 ): StatusPresentation {
   const anyEnabled = flights.enabled || satellites.enabled || launches.enabled;
   if (!anyEnabled) {
     return {
-      label: dataMode === "demo" ? "DEMO · STANDBY" : "STANDBY",
+      label: dataMode === "demo" ? `DEMO · ${t.layers.statusStandby}` : t.layers.statusStandby,
       dotClass: "bg-muted-foreground/45",
       textClass: "text-muted-foreground",
     };
   }
   if (dataMode === "demo") {
     return {
-      label: "DEMO · SIMULATED",
+      label: t.layers.statusDemoSimulated,
       dotClass: "bg-amber-300",
       textClass: "text-amber-200/95",
     };
@@ -42,7 +60,7 @@ function statusMeta(
   ]);
   if (activeStatuses.has("live")) {
     if (flights.enabled && flights.status === "live") {
-      const provider = flights.provider === "adsb-lol" ? "ADSB.LOL" : "OPENSKY";
+      const provider = flights.provider === "adsb-lol" ? "ADSB" : "OPENSKY";
       const scope = flights.coverage === "regional" ? "REGIONAL" : "GLOBAL";
       return {
         label: `LIVE · ${provider} ${scope}`,
@@ -51,41 +69,41 @@ function statusMeta(
       };
     }
     return {
-      label: "LIVE TELEMETRY",
+      label: t.layers.statusLiveTelemetry,
       dotClass: "bg-online",
       textClass: "text-online",
     };
   }
   if (activeStatuses.has("stale")) {
     return {
-      label: "CACHED · STALE",
+      label: t.layers.statusCachedStale,
       dotClass: "bg-amber-400",
       textClass: "text-amber-300/90",
     };
   }
   if (activeStatuses.has("loading")) {
     return {
-      label: "CONNECTING",
+      label: t.layers.statusConnecting,
       dotClass: "bg-electric animate-pulse motion-reduce:animate-none",
       textClass: "text-hud",
     };
   }
   if (activeStatuses.has("offline")) {
     return {
-      label: "OFFLINE",
+      label: t.layers.statusOffline,
       dotClass: "border border-muted-foreground/60 bg-transparent",
       textClass: "text-muted-foreground",
     };
   }
   if (activeStatuses.has("error")) {
     return {
-      label: "FEED UNAVAILABLE",
+      label: t.layers.statusUnavailable,
       dotClass: "bg-amber-400",
       textClass: "text-amber-300/90",
     };
   }
   return {
-    label: "STANDBY",
+    label: t.layers.statusStandby,
     dotClass: "bg-muted-foreground/45",
     textClass: "text-muted-foreground",
   };
@@ -97,6 +115,9 @@ export function LayersDrawer({
   dataMode,
   onChangeDataMode,
   demoSettings,
+  language = "en",
+  panelOffset = null,
+  onPanelOffsetChange,
   flights,
   onToggleFlights,
   satellites,
@@ -112,6 +133,9 @@ export function LayersDrawer({
   dataMode: DataMode;
   onChangeDataMode: (mode: DataMode) => void;
   demoSettings: DemoSimulationSettings;
+  language?: AppLanguage;
+  panelOffset?: PanelOffset | null;
+  onPanelOffsetChange?: (panelId: PanelId, offset: PanelOffset) => void;
   flights: LiveFlightsController;
   onToggleFlights: () => void;
   satellites: LiveSatellitesController;
@@ -122,7 +146,8 @@ export function LayersDrawer({
   onToggleCables: () => void;
   direction?: "up" | "down";
 }): ReactElement {
-  const meta = statusMeta(dataMode, flights, satellites, launches);
+  const t = getTranslations(language);
+  const meta = statusMeta(dataMode, flights, satellites, launches, t);
   const activeCount =
     (flights.enabled ? 1 : 0) +
     (satellites.enabled ? 1 : 0) +
@@ -143,7 +168,7 @@ export function LayersDrawer({
         }`}
       >
         <Layers className="size-3.5 text-hud" />
-        <span>Layers</span>
+        <span>{t.nav.layers}</span>
         {activeCount > 0 ? (
           <span translate="no" className="notranslate font-mono text-[0.6rem] text-hud">
             {`· ${String(activeCount)}`}
@@ -157,54 +182,67 @@ export function LayersDrawer({
       </button>
 
       {open ? (
-        <section
-          id="gx-layers-drawer"
-          aria-label="Planetary data layers"
-          className={`hud-panel absolute z-30 w-[min(calc(100vw-2rem),17.5rem)] rounded-2xl p-3 desktop:w-72 desktop:p-3.5 landscape-phone:w-56 landscape-phone:p-2.5 ${
+        <DraggablePanel
+          panelId="layers"
+          offset={panelOffset}
+          onOffsetChange={(id, next) => {
+            onPanelOffsetChange?.(id, next);
+          }}
+          className={`absolute z-30 ${
             direction === "up"
               ? "bottom-11 left-0 desktop:bottom-12 landscape-phone:bottom-10"
               : "left-1/2 top-10 -translate-x-1/2"
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <p className="hud-label text-hud">
-              {dataMode === "demo" ? "Demo simulation" : "Live telemetry"}
-            </p>
+          <section
+            id="gx-layers-drawer"
+            aria-label={t.layers.title}
+            className="hud-panel w-[min(calc(100vw-2rem),17.5rem)] rounded-2xl p-3 desktop:w-72 desktop:p-3.5 landscape-phone:w-56 landscape-phone:p-2.5"
+          >
             <div
-              role="group"
-              aria-label="Data mode"
-              className="inline-flex rounded-full border border-hud/25 bg-space/60 p-0.5 font-mono text-[0.55rem]"
+              data-drag-handle="true"
+              title={t.nav.dragPanel}
+              className="flex cursor-grab items-center justify-between gap-2 active:cursor-grabbing"
             >
-              <button
-                type="button"
-                data-testid="mode-real-btn"
-                aria-pressed={dataMode === "real"}
-                onClick={() => {
-                  onChangeDataMode("real");
-                }}
-                className={`rounded-full px-2 py-0.5 transition-colors ${
-                  dataMode === "real" ? "bg-hud/25 text-hud" : "text-muted-foreground hover:text-foreground"
-                }`}
+              <div className="flex items-center gap-1.5">
+                <GripHorizontal className="size-3.5 text-hud/60" />
+                <p className="hud-label text-hud">{t.layers.title}</p>
+              </div>
+              <div
+                role="group"
+                aria-label="Data mode"
+                className="inline-flex rounded-full border border-hud/25 bg-space/60 p-0.5 font-mono text-[0.55rem]"
               >
-                REAL
-              </button>
-              <button
-                type="button"
-                data-testid="mode-demo-btn"
-                aria-pressed={dataMode === "demo"}
-                onClick={() => {
-                  onChangeDataMode("demo");
-                }}
-                className={`rounded-full px-2 py-0.5 transition-colors ${
-                  dataMode === "demo"
-                    ? "bg-amber-400/20 text-amber-200"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                DEMO
-              </button>
+                <button
+                  type="button"
+                  data-testid="mode-real-btn"
+                  aria-pressed={dataMode === "real"}
+                  onClick={() => {
+                    onChangeDataMode("real");
+                  }}
+                  className={`rounded-full px-2 py-0.5 transition-colors ${
+                    dataMode === "real" ? "bg-hud/25 text-hud" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t.layers.realMode}
+                </button>
+                <button
+                  type="button"
+                  data-testid="mode-demo-btn"
+                  aria-pressed={dataMode === "demo"}
+                  onClick={() => {
+                    onChangeDataMode("demo");
+                  }}
+                  className={`rounded-full px-2 py-0.5 transition-colors ${
+                    dataMode === "demo"
+                      ? "bg-amber-400/20 text-amber-200"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t.layers.demoMode}
+                </button>
+              </div>
             </div>
-          </div>
 
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className={`inline-flex items-center gap-1.5 font-mono text-[0.55rem] ${meta.textClass}`}>
@@ -228,7 +266,9 @@ export function LayersDrawer({
             <span className="flex min-w-0 items-center gap-2.5">
               <Plane className={`size-4 shrink-0 ${flights.enabled ? "text-hud" : "text-muted-foreground"}`} />
               <span className="min-w-0">
-                <span className="block font-display text-xs tracking-[0.12em]">AIRCRAFT</span>
+                <span className="block font-display text-xs tracking-[0.12em]">
+                  {t.layers.aircraft.toUpperCase()}
+                </span>
                 <span className="block truncate text-[0.65rem] text-muted-foreground">
                   {flights.enabled
                     ? flights.count > 0
@@ -272,7 +312,9 @@ export function LayersDrawer({
             <span className="flex min-w-0 items-center gap-2.5">
               <Satellite className={`size-4 shrink-0 ${satellites.enabled ? "text-hud" : "text-muted-foreground"}`} />
               <span className="min-w-0">
-                <span className="block font-display text-xs tracking-[0.12em]">SATELLITES</span>
+                <span className="block font-display text-xs tracking-[0.12em]">
+                  {t.layers.satellites.toUpperCase()}
+                </span>
                 <span className="block truncate text-[0.65rem] text-muted-foreground">
                   {satellites.enabled
                     ? satellites.count > 0
@@ -318,7 +360,9 @@ export function LayersDrawer({
             <span className="flex min-w-0 items-center gap-2.5">
               <Rocket className={`size-4 shrink-0 ${launches.enabled ? "text-hud" : "text-muted-foreground"}`} />
               <span className="min-w-0">
-                <span className="block font-display text-xs tracking-[0.12em]">ROCKETS</span>
+                <span className="block font-display text-xs tracking-[0.12em]">
+                  {t.layers.rockets.toUpperCase()}
+                </span>
                 <span className="block truncate text-[0.65rem] text-muted-foreground">
                   {launches.enabled
                     ? launches.count > 0
@@ -362,11 +406,15 @@ export function LayersDrawer({
             <span className="flex min-w-0 items-center gap-2.5">
               <Cable className={`size-4 shrink-0 ${cables.enabled ? "text-hud" : "text-muted-foreground"}`} />
               <span className="min-w-0">
-                <span className="block font-display text-xs tracking-[0.12em]">SUBMARINE CABLES</span>
+                <span className="block font-display text-xs tracking-[0.12em]">
+                  {t.layers.cables.toUpperCase()}
+                </span>
                 <span className="block truncate text-[0.65rem] text-muted-foreground">
                   {cables.enabled
                     ? `${cables.count.toLocaleString("en-US")} global fiber routes`
-                    : "Transoceanic fiber backbone"}
+                    : dataMode === "demo"
+                      ? `${String(demoSettings.cableCount)} simulated ocean routes`
+                      : "36 real documented cable routes"}
                 </span>
               </span>
             </span>
@@ -397,15 +445,13 @@ export function LayersDrawer({
           ) : null}
 
           <div className="mt-3 border-t border-hud/12 pt-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="hud-label text-[0.55rem]">Holographic ambience</p>
-              <span className="font-mono text-[0.55rem] text-hud/70">◇ SYNTHETIC</span>
-            </div>
-            <p className="mt-1 text-[0.62rem] leading-4 text-muted-foreground/85">
-              Orbital sensor modules and city arcs are visual hologram layers, distinct from live ADS-B data.
+            <p className="text-[0.58rem] leading-4 text-muted-foreground/85">
+              {dataMode === "demo" ? t.layers.demoNotice : t.layers.realNotice}
             </p>
+            <p className="mt-1 font-mono text-[0.52rem] text-hud/70">{t.layers.footerHint}</p>
           </div>
-        </section>
+          </section>
+        </DraggablePanel>
       ) : null}
     </div>
   );

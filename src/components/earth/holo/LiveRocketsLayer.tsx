@@ -20,7 +20,7 @@ import type {
   PerspectiveCamera,
 } from "three";
 
-import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { HOLO_CYAN } from "@/lib/earth-config";
 import { EARTH_OCCLUSION_RADIUS } from "@/lib/geo/coordinates";
 import {
   computeRocketFlightState,
@@ -31,7 +31,7 @@ import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import { colorUniform } from "./uniforms";
 import type { SharedUniforms } from "./uniforms";
 
-const MAX_LAUNCHES = 48;
+const MAX_LAUNCHES = 100;
 const ARC_SEGMENTS = 26;
 const TAP_MAX_MOVE_PX = 6;
 const TAP_MAX_DURATION_MS = 450;
@@ -94,8 +94,7 @@ const rocketVertex = `
 `;
 
 const rocketFragment = `
-  uniform vec3 uCyan;
-  uniform vec3 uActive;
+  uniform vec3 uRocketColor;
   uniform float uDetail;
   uniform float uTone;
   uniform float uTime;
@@ -106,7 +105,8 @@ const rocketFragment = `
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float pulse = 0.86 + 0.14 * sin(uTime * 5.5);
-    vec3 baseCol = mix(uCyan, uActive, vActive) * vShade;
+    vec3 idleCol = mix(uRocketColor * 0.72, vec3(0.45, 0.85, 1.0), 0.35);
+    vec3 baseCol = mix(idleCol, uRocketColor, vActive) * vShade;
     vec3 col = mix(baseCol, vec3(1.0, 0.98, 0.92) * pulse, vSelected);
     float alpha = mix(0.88, 1.0, max(vSelected, vActive)) * reveal * (0.55 + 0.45 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
@@ -127,9 +127,8 @@ const arcVertex = `
 `;
 
 const arcFragment = `
-  uniform vec3 uCyan;
-  uniform vec3 uBlue;
-  uniform vec3 uActive;
+  uniform vec3 uTrajectoryColor;
+  uniform vec3 uRocketColor;
   uniform float uDetail;
   uniform float uTone;
   uniform float uTrajectoryOpacity;
@@ -138,9 +137,10 @@ const arcFragment = `
   void main() {
     if (uTrajectoryOpacity <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
-    vec3 baseCol = mix(uBlue, uCyan, vAlpha);
-    vec3 col = mix(baseCol, uActive, vHighlight);
-    float alpha = vAlpha * reveal * mix(0.42, 0.92, vHighlight) * (0.45 + 0.55 * uTone) * uTrajectoryOpacity;
+    vec3 baseCol = mix(uTrajectoryColor * 0.65, uTrajectoryColor, vAlpha);
+    vec3 col = mix(baseCol, uRocketColor, vHighlight);
+    float op = clamp(uTrajectoryOpacity, 0.0, 2.0);
+    float alpha = vAlpha * reveal * mix(0.42, 0.92, vHighlight) * (0.45 + 0.55 * uTone) * op;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -240,8 +240,7 @@ export function LiveRocketsLayer({
 
   const rocketUniforms = useMemo(
     () => ({
-      uCyan: colorUniform(HOLO_CYAN),
-      uActive: colorUniform("#fbbf24"),
+      uRocketColor: colorUniform("#fbbf24"),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTime: shared.uTime,
@@ -251,9 +250,8 @@ export function LiveRocketsLayer({
 
   const arcUniforms = useMemo(
     () => ({
-      uCyan: colorUniform(HOLO_CYAN),
-      uBlue: colorUniform(HOLO_BLUE),
-      uActive: colorUniform("#fbbf24"),
+      uTrajectoryColor: colorUniform(HOLO_CYAN),
+      uRocketColor: colorUniform("#fbbf24"),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTrajectoryOpacity: shared.uTrajectoryOpacity,

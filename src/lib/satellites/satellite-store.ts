@@ -1,8 +1,9 @@
 import { propagateSatellite } from "./orbital-math";
 import type { PropagatedSatellite, SatelliteElement, SatellitesSnapshot } from "./types";
 
-const MAX_SATELLITE_CAPACITY = 512;
+const MAX_SATELLITE_CAPACITY = 1024;
 const VELOCITY_STEP_MS = 2000;
+const VELOCITY_REFRESH_MS = 500;
 
 // Typed array buffer for real-time 60fps satellite orbital propagation outside React state.
 export class SatelliteBufferStore {
@@ -24,6 +25,7 @@ export class SatelliteBufferStore {
 
   private elements: Array<SatelliteElement> = [];
   private readonly byId = new Map<string, number>();
+  private lastVelocityMs = -Infinity;
 
   public constructor(maxCapacity: number = MAX_SATELLITE_CAPACITY) {
     this.maxCapacity = maxCapacity;
@@ -44,6 +46,7 @@ export class SatelliteBufferStore {
     this.count = 0;
     this.elements = [];
     this.byId.clear();
+    this.lastVelocityMs = -Infinity;
   }
 
   public ingestSnapshot(snapshot: SatellitesSnapshot, nowMs: number = Date.now()): void {
@@ -58,32 +61,39 @@ export class SatelliteBufferStore {
         this.byId.set(sat.noradId, i);
       }
     }
+    this.lastVelocityMs = -Infinity;
     this.stepFrame(nowMs);
   }
 
   public stepFrame(nowMs: number): void {
+    const updateVelocity = nowMs - this.lastVelocityMs >= VELOCITY_REFRESH_MS;
+    if (updateVelocity) {
+      this.lastVelocityMs = nowMs;
+    }
     for (let i = 0; i < this.count; i += 1) {
       const el = this.elements[i];
       if (el === undefined) {
         continue;
       }
       const p = propagateSatellite(el, nowMs);
-      const pNext = propagateSatellite(el, nowMs + VELOCITY_STEP_MS);
-      const dx = pNext.localX - p.localX;
-      const dy = pNext.localY - p.localY;
-      const dz = pNext.localZ - p.localZ;
-      const len = Math.hypot(dx, dy, dz);
       this.posX[i] = p.localX;
       this.posY[i] = p.localY;
       this.posZ[i] = p.localZ;
-      if (len > 1e-7) {
-        this.velX[i] = dx / len;
-        this.velY[i] = dy / len;
-        this.velZ[i] = dz / len;
-      } else {
-        this.velX[i] = 0;
-        this.velY[i] = 1;
-        this.velZ[i] = 0;
+      if (updateVelocity) {
+        const pNext = propagateSatellite(el, nowMs + VELOCITY_STEP_MS);
+        const dx = pNext.localX - p.localX;
+        const dy = pNext.localY - p.localY;
+        const dz = pNext.localZ - p.localZ;
+        const len = Math.hypot(dx, dy, dz);
+        if (len > 1e-7) {
+          this.velX[i] = dx / len;
+          this.velY[i] = dy / len;
+          this.velZ[i] = dz / len;
+        } else {
+          this.velX[i] = 0;
+          this.velY[i] = 1;
+          this.velZ[i] = 0;
+        }
       }
       this.liveLat[i] = p.latDeg;
       this.liveLng[i] = p.lngDeg;

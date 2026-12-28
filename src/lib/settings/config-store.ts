@@ -3,11 +3,19 @@ import { z } from "zod";
 
 import type { DataMode } from "@/lib/data-mode";
 
-export const SETTINGS_STORAGE_KEY = "gx-earth-settings-v1";
+export const SETTINGS_STORAGE_KEY = "gx-earth-settings-v2";
 
-export const MAX_DEMO_AIRCRAFT_SETTING = 1000;
-export const MAX_DEMO_SATELLITES_SETTING = 500;
-export const MAX_DEMO_ROCKETS_SETTING = 24;
+export const MAX_DEMO_AIRCRAFT_SETTING = 3000;
+export const MAX_DEMO_SATELLITES_SETTING = 1000;
+export const MAX_DEMO_ROCKETS_SETTING = 100;
+export const MAX_DEMO_CABLES_SETTING = 100;
+
+export const DEFAULT_DEMO_AIRCRAFT = 1000;
+export const DEFAULT_DEMO_SATELLITES = 500;
+export const DEFAULT_DEMO_ROCKETS = 30;
+export const DEFAULT_DEMO_CABLES = 30;
+
+export type AppLanguage = "en" | "es" | "zh";
 
 export type LayerVisibilitySettings = {
   aircraft: boolean;
@@ -23,7 +31,7 @@ export type DemoSimulationSettings = {
   aircraftCount: number;
   satelliteCount: number;
   rocketCount: number;
-  cableDensity: number;
+  cableCount: number;
 };
 
 export type EarthLightingSettings = {
@@ -35,15 +43,122 @@ export type EarthLightingSettings = {
   sceneBrightness: number;
 };
 
+export type ColorSettings = {
+  aircraft: string;
+  satellites: string;
+  rockets: string;
+  cables: string;
+  cityLights: string;
+  trajectories: string;
+  borders: string;
+  atmosphere: string;
+};
+
+export type HandTrackingPreferences = {
+  autoExpandPanel: boolean;
+  showReticle: boolean;
+};
+
+export type InterfacePreferences = {
+  showHoverTooltips: boolean;
+  enableShortcuts: boolean;
+};
+
+export type AppPreferences = {
+  handTracking: HandTrackingPreferences;
+  interface: InterfacePreferences;
+};
+
+export type PanelOffset = {
+  x: number;
+  y: number;
+};
+
+export type PanelId = "layers" | "settings" | "gesture" | "entity" | "developer";
+
+export type PanelLayoutSettings = {
+  layers: PanelOffset | null;
+  settings: PanelOffset | null;
+  gesture: PanelOffset | null;
+  entity: PanelOffset | null;
+  developer: PanelOffset | null;
+};
+
+export type DeveloperSettings = {
+  enabled: boolean;
+  showDiagnosticOverlay: boolean;
+  showCameraMetrics: boolean;
+};
+
 export type AppSettings = {
   dataMode: DataMode;
+  defaultDataMode: DataMode;
+  language: AppLanguage;
   layers: LayerVisibilitySettings;
   demo: DemoSimulationSettings;
   lighting: EarthLightingSettings;
+  colors: ColorSettings;
+  preferences: AppPreferences;
+  panelLayout: PanelLayoutSettings;
+  developer: DeveloperSettings;
+};
+
+export const DEFAULT_LIGHTING_SETTINGS: EarthLightingSettings = {
+  cityIntensity: 1.0,
+  cityOpacity: 1.5,
+  borderOpacity: 1.5,
+  atmosphereGlow: 1.5,
+  trajectoryOpacity: 1.0,
+  sceneBrightness: 0.5,
+};
+
+export const DEFAULT_DEMO_SETTINGS: DemoSimulationSettings = {
+  aircraftCount: DEFAULT_DEMO_AIRCRAFT,
+  satelliteCount: DEFAULT_DEMO_SATELLITES,
+  rocketCount: DEFAULT_DEMO_ROCKETS,
+  cableCount: DEFAULT_DEMO_CABLES,
+};
+
+export const DEFAULT_COLOR_SETTINGS: ColorSettings = {
+  aircraft: "#00c8ff",
+  satellites: "#7de8ff",
+  rockets: "#fbbf24",
+  cables: "#14b8a6",
+  cityLights: "#00c8ff",
+  trajectories: "#00c8ff",
+  borders: "#22d2ff",
+  atmosphere: "#00c8ff",
+};
+
+export const DEFAULT_PREFERENCES: AppPreferences = {
+  handTracking: {
+    autoExpandPanel: false,
+    showReticle: true,
+  },
+  interface: {
+    showHoverTooltips: true,
+    enableShortcuts: true,
+  },
+};
+
+export const DEFAULT_PANEL_LAYOUT: PanelLayoutSettings = {
+  layers: null,
+  settings: null,
+  gesture: null,
+  entity: null,
+  developer: null,
+};
+
+export const DEFAULT_DEVELOPER_SETTINGS: DeveloperSettings = {
+  enabled: false,
+  showDiagnosticOverlay: false,
+  showCameraMetrics: true,
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   dataMode: "real",
+  defaultDataMode: "real",
+  language: "en",
   layers: {
     aircraft: false,
     satellites: false,
@@ -53,21 +168,31 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     borders: true,
     trajectories: true,
   },
-  demo: {
-    aircraftCount: 180,
-    satelliteCount: 60,
-    rocketCount: 10,
-    cableDensity: 100,
+  demo: { ...DEFAULT_DEMO_SETTINGS },
+  lighting: { ...DEFAULT_LIGHTING_SETTINGS },
+  colors: { ...DEFAULT_COLOR_SETTINGS },
+  preferences: {
+    handTracking: { ...DEFAULT_PREFERENCES.handTracking },
+    interface: { ...DEFAULT_PREFERENCES.interface },
   },
-  lighting: {
-    cityIntensity: 1.0,
-    cityOpacity: 1.0,
-    borderOpacity: 1.0,
-    atmosphereGlow: 1.0,
-    trajectoryOpacity: 1.0,
-    sceneBrightness: 1.0,
-  },
+  panelLayout: { ...DEFAULT_PANEL_LAYOUT },
+  developer: { ...DEFAULT_DEVELOPER_SETTINGS },
 };
+
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/u;
+
+export function isValidHexColor(hex: string): boolean {
+  return HEX_COLOR_PATTERN.test(hex.trim());
+}
+
+export function normalizeHexColor(raw: string, fallback: string): string {
+  const trimmed = raw.trim();
+  const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  if (HEX_COLOR_PATTERN.test(withHash)) {
+    return withHash.toLowerCase();
+  }
+  return fallback;
+}
 
 function clampNum(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) {
@@ -80,8 +205,30 @@ function clampInt(value: number, min: number, max: number): number {
   return Math.round(clampNum(value, min, max));
 }
 
+function sanitizeOffset(raw: PanelOffset | null | undefined): PanelOffset | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  if (!Number.isFinite(raw.x) || !Number.isFinite(raw.y)) {
+    return null;
+  }
+  return {
+    x: Math.round(clampNum(raw.x, -4000, 4000)),
+    y: Math.round(clampNum(raw.y, -4000, 4000)),
+  };
+}
+
+const panelOffsetSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+  })
+  .nullable();
+
 const partialSettingsSchema = z.object({
   dataMode: z.enum(["real", "demo"]).optional(),
+  defaultDataMode: z.enum(["real", "demo"]).optional(),
+  language: z.enum(["en", "es", "zh"]).optional(),
   layers: z
     .object({
       aircraft: z.boolean().optional(),
@@ -98,6 +245,8 @@ const partialSettingsSchema = z.object({
       aircraftCount: z.number().finite().optional(),
       satelliteCount: z.number().finite().optional(),
       rocketCount: z.number().finite().optional(),
+      cableCount: z.number().finite().optional(),
+      // Legacy v1 percentage field mapped gracefully when importing older payloads.
       cableDensity: z.number().finite().optional(),
     })
     .optional(),
@@ -111,14 +260,67 @@ const partialSettingsSchema = z.object({
       sceneBrightness: z.number().finite().optional(),
     })
     .optional(),
+  colors: z
+    .object({
+      aircraft: z.string().optional(),
+      satellites: z.string().optional(),
+      rockets: z.string().optional(),
+      cables: z.string().optional(),
+      cityLights: z.string().optional(),
+      trajectories: z.string().optional(),
+      borders: z.string().optional(),
+      atmosphere: z.string().optional(),
+    })
+    .optional(),
+  preferences: z
+    .object({
+      handTracking: z
+        .object({
+          autoExpandPanel: z.boolean().optional(),
+          showReticle: z.boolean().optional(),
+        })
+        .optional(),
+      interface: z
+        .object({
+          showHoverTooltips: z.boolean().optional(),
+          enableShortcuts: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  panelLayout: z
+    .object({
+      layers: panelOffsetSchema.optional(),
+      settings: panelOffsetSchema.optional(),
+      gesture: panelOffsetSchema.optional(),
+      entity: panelOffsetSchema.optional(),
+      developer: panelOffsetSchema.optional(),
+    })
+    .optional(),
+  developer: z
+    .object({
+      enabled: z.boolean().optional(),
+      showDiagnosticOverlay: z.boolean().optional(),
+      showCameraMetrics: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export function cloneDefaultSettings(): AppSettings {
   return {
     dataMode: DEFAULT_APP_SETTINGS.dataMode,
+    defaultDataMode: DEFAULT_APP_SETTINGS.defaultDataMode,
+    language: DEFAULT_APP_SETTINGS.language,
     layers: { ...DEFAULT_APP_SETTINGS.layers },
-    demo: { ...DEFAULT_APP_SETTINGS.demo },
-    lighting: { ...DEFAULT_APP_SETTINGS.lighting },
+    demo: { ...DEFAULT_DEMO_SETTINGS },
+    lighting: { ...DEFAULT_LIGHTING_SETTINGS },
+    colors: { ...DEFAULT_COLOR_SETTINGS },
+    preferences: {
+      handTracking: { ...DEFAULT_PREFERENCES.handTracking },
+      interface: { ...DEFAULT_PREFERENCES.interface },
+    },
+    panelLayout: { ...DEFAULT_PANEL_LAYOUT },
+    developer: { ...DEFAULT_DEVELOPER_SETTINGS },
   };
 }
 
@@ -138,8 +340,16 @@ export function sanitizeSettings(rawJson: string | null): AppSettings {
   }
   const d = parsed.data;
   const def = DEFAULT_APP_SETTINGS;
+  const defaultMode = d.defaultDataMode ?? def.defaultDataMode;
+  const legacyCableCount =
+    d.demo?.cableDensity === undefined
+      ? undefined
+      : clampInt((d.demo.cableDensity / 100) * DEFAULT_DEMO_CABLES, 0, MAX_DEMO_CABLES_SETTING);
+
   return {
-    dataMode: d.dataMode ?? def.dataMode,
+    dataMode: d.dataMode ?? defaultMode,
+    defaultDataMode: defaultMode,
+    language: d.language ?? def.language,
     layers: {
       aircraft: d.layers?.aircraft ?? def.layers.aircraft,
       satellites: d.layers?.satellites ?? def.layers.satellites,
@@ -151,33 +361,100 @@ export function sanitizeSettings(rawJson: string | null): AppSettings {
     },
     demo: {
       aircraftCount: clampInt(
-        d.demo?.aircraftCount ?? def.demo.aircraftCount,
+        d.demo?.aircraftCount ?? DEFAULT_DEMO_SETTINGS.aircraftCount,
         0,
         MAX_DEMO_AIRCRAFT_SETTING,
       ),
       satelliteCount: clampInt(
-        d.demo?.satelliteCount ?? def.demo.satelliteCount,
+        d.demo?.satelliteCount ?? DEFAULT_DEMO_SETTINGS.satelliteCount,
         0,
         MAX_DEMO_SATELLITES_SETTING,
       ),
       rocketCount: clampInt(
-        d.demo?.rocketCount ?? def.demo.rocketCount,
+        d.demo?.rocketCount ?? DEFAULT_DEMO_SETTINGS.rocketCount,
         0,
         MAX_DEMO_ROCKETS_SETTING,
       ),
-      cableDensity: clampInt(d.demo?.cableDensity ?? def.demo.cableDensity, 0, 100),
+      cableCount: clampInt(
+        d.demo?.cableCount ?? legacyCableCount ?? DEFAULT_DEMO_SETTINGS.cableCount,
+        0,
+        MAX_DEMO_CABLES_SETTING,
+      ),
     },
     lighting: {
-      cityIntensity: clampNum(d.lighting?.cityIntensity ?? def.lighting.cityIntensity, 0, 2),
-      cityOpacity: clampNum(d.lighting?.cityOpacity ?? def.lighting.cityOpacity, 0, 1.5),
-      borderOpacity: clampNum(d.lighting?.borderOpacity ?? def.lighting.borderOpacity, 0, 1.5),
-      atmosphereGlow: clampNum(d.lighting?.atmosphereGlow ?? def.lighting.atmosphereGlow, 0, 2),
-      trajectoryOpacity: clampNum(
-        d.lighting?.trajectoryOpacity ?? def.lighting.trajectoryOpacity,
+      cityIntensity: clampNum(
+        d.lighting?.cityIntensity ?? DEFAULT_LIGHTING_SETTINGS.cityIntensity,
         0,
-        1.5,
+        2,
       ),
-      sceneBrightness: clampNum(d.lighting?.sceneBrightness ?? def.lighting.sceneBrightness, 0.5, 1.6),
+      cityOpacity: clampNum(
+        d.lighting?.cityOpacity ?? DEFAULT_LIGHTING_SETTINGS.cityOpacity,
+        0,
+        2,
+      ),
+      borderOpacity: clampNum(
+        d.lighting?.borderOpacity ?? DEFAULT_LIGHTING_SETTINGS.borderOpacity,
+        0,
+        2,
+      ),
+      atmosphereGlow: clampNum(
+        d.lighting?.atmosphereGlow ?? DEFAULT_LIGHTING_SETTINGS.atmosphereGlow,
+        0,
+        2,
+      ),
+      trajectoryOpacity: clampNum(
+        d.lighting?.trajectoryOpacity ?? DEFAULT_LIGHTING_SETTINGS.trajectoryOpacity,
+        0,
+        2,
+      ),
+      sceneBrightness: clampNum(
+        d.lighting?.sceneBrightness ?? DEFAULT_LIGHTING_SETTINGS.sceneBrightness,
+        0,
+        2,
+      ),
+    },
+    colors: {
+      aircraft: normalizeHexColor(d.colors?.aircraft ?? "", DEFAULT_COLOR_SETTINGS.aircraft),
+      satellites: normalizeHexColor(d.colors?.satellites ?? "", DEFAULT_COLOR_SETTINGS.satellites),
+      rockets: normalizeHexColor(d.colors?.rockets ?? "", DEFAULT_COLOR_SETTINGS.rockets),
+      cables: normalizeHexColor(d.colors?.cables ?? "", DEFAULT_COLOR_SETTINGS.cables),
+      cityLights: normalizeHexColor(d.colors?.cityLights ?? "", DEFAULT_COLOR_SETTINGS.cityLights),
+      trajectories: normalizeHexColor(
+        d.colors?.trajectories ?? "",
+        DEFAULT_COLOR_SETTINGS.trajectories,
+      ),
+      borders: normalizeHexColor(d.colors?.borders ?? "", DEFAULT_COLOR_SETTINGS.borders),
+      atmosphere: normalizeHexColor(d.colors?.atmosphere ?? "", DEFAULT_COLOR_SETTINGS.atmosphere),
+    },
+    preferences: {
+      handTracking: {
+        autoExpandPanel:
+          d.preferences?.handTracking?.autoExpandPanel ??
+          DEFAULT_PREFERENCES.handTracking.autoExpandPanel,
+        showReticle:
+          d.preferences?.handTracking?.showReticle ?? DEFAULT_PREFERENCES.handTracking.showReticle,
+      },
+      interface: {
+        showHoverTooltips:
+          d.preferences?.interface?.showHoverTooltips ??
+          DEFAULT_PREFERENCES.interface.showHoverTooltips,
+        enableShortcuts:
+          d.preferences?.interface?.enableShortcuts ?? DEFAULT_PREFERENCES.interface.enableShortcuts,
+      },
+    },
+    panelLayout: {
+      layers: sanitizeOffset(d.panelLayout?.layers),
+      settings: sanitizeOffset(d.panelLayout?.settings),
+      gesture: sanitizeOffset(d.panelLayout?.gesture),
+      entity: sanitizeOffset(d.panelLayout?.entity),
+      developer: sanitizeOffset(d.panelLayout?.developer),
+    },
+    developer: {
+      enabled: d.developer?.enabled ?? DEFAULT_DEVELOPER_SETTINGS.enabled,
+      showDiagnosticOverlay:
+        d.developer?.showDiagnosticOverlay ?? DEFAULT_DEVELOPER_SETTINGS.showDiagnosticOverlay,
+      showCameraMetrics:
+        d.developer?.showCameraMetrics ?? DEFAULT_DEVELOPER_SETTINGS.showCameraMetrics,
     },
   };
 }
@@ -226,10 +503,21 @@ export function savePersistedSettings(settings: AppSettings, storage?: StorageLi
 export type AppSettingsController = {
   settings: AppSettings;
   setDataMode: (mode: DataMode) => void;
+  setDefaultDataMode: (mode: DataMode) => void;
+  setLanguage: (lang: AppLanguage) => void;
   setLayerVisible: (key: keyof LayerVisibilitySettings, visible: boolean) => void;
   toggleLayer: (key: keyof LayerVisibilitySettings) => void;
   setDemoSetting: (key: keyof DemoSimulationSettings, value: number) => void;
   setLightingSetting: (key: keyof EarthLightingSettings, value: number) => void;
+  setColorSetting: (key: keyof ColorSettings, hex: string) => void;
+  setHandTrackingPreference: (key: keyof HandTrackingPreferences, value: boolean) => void;
+  setInterfacePreference: (key: keyof InterfacePreferences, value: boolean) => void;
+  setPanelOffset: (panelId: PanelId, offset: PanelOffset | null) => void;
+  setDeveloperSetting: (key: keyof DeveloperSettings, value: boolean) => void;
+  resetLighting: () => void;
+  resetColors: () => void;
+  resetLayout: () => void;
+  resetDeveloper: () => void;
   resetDefaults: () => void;
 };
 
@@ -242,6 +530,14 @@ export function useAppSettings(): AppSettingsController {
 
   const setDataMode = useCallback((mode: DataMode): void => {
     setSettings((prev) => ({ ...prev, dataMode: mode }));
+  }, []);
+
+  const setDefaultDataMode = useCallback((mode: DataMode): void => {
+    setSettings((prev) => ({ ...prev, defaultDataMode: mode }));
+  }, []);
+
+  const setLanguage = useCallback((lang: AppLanguage): void => {
+    setSettings((prev) => ({ ...prev, language: lang }));
   }, []);
 
   const setLayerVisible = useCallback(
@@ -270,7 +566,7 @@ export function useAppSettings(): AppSettingsController {
             ? clampInt(value, 0, MAX_DEMO_SATELLITES_SETTING)
             : key === "rocketCount"
               ? clampInt(value, 0, MAX_DEMO_ROCKETS_SETTING)
-              : clampInt(value, 0, 100);
+              : clampInt(value, 0, MAX_DEMO_CABLES_SETTING);
       setSettings((prev) => ({
         ...prev,
         demo: { ...prev.demo, [key]: clamped },
@@ -281,12 +577,7 @@ export function useAppSettings(): AppSettingsController {
 
   const setLightingSetting = useCallback(
     (key: keyof EarthLightingSettings, value: number): void => {
-      const clamped =
-        key === "cityIntensity" || key === "atmosphereGlow"
-          ? clampNum(value, 0, 2)
-          : key === "sceneBrightness"
-            ? clampNum(value, 0.5, 1.6)
-            : clampNum(value, 0, 1.5);
+      const clamped = clampNum(value, 0, 2);
       setSettings((prev) => ({
         ...prev,
         lighting: { ...prev.lighting, [key]: clamped },
@@ -295,6 +586,89 @@ export function useAppSettings(): AppSettingsController {
     [],
   );
 
+  const setColorSetting = useCallback((key: keyof ColorSettings, hex: string): void => {
+    const trimmed = hex.trim();
+    const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+    if (!HEX_COLOR_PATTERN.test(withHash)) {
+      return;
+    }
+    const normalized = withHash.toLowerCase();
+    setSettings((prev) => ({
+      ...prev,
+      colors: { ...prev.colors, [key]: normalized },
+    }));
+  }, []);
+
+  const setHandTrackingPreference = useCallback(
+    (key: keyof HandTrackingPreferences, value: boolean): void => {
+      setSettings((prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          handTracking: { ...prev.preferences.handTracking, [key]: value },
+        },
+      }));
+    },
+    [],
+  );
+
+  const setInterfacePreference = useCallback(
+    (key: keyof InterfacePreferences, value: boolean): void => {
+      setSettings((prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          interface: { ...prev.preferences.interface, [key]: value },
+        },
+      }));
+    },
+    [],
+  );
+
+  const setPanelOffset = useCallback((panelId: PanelId, offset: PanelOffset | null): void => {
+    const clean = sanitizeOffset(offset);
+    setSettings((prev) => ({
+      ...prev,
+      panelLayout: { ...prev.panelLayout, [panelId]: clean },
+    }));
+  }, []);
+
+  const setDeveloperSetting = useCallback((key: keyof DeveloperSettings, value: boolean): void => {
+    setSettings((prev) => ({
+      ...prev,
+      developer: { ...prev.developer, [key]: value },
+    }));
+  }, []);
+
+  const resetLighting = useCallback((): void => {
+    setSettings((prev) => ({
+      ...prev,
+      lighting: { ...DEFAULT_LIGHTING_SETTINGS },
+      layers: { ...prev.layers, cityLights: true, borders: true, trajectories: true },
+    }));
+  }, []);
+
+  const resetColors = useCallback((): void => {
+    setSettings((prev) => ({
+      ...prev,
+      colors: { ...DEFAULT_COLOR_SETTINGS },
+    }));
+  }, []);
+
+  const resetLayout = useCallback((): void => {
+    setSettings((prev) => ({
+      ...prev,
+      panelLayout: { ...DEFAULT_PANEL_LAYOUT },
+    }));
+  }, []);
+
+  const resetDeveloper = useCallback((): void => {
+    setSettings((prev) => ({
+      ...prev,
+      developer: { ...DEFAULT_DEVELOPER_SETTINGS },
+    }));
+  }, []);
+
   const resetDefaults = useCallback((): void => {
     setSettings(cloneDefaultSettings());
   }, []);
@@ -302,10 +676,21 @@ export function useAppSettings(): AppSettingsController {
   return {
     settings,
     setDataMode,
+    setDefaultDataMode,
+    setLanguage,
     setLayerVisible,
     toggleLayer,
     setDemoSetting,
     setLightingSetting,
+    setColorSetting,
+    setHandTrackingPreference,
+    setInterfacePreference,
+    setPanelOffset,
+    setDeveloperSetting,
+    resetLighting,
+    resetColors,
+    resetLayout,
+    resetDeveloper,
     resetDefaults,
   };
 }

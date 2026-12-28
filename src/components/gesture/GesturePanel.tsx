@@ -1,7 +1,8 @@
-import { ChevronDown, ChevronUp, Hand } from "lucide-react";
+import { ChevronDown, ChevronUp, GripHorizontal, Hand } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { DraggablePanel } from "@/components/hud/DraggablePanel";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { GestureName } from "@/lib/gestures/gesture-machine";
 import {
@@ -10,6 +11,8 @@ import {
   drawHolographicBackdrop,
 } from "@/lib/gestures/hand-skeleton";
 import type { SkeletonFrame } from "@/lib/gestures/hand-skeleton";
+import { getTranslations } from "@/lib/i18n/translations";
+import type { AppLanguage, PanelId, PanelOffset } from "@/lib/settings/config-store";
 import { useHandTracker } from "./useHandTracker";
 import type { TrackerState } from "./useHandTracker";
 
@@ -113,12 +116,21 @@ function HandBadge({
 export function GesturePanel({
   input,
   onOpenChange,
+  defaultOpen = false,
+  language = "en",
+  panelOffset = null,
+  onPanelOffsetChange,
 }: {
   input: GestureInput;
   onOpenChange?: (open: boolean) => void;
+  defaultOpen?: boolean;
+  language?: AppLanguage;
+  panelOffset?: PanelOffset | null;
+  onPanelOffsetChange?: (panelId: PanelId, offset: PanelOffset) => void;
 }): ReactElement {
   const { state, videoRef, skeletonRef, onSkeletonFrame, start, stop } = useHandTracker(input);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const t = getTranslations(language);
   const [flash, setFlash] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const running = state.status !== "off" && state.status !== "error";
@@ -246,26 +258,41 @@ export function GesturePanel({
         )}
       </button>
 
-      <section
-        id="gesture-panel"
-        aria-label="Hand tracking"
-        className={`hud-panel max-h-[56dvh] w-[min(calc(100vw-2rem),16rem)] overflow-y-auto rounded-2xl p-3 transition-shadow desktop:max-h-none desktop:w-62 desktop:overflow-visible desktop:p-3.5 landscape-phone:max-h-[calc(100dvh-3.75rem)] landscape-phone:w-54 landscape-phone:p-2.5 ${open ? "block" : "hidden"} ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+      <DraggablePanel
+        panelId="gesture"
+        offset={panelOffset}
+        onOffsetChange={(id, next) => {
+          onPanelOffsetChange?.(id, next);
+        }}
+        className={open ? "block" : "hidden"}
       >
-        <div className="flex items-center justify-between gap-2">
-          <p className="hud-label text-hud" role="status">
-            {STATUS_LABEL[state.status]}
-          </p>
-          <span
-            data-testid="tracker-perf"
-            data-delegate={state.delegate ?? "none"}
-            translate="no"
-            className="notranslate font-mono text-[0.62rem] text-muted-foreground"
+        <section
+          id="gesture-panel"
+          aria-label={t.gesture.title}
+          className={`hud-panel max-h-[56dvh] w-[min(calc(100vw-2rem),16rem)] overflow-y-auto rounded-2xl p-3 transition-shadow desktop:max-h-none desktop:w-62 desktop:overflow-visible desktop:p-3.5 landscape-phone:max-h-[calc(100dvh-3.75rem)] landscape-phone:w-54 landscape-phone:p-2.5 ${flash ? "shadow-glow ring-1 ring-hud" : ""}`}
+        >
+          <div
+            data-drag-handle="true"
+            title={t.nav.dragPanel}
+            className="flex cursor-grab items-center justify-between gap-2 active:cursor-grabbing"
           >
-            {running
-              ? `${state.fps} FPS${state.latencyMs > 0 ? ` · ${state.latencyMs}ms` : ""}`
-              : "OFF"}
-          </span>
-        </div>
+            <div className="flex items-center gap-1.5">
+              <GripHorizontal className="size-3.5 text-hud/60" />
+              <p className="hud-label text-hud" role="status">
+                {STATUS_LABEL[state.status]}
+              </p>
+            </div>
+            <span
+              data-testid="tracker-perf"
+              data-delegate={state.delegate ?? "none"}
+              translate="no"
+              className="notranslate font-mono text-[0.62rem] text-muted-foreground"
+            >
+              {running
+                ? `${state.fps} FPS${state.latencyMs > 0 ? ` · ${state.latencyMs}ms` : ""}`
+                : "OFF"}
+            </span>
+          </div>
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -330,9 +357,10 @@ export function GesturePanel({
           }}
           className="hud-label touch-manipulation mt-3 flex h-9 w-full items-center justify-center rounded-full border border-hud/40 bg-hud/6 text-foreground transition-all duration-200 hover:border-hud/80 hover:bg-hud/14 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud landscape-phone:h-8"
         >
-          {running ? "Stop tracking" : "Activate camera"}
+          {running ? t.gesture.stop : t.gesture.start}
         </button>
       </section>
+      </DraggablePanel>
     </div>
   );
 }

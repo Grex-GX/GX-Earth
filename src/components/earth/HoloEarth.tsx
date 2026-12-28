@@ -36,11 +36,13 @@ import { PulseLines } from "./holo/PulseLines";
 import { createSharedUniforms, syncSharedUniforms } from "./holo/uniforms";
 import { useLandMask } from "./holo/useLandMask";
 import type { BuiltCablePolylines } from "@/lib/cables/geometry";
+import type { SceneDiagnosticsRef } from "@/lib/diagnostics/scene-diagnostics";
 import type { FlightBufferStore } from "@/lib/flights/flight-store";
+import { localToLatLng } from "@/lib/geo/coordinates";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
-import type { EarthLightingSettings } from "@/lib/settings/config-store";
+import type { ColorSettings, EarthLightingSettings } from "@/lib/settings/config-store";
 import type { QualityTier } from "./useQualityTier";
 
 const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180);
@@ -60,6 +62,23 @@ declare global {
       face: (lngDeg: number, latDeg: number) => void;
     };
   }
+}
+
+function countCableSegments(builtCables: ReadonlyArray<BuiltCablePolylines>): number {
+  let segs = 0;
+  for (let c = 0; c < builtCables.length; c += 1) {
+    const entry = builtCables[c];
+    if (entry === undefined) {
+      continue;
+    }
+    for (let p = 0; p < entry.polylines.length; p += 1) {
+      const line = entry.polylines[p];
+      if (line !== undefined && line.length >= 2) {
+        segs += line.length - 1;
+      }
+    }
+  }
+  return segs;
 }
 
 // One holographic planet for both screens; `detail` eases in extra layers while exploring.
@@ -82,6 +101,8 @@ export function HoloEarth({
   bordersVisible,
   trajectoriesVisible,
   lighting,
+  colors,
+  diagnosticsRef,
   gesture,
   selectedFlightIcao,
   selectedSatelliteId,
@@ -113,6 +134,8 @@ export function HoloEarth({
   bordersVisible: boolean;
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
+  colors: ColorSettings;
+  diagnosticsRef?: SceneDiagnosticsRef | undefined;
   gesture: GestureInput;
   selectedFlightIcao: string | null;
   selectedSatelliteId: string | null;
@@ -134,6 +157,8 @@ export function HoloEarth({
   const surfaceLoaded = useRef(false);
   const contoursLoaded = useRef(false);
   const citiesLoaded = useRef(false);
+  const fpsFramesRef = useRef(0);
+  const fpsAccumMsRef = useRef(0);
   const sceneState = useThree();
   const handleSurfaceLoaded = useCallback((): void => {
     surfaceLoaded.current = true;
@@ -181,6 +206,20 @@ export function HoloEarth({
   }, [sceneState, shared, interacting]);
 
   useEffect(() => {
+    shared.uAircraftColor.value.set(colors.aircraft);
+    shared.uSatelliteColor.value.set(colors.satellites);
+    shared.uRocketColor.value.set(colors.rockets);
+    shared.uCableColor.value.set(colors.cables);
+    shared.uCityColor.value.set(colors.cityLights);
+    shared.uTrajectoryColor.value.set(colors.trajectories);
+    shared.uBorderColor.value.set(colors.borders);
+    shared.uAtmosphereColor.value.set(colors.atmosphere);
+    if (root.current !== null) {
+      syncSharedUniforms(root.current, shared);
+    }
+  }, [colors, shared]);
+
+  useEffect(() => {
     if (tier.reducedMotion) {
       shared.uDetail.value = mode === "exploring" ? 1 : 0;
       if (root.current !== null) {
@@ -207,6 +246,33 @@ export function HoloEarth({
     shared.uSceneBrightness.value = lighting.sceneBrightness;
     if (root.current !== null) {
       syncSharedUniforms(root.current, shared);
+    }
+    if (diagnosticsRef !== undefined) {
+      fpsFramesRef.current += 1;
+      fpsAccumMsRef.current += delta * 1000;
+      if (fpsAccumMsRef.current >= 250) {
+        const avgFrameMs = fpsAccumMsRef.current / Math.max(1, fpsFramesRef.current);
+        const camPos = state.camera.position;
+        const geo = localToLatLng(camPos.x, camPos.y, camPos.z);
+        const yawOffsetDeg = ((spin.current?.rotation.y ?? 0) * 180) / Math.PI;
+        const diag = diagnosticsRef.current;
+        diag.fps = avgFrameMs > 0 ? Math.round(1000 / avgFrameMs) : 0;
+        diag.frameTimeMs = Math.round(avgFrameMs * 10) / 10;
+        diag.drawCalls = state.gl.info.render.calls;
+        diag.triangles = state.gl.info.render.triangles;
+        diag.geometries = state.gl.info.memory.geometries;
+        diag.textures = state.gl.info.memory.textures;
+        diag.dpr = state.viewport.dpr;
+        diag.cameraDistance = Math.round(geo.radius * 100) / 100;
+        diag.cameraLat = Math.round(geo.latDeg * 10) / 10;
+        diag.cameraLng = Math.round(((((geo.lngDeg - yawOffsetDeg + 540) % 360) + 360) % 360 - 180) * 10) / 10;
+        diag.instancedAircraft = flightsEnabled ? flightStore.visibleCount : 0;
+        diag.instancedSatellites = satellitesEnabled ? satelliteStore.count : 0;
+        diag.instancedRockets = rocketsEnabled ? launches.length : 0;
+        diag.cableSegments = cablesEnabled ? countCableSegments(builtCables) : 0;
+        fpsFramesRef.current = 0;
+        fpsAccumMsRef.current = 0;
+      }
     }
     if (spin.current !== null) {
       spin.current.rotation.y += automaticRotationDelta(

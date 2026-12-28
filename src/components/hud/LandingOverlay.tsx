@@ -1,6 +1,8 @@
 import { Download } from "lucide-react";
 import type { ReactElement } from "react";
 
+import { getTranslations } from "@/lib/i18n/translations";
+import type { AppLanguage } from "@/lib/settings/config-store";
 import { EnterButton } from "./EnterButton";
 import { Logo } from "./Logo";
 import { StatusDot } from "./StatusDot";
@@ -10,13 +12,16 @@ export function LandingOverlay({
   isOnline = true,
   canInstall = false,
   onInstall,
+  language = "en",
 }: {
   onEnter: () => void;
   isOnline?: boolean;
   canInstall?: boolean;
   onInstall?: () => void;
+  language?: AppLanguage;
 }): ReactElement {
-  const statusLabel = isOnline ? "System online" : "Offline · cached";
+  const t = getTranslations(language);
+  const statusLabel = isOnline ? t.landing.systemOnline : t.landing.offlineCached;
   const statusVariant = isOnline ? "online" : "offline";
   const showInstall = canInstall && onInstall !== undefined;
 
@@ -36,14 +41,14 @@ export function LandingOverlay({
       <div className="mt-[2.5vh] text-center desktop:mt-[2vh] landscape-phone:my-auto landscape-phone:max-w-[16rem] landscape-phone:text-left">
         <h1 className="font-display font-medium leading-[0.95] tracking-[0.16em] text-glow">
           <span className="block text-[clamp(2.1rem,9vw,3.4rem)] text-foreground desktop:inline landscape-phone:block landscape-phone:text-[clamp(1.5rem,6.8dvh,2.15rem)]">
-            EXPLORE{" "}
+            {`${t.landing.exploreWord} `}
           </span>
           <span className="block text-[clamp(2.1rem,9vw,3.4rem)] text-hud desktop:inline landscape-phone:block landscape-phone:text-[clamp(1.5rem,6.8dvh,2.15rem)]">
-            EARTH
+            {t.landing.earthWord}
           </span>
         </h1>
         <p className="mt-2.5 text-xs tracking-[0.14em] text-foreground/75 drop-shadow-[0_2px_12px_rgba(1,3,8,0.95)] desktop:text-sm landscape-phone:mt-1.5 landscape-phone:text-[0.7rem]">
-          One planet. Infinite perspective.
+          {t.landing.subtitle}
         </p>
 
         <div className="pointer-events-auto mt-3.5 hidden flex-col items-start gap-2 landscape-phone:flex">
@@ -55,7 +60,7 @@ export function LandingOverlay({
               className="hud-label hud-pill inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[0.58rem] text-foreground/85 transition-colors hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud"
             >
               <Download className="size-3 text-hud" />
-              Install app
+              {t.landing.installApp}
             </button>
           ) : null}
         </div>
@@ -73,7 +78,7 @@ export function LandingOverlay({
             className="hud-label hud-pill pointer-events-auto inline-flex h-8 items-center gap-2 rounded-full px-4 text-foreground/85 transition-colors hover:border-hud/60 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud"
           >
             <Download className="size-3.5 text-hud" />
-            Install app
+            {t.landing.installApp}
           </button>
         ) : null}
         <div className="desktop:hidden">

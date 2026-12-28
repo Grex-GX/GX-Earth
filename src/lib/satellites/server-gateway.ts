@@ -18,8 +18,8 @@ const CELESTRAK_BASE = "https://celestrak.org/NORAD/elements/gp.php";
 const CACHE_TTL_MS = 6 * 3_600_000;
 const COOLDOWN_MS = 10 * 60_000;
 const UPSTREAM_TIMEOUT_MS = 9500;
-const MAX_SATELLITES = 180;
-const USER_AGENT = "GX-EARTH/0.9 (+https://earth.gxspace.tech)";
+const MAX_SATELLITES = 480;
+const USER_AGENT = "GX-EARTH/0.9.5 (+https://earth.gxspace.tech)";
 
 const ommRecordSchema = z.object({
   OBJECT_NAME: z.string().min(1),
@@ -42,11 +42,15 @@ type GroupSpec = {
 };
 
 const GROUPS: ReadonlyArray<GroupSpec> = [
-  { group: "stations", satClass: "station", limit: 25 },
+  { group: "stations", satClass: "station", limit: 30 },
   { group: "gps-ops", satClass: "navigation", limit: 32 },
-  { group: "galileo", satClass: "navigation", limit: 28 },
-  { group: "weather", satClass: "weather", limit: 35 },
-  { group: "visual", satClass: "earth-obs", limit: 60 },
+  { group: "galileo", satClass: "navigation", limit: 30 },
+  { group: "glonass-ops", satClass: "navigation", limit: 28 },
+  { group: "weather", satClass: "weather", limit: 50 },
+  { group: "resource", satClass: "earth-obs", limit: 80 },
+  { group: "science", satClass: "science", limit: 60 },
+  { group: "geo", satClass: "comms", limit: 80 },
+  { group: "visual", satClass: "earth-obs", limit: 90 },
 ];
 
 type CachedEntry = {
@@ -227,12 +231,14 @@ export type SatellitesGatewayDeps = {
 function buildJsonResponse(
   payload: SatellitesApiPayload,
   cacheTag: "HIT" | "MISS" | "STALE",
+  latencyMs: number,
 ): Response {
   const isStale = payload.freshness === "stale";
   const headers = new Headers({
     "cache-control": isStale ? "no-store" : "public, max-age=1800, s-maxage=21600",
     "x-satellites-provider": payload.provider,
     "x-satellites-cache": cacheTag,
+    "x-satellites-latency-ms": String(Math.max(0, Math.round(latencyMs))),
   });
   if (isStale) {
     headers.set("x-data-stale", "true");
@@ -248,6 +254,7 @@ export function createSatellitesGateway(
   const now = deps.now ?? ((): number => Date.now());
 
   return async function handleSatellitesRequest(request: Request): Promise<Response> {
+    const startedMs = performance.now();
     if (request.method !== "GET") {
       return Response.json(
         { error: "Method not allowed" },
@@ -257,7 +264,7 @@ export function createSatellitesGateway(
 
     const nowMs = now();
     if (state.cache !== null && nowMs - state.cache.cachedAtMs < CACHE_TTL_MS) {
-      return buildJsonResponse(state.cache.payload, "HIT");
+      return buildJsonResponse(state.cache.payload, "HIT", performance.now() - startedMs);
     }
 
     if (nowMs < state.cooldownUntilMs) {
@@ -265,6 +272,7 @@ export function createSatellitesGateway(
         return buildJsonResponse(
           { ...state.cache.payload, freshness: "stale", staleReason: "celestrak_cooldown" },
           "STALE",
+          performance.now() - startedMs,
         );
       }
       return Response.json(
@@ -339,7 +347,11 @@ export function createSatellitesGateway(
         { status: 503, headers: { "cache-control": "no-store", "retry-after": "120" } },
       );
     }
-    return buildJsonResponse(result.payload, result.payload.freshness === "stale" ? "STALE" : "MISS");
+    return buildJsonResponse(
+      result.payload,
+      result.payload.freshness === "stale" ? "STALE" : "MISS",
+      performance.now() - startedMs,
+    );
   };
 }
 

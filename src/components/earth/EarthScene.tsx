@@ -5,13 +5,14 @@ import type { ReactElement, RefObject } from "react";
 import type { Group } from "three";
 
 import type { BuiltCablePolylines } from "@/lib/cables/geometry";
+import type { SceneDiagnosticsRef } from "@/lib/diagnostics/scene-diagnostics";
 import { DEFAULT_SPACE_THEME } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
-import type { EarthLightingSettings } from "@/lib/settings/config-store";
+import type { ColorSettings, EarthLightingSettings } from "@/lib/settings/config-store";
 import { CameraRig } from "./CameraRig";
 import type { CameraFocusCommand } from "./CameraRig";
 import { HoloEarth } from "./HoloEarth";
@@ -35,6 +36,8 @@ export function EarthScene({
   bordersVisible,
   trajectoriesVisible,
   lighting,
+  colors,
+  diagnosticsRef,
   selectedFlightIcao,
   selectedSatelliteId,
   selectedLaunchId,
@@ -64,6 +67,8 @@ export function EarthScene({
   bordersVisible: boolean;
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
+  colors: ColorSettings;
+  diagnosticsRef?: SceneDiagnosticsRef | undefined;
   selectedFlightIcao: string | null;
   selectedSatelliteId: string | null;
   selectedLaunchId: string | null;
@@ -129,6 +134,8 @@ export function EarthScene({
         bordersVisible={bordersVisible}
         trajectoriesVisible={trajectoriesVisible}
         lighting={lighting}
+        colors={colors}
+        diagnosticsRef={diagnosticsRef}
         gesture={gesture}
         selectedFlightIcao={selectedFlightIcao}
         selectedSatelliteId={selectedSatelliteId}

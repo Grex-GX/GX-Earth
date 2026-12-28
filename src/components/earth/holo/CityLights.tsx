@@ -71,8 +71,7 @@ export function CityLights({
       uCityIntensity: shared.uCityIntensity,
       uCityOpacity: shared.uCityOpacity,
       uSceneBrightness: shared.uSceneBrightness,
-      uColor: colorUniform(HOLO_CYAN),
-      uBlue: colorUniform("#8FEAFF"),
+      uCityColor: colorUniform(HOLO_CYAN),
     }),
     [shared],
   );

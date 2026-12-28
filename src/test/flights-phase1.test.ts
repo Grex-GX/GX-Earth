@@ -404,7 +404,7 @@ describe("Cloudflare Worker /api/flights gateway", () => {
       if (url.includes("opensky-network.org")) {
         return Promise.resolve(new Response("Rate limited", { status: 429 }));
       }
-      if (url.includes("/v2/point/48.8/2.3/")) {
+      if (url.includes("/v2/point/51.5/-0.1/")) {
         return Promise.resolve(
           Response.json({
             now: Math.floor(clockMs / 1000),

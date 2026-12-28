@@ -15,7 +15,7 @@ export const geographicVertex = `
 
 export const geographicFragment = `
   uniform sampler2D uAtlas;
-  uniform vec3 uCyan;
+  uniform vec3 uBorderColor;
   uniform vec3 uBlue;
   uniform float uTime;
   uniform float uDetail;
@@ -43,15 +43,16 @@ export const geographicFragment = `
     float scan = pow(0.5 + 0.5 * sin(p.y * 340.0 + uTime * 0.2), 18.0);
     float detail = 0.65 + 0.35 * uDetail;
     float rear = mix(0.2, 1.0, front);
-    vec3 ocean = vec3(0.004, 0.008, 0.014) + uCyan * rim * 0.06;
-    vec3 surface = mix(vec3(0.045, 0.1, 0.17), uCyan, 0.1) * land *
+    float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
+    vec3 ocean = vec3(0.004, 0.008, 0.014) + uBorderColor * rim * 0.06;
+    vec3 surface = mix(vec3(0.045, 0.1, 0.17), uBorderColor, 0.1) * land *
                    (0.75 + textile * 0.3 * detail + scan * 0.01);
     // The atlas supplies soft edge light; high-resolution vector lines supply the sharp core.
-    vec3 lines = uCyan * (coast * 0.16 + border * 0.018);
+    vec3 lines = uBorderColor * (coast * 0.16 + border * 0.018);
     float alpha = mix(0.34, 0.42, land) + coast * 0.06;
     alpha *= mix(0.4, 1.0, front);
     // City emission lives in CityLights, keeping populated places sharp at close zoom.
-    gl_FragColor = vec4((ocean + surface + lines) * rear * uSceneBrightness, alpha);
+    gl_FragColor = vec4((ocean + surface + lines) * rear * sceneGain, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -135,8 +136,7 @@ export const cityLightVertex = `
 `;
 
 export const cityLightFragment = `
-  uniform vec3 uColor;
-  uniform vec3 uBlue;
+  uniform vec3 uCityColor;
   uniform float uTone;
   uniform float uCityIntensity;
   uniform float uCityOpacity;
@@ -149,12 +149,15 @@ export const cityLightFragment = `
     if (d > 0.5) discard;
     float core = 1.0 - smoothstep(0.08, 0.22, d);
     float halo = exp(-d * d * 18.0) * (1.0 - smoothstep(0.28, 0.5, d));
-    float alpha = (core * 0.95 + halo * 0.45) * vAlpha * 0.65 * (0.25 + 0.75 * uTone) * uCityOpacity;
-    // Cyan-white core, electric cyan body, blue outer glow.
-    vec3 glow = mix(uBlue, uColor, smoothstep(0.5, 0.15, d));
-    vec3 white = mix(uColor, vec3(0.85, 0.98, 1.0), 0.18);
+    float op = clamp(uCityOpacity, 0.0, 2.0);
+    float intensity = clamp(uCityIntensity, 0.0, 2.0) / (1.0 + 0.18 * max(0.0, uCityIntensity - 1.0));
+    float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
+    float alpha = (core * 0.95 + halo * 0.45) * vAlpha * 0.65 * (0.25 + 0.75 * uTone) * op;
+    vec3 outerTint = mix(uCityColor, vec3(0.56, 0.92, 1.0), 0.35);
+    vec3 glow = mix(outerTint, uCityColor, smoothstep(0.5, 0.15, d));
+    vec3 white = mix(uCityColor, vec3(0.9, 0.99, 1.0), 0.2);
     vec3 color = mix(glow, white, core * (0.25 + 0.45 * vWeight));
-    gl_FragColor = vec4(color * (0.9 + 0.6 * vWeight) * uCityIntensity * uSceneBrightness, clamp(alpha, 0.0, 1.0));
+    gl_FragColor = vec4(color * (0.9 + 0.6 * vWeight) * intensity * sceneGain, clamp(alpha, 0.0, 1.0));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -215,7 +218,7 @@ export const geographicLineVertex = `
 `;
 
 export const geographicLineFragment = `
-  uniform vec3 uColor;
+  uniform vec3 uBorderColor;
   uniform float uDetail;
   uniform float uBorder;
   uniform float uGlow;
@@ -228,10 +231,13 @@ export const geographicLineFragment = `
     float close = 1.0 - smoothstep(1.1, 3.5, vDistance);
     float coast = 0.72 + 0.1 * uDetail;
     float border = 0.3 + 0.04 * uDetail + 0.03 * close;
-    float coastScale = 0.35 + 0.65 * clamp(uBorderOpacity, 0.0, 1.5);
-    float lineOpacity = mix(coastScale, uBorderOpacity, uBorder);
+    float op = clamp(uBorderOpacity, 0.0, 2.0);
+    float coastScale = 0.35 + 0.65 * op;
+    float lineOpacity = mix(coastScale, op, uBorder);
+    float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
     float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront) * uGlow * (0.65 + 0.35 * uTone) * lineOpacity;
-    gl_FragColor = vec4(uColor * uSceneBrightness, clamp(alpha, 0.0, 1.0));
+    vec3 col = mix(uBorderColor * 1.08, uBorderColor * 0.94, uBorder);
+    gl_FragColor = vec4(col * sceneGain, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
 `;

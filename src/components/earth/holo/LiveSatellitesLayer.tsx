@@ -21,7 +21,7 @@ import type {
   PerspectiveCamera,
 } from "three";
 
-import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
+import { HOLO_CYAN } from "@/lib/earth-config";
 import { EARTH_OCCLUSION_RADIUS, latLngToLocal } from "@/lib/geo/coordinates";
 import { sampleSatelliteOrbitPoints } from "@/lib/satellites/orbital-math";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
@@ -105,7 +105,7 @@ const satVertex = `
 `;
 
 const satFragment = `
-  uniform vec3 uAccent;
+  uniform vec3 uSatelliteColor;
   uniform float uDetail;
   uniform float uTone;
   uniform float uTime;
@@ -115,7 +115,7 @@ const satFragment = `
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float pulse = 0.88 + 0.12 * sin(uTime * 4.0);
-    vec3 col = mix(uAccent * vShade, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
+    vec3 col = mix(uSatelliteColor * vShade, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
     float alpha = mix(0.86, 1.0, vSelected) * reveal * (0.55 + 0.45 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
@@ -132,8 +132,7 @@ const orbitVertex = `
 `;
 
 const orbitFragment = `
-  uniform vec3 uCyan;
-  uniform vec3 uBlue;
+  uniform vec3 uTrajectoryColor;
   uniform float uDetail;
   uniform float uTone;
   uniform float uTrajectoryOpacity;
@@ -141,8 +140,9 @@ const orbitFragment = `
   void main() {
     if (uTrajectoryOpacity <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
-    vec3 col = mix(uBlue, uCyan, vAlpha);
-    float alpha = vAlpha * reveal * 0.65 * (0.45 + 0.55 * uTone) * uTrajectoryOpacity;
+    vec3 col = mix(uTrajectoryColor * 0.65, uTrajectoryColor, vAlpha);
+    float op = clamp(uTrajectoryOpacity, 0.0, 2.0);
+    float alpha = vAlpha * reveal * 0.65 * (0.45 + 0.55 * uTone) * op;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -254,7 +254,7 @@ export function LiveSatellitesLayer({
 
   const satUniforms = useMemo(
     () => ({
-      uAccent: colorUniform("#7de8ff"),
+      uSatelliteColor: colorUniform("#7de8ff"),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTime: shared.uTime,
@@ -264,8 +264,7 @@ export function LiveSatellitesLayer({
 
   const orbitUniforms = useMemo(
     () => ({
-      uCyan: colorUniform(HOLO_CYAN),
-      uBlue: colorUniform(HOLO_BLUE),
+      uTrajectoryColor: colorUniform(HOLO_CYAN),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTrajectoryOpacity: shared.uTrajectoryOpacity,

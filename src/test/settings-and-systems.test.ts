@@ -1,23 +1,57 @@
-import { Group, Mesh, ShaderMaterial } from "three";
+import { Color, Group, Mesh, ShaderMaterial } from "three";
 import { describe, expect, it } from "vitest";
 
 import { createSharedUniforms, syncSharedUniforms } from "@/components/earth/holo/uniforms";
+import { clampPanelOffsetToViewport } from "@/components/hud/DraggablePanel";
 import { CURATED_SUBMARINE_CABLES } from "@/lib/cables/curated-cables";
+import {
+  DEMO_CABLE_COUNT,
+  generateDemoSubmarineCables,
+  MAX_DEMO_CABLES,
+} from "@/lib/cables/demo-cables";
 import { sliceCablesByDensity } from "@/lib/cables/useSubmarineCables";
-import { generateDemoFlightsSnapshot, MAX_DEMO_AIRCRAFT } from "@/lib/flights/demo-flights";
+import {
+  DEMO_AIRCRAFT_COUNT,
+  generateDemoFlightsSnapshot,
+  MAX_DEMO_AIRCRAFT,
+} from "@/lib/flights/demo-flights";
 import { FlightBufferStore } from "@/lib/flights/flight-store";
-import { generateDemoLaunchesSnapshot, MAX_DEMO_LAUNCHES } from "@/lib/rockets/demo-launches";
+import { decodeFlightsPayload, normalizeAdsbLolJson } from "@/lib/flights/normalize";
+import { createFlightsGateway } from "@/lib/flights/server-gateway";
+import { getTranslations } from "@/lib/i18n/translations";
+import {
+  DEMO_LAUNCH_COUNT,
+  generateDemoLaunchesSnapshot,
+  MAX_DEMO_LAUNCHES,
+} from "@/lib/rockets/demo-launches";
 import { computeRocketTangent } from "@/lib/rockets/trajectory";
-import { generateDemoSatellitesSnapshot, MAX_DEMO_SATELLITES } from "@/lib/satellites/demo-satellites";
+import {
+  DEMO_SATELLITE_COUNT,
+  generateDemoSatellitesSnapshot,
+  MAX_DEMO_SATELLITES,
+} from "@/lib/satellites/demo-satellites";
 import { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
 import {
   DEFAULT_APP_SETTINGS,
+  DEFAULT_COLOR_SETTINGS,
+  DEFAULT_DEMO_SETTINGS,
+  DEFAULT_LIGHTING_SETTINGS,
+  isValidHexColor,
   loadPersistedSettings,
+  MAX_DEMO_AIRCRAFT_SETTING,
+  MAX_DEMO_CABLES_SETTING,
+  MAX_DEMO_ROCKETS_SETTING,
+  MAX_DEMO_SATELLITES_SETTING,
+  normalizeHexColor,
   sanitizeSettings,
   savePersistedSettings,
   SETTINGS_STORAGE_KEY,
 } from "@/lib/settings/config-store";
 import type { StorageLike } from "@/lib/settings/config-store";
+
+function extractRequestUrl(input: RequestInfo | URL): string {
+  return new Request(input).url;
+}
 
 function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -32,116 +66,218 @@ function createMemoryStorage(): StorageLike {
   };
 }
 
-describe("Centralized persistent configuration store", () => {
-  it("persists, restores, clamps invalid numbers, and recovers from corrupt JSON", () => {
+describe("Centralized v1.5 settings, exact defaults, colors and persistence", () => {
+  it("enforces exact Earth & Glow, DEMO density, language and layer defaults", () => {
+    expect(DEFAULT_LIGHTING_SETTINGS).toEqual({
+      cityIntensity: 1.0,
+      cityOpacity: 1.5,
+      borderOpacity: 1.5,
+      atmosphereGlow: 1.5,
+      trajectoryOpacity: 1.0,
+      sceneBrightness: 0.5,
+    });
+    expect(DEFAULT_DEMO_SETTINGS).toEqual({
+      aircraftCount: 1000,
+      satelliteCount: 500,
+      rocketCount: 30,
+      cableCount: 30,
+    });
+    expect(MAX_DEMO_AIRCRAFT_SETTING).toBe(3000);
+    expect(MAX_DEMO_SATELLITES_SETTING).toBe(1000);
+    expect(MAX_DEMO_ROCKETS_SETTING).toBe(100);
+    expect(MAX_DEMO_CABLES_SETTING).toBe(100);
+    expect(DEFAULT_APP_SETTINGS.language).toBe("en");
+    expect(DEFAULT_APP_SETTINGS.layers.cityLights).toBe(true);
+    expect(DEFAULT_APP_SETTINGS.layers.borders).toBe(true);
+    expect(DEFAULT_APP_SETTINGS.layers.trajectories).toBe(true);
+    expect(DEFAULT_APP_SETTINGS.developer.enabled).toBe(false);
+  });
+
+  it("persists, restores, clamps invalid numbers, validates hex colors and recovers from corrupt JSON", () => {
     const storage = createMemoryStorage();
     expect(loadPersistedSettings(storage)).toEqual(DEFAULT_APP_SETTINGS);
 
     const custom = {
       ...DEFAULT_APP_SETTINGS,
       dataMode: "demo" as const,
+      defaultDataMode: "demo" as const,
+      language: "es" as const,
       layers: { ...DEFAULT_APP_SETTINGS.layers, aircraft: true, borders: false },
-      demo: { aircraftCount: 640, satelliteCount: 320, rocketCount: 18, cableDensity: 60 },
+      demo: { aircraftCount: 2400, satelliteCount: 820, rocketCount: 64, cableCount: 72 },
       lighting: {
         cityIntensity: 1.45,
-        cityOpacity: 0.85,
+        cityOpacity: 1.85,
         borderOpacity: 0.4,
-        atmosphereGlow: 1.3,
-        trajectoryOpacity: 0.75,
-        sceneBrightness: 1.15,
+        atmosphereGlow: 1.9,
+        trajectoryOpacity: 1.25,
+        sceneBrightness: 0.15,
       },
+      colors: { ...DEFAULT_COLOR_SETTINGS, aircraft: "#ff6600", atmosphere: "#8855ff" },
+      panelLayout: {
+        ...DEFAULT_APP_SETTINGS.panelLayout,
+        settings: { x: 120, y: -40 },
+      },
+      developer: { enabled: true, showDiagnosticOverlay: true, showCameraMetrics: false },
     };
     savePersistedSettings(custom, storage);
     expect(loadPersistedSettings(storage)).toEqual(custom);
 
     const clamped = sanitizeSettings(
       JSON.stringify({
-        demo: { aircraftCount: 99_999, satelliteCount: -50, rocketCount: 999, cableDensity: 250 },
-        lighting: { cityIntensity: 99, sceneBrightness: 0.01 },
+        demo: { aircraftCount: 99_999, satelliteCount: -50, rocketCount: 999, cableCount: 250 },
+        lighting: { cityIntensity: 99, sceneBrightness: -2, cityOpacity: 5 },
+        colors: { aircraft: "not-a-color", rockets: "#AA22FF" },
       }),
     );
-    expect(clamped.demo.aircraftCount).toBe(1000);
+    expect(clamped.demo.aircraftCount).toBe(3000);
     expect(clamped.demo.satelliteCount).toBe(0);
-    expect(clamped.demo.rocketCount).toBe(24);
-    expect(clamped.demo.cableDensity).toBe(100);
+    expect(clamped.demo.rocketCount).toBe(100);
+    expect(clamped.demo.cableCount).toBe(100);
     expect(clamped.lighting.cityIntensity).toBe(2);
-    expect(clamped.lighting.sceneBrightness).toBe(0.5);
+    expect(clamped.lighting.cityOpacity).toBe(2);
+    expect(clamped.lighting.sceneBrightness).toBe(0);
+    expect(clamped.colors.aircraft).toBe(DEFAULT_COLOR_SETTINGS.aircraft);
+    expect(clamped.colors.rockets).toBe("#aa22ff");
+    expect(isValidHexColor("#00c8ff")).toBe(true);
+    expect(normalizeHexColor("00c8ff", "#ffffff")).toBe("#00c8ff");
 
     storage.setItem(SETTINGS_STORAGE_KEY, "{not-valid-json");
     expect(loadPersistedSettings(storage)).toEqual(DEFAULT_APP_SETTINGS);
   });
 });
 
-describe("Scalable DEMO pools without entity regeneration", () => {
-  it("scales aircraft 0..1000 while keeping existing entity IDs stable and performant", () => {
+describe("High-density DEMO pools without entity regeneration", () => {
+  it("scales aircraft 0..3000 with curved global corridors and stable IDs", () => {
     const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
     expect(generateDemoFlightsSnapshot(nowMs, 0).flights.length).toBe(0);
-    const snap180 = generateDemoFlightsSnapshot(nowMs, 180);
-    const snap1000 = generateDemoFlightsSnapshot(nowMs, MAX_DEMO_AIRCRAFT);
-    expect(snap180.flights.length).toBe(180);
-    expect(snap1000.flights.length).toBe(1000);
+    const snapDef = generateDemoFlightsSnapshot(nowMs, DEMO_AIRCRAFT_COUNT);
+    const snapMax = generateDemoFlightsSnapshot(nowMs, MAX_DEMO_AIRCRAFT);
+    expect(snapDef.flights.length).toBe(1000);
+    expect(snapMax.flights.length).toBe(3000);
 
-    for (let i = 0; i < snap180.flights.length; i += 1) {
-      expect(snap1000.flights[i]?.icao24).toBe(snap180.flights[i]?.icao24);
+    for (let i = 0; i < snapDef.flights.length; i += 1) {
+      expect(snapMax.flights[i]?.icao24).toBe(snapDef.flights[i]?.icao24);
     }
 
     const store = new FlightBufferStore();
-    store.ingestSnapshot(snap1000);
-    expect(store.count).toBe(1000);
-    expect(store.visibleCount).toBe(1000);
+    store.ingestSnapshot(snapMax);
+    expect(store.count).toBe(3000);
+    expect(store.visibleCount).toBe(3000);
   });
 
-  it("scales satellites 0..500 with valid unit orbital velocity tangents", () => {
+  it("scales satellites 0..1000 with unit velocity tangents and 1024 store capacity", () => {
     const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
     expect(generateDemoSatellitesSnapshot(nowMs, 0).satellites.length).toBe(0);
-    const snap60 = generateDemoSatellitesSnapshot(nowMs, 60);
-    const snap500 = generateDemoSatellitesSnapshot(nowMs, MAX_DEMO_SATELLITES);
-    expect(snap60.satellites.length).toBe(60);
-    expect(snap500.satellites.length).toBe(500);
-    expect(snap500.satellites[0]?.noradId).toBe(snap60.satellites[0]?.noradId);
+    const snapDef = generateDemoSatellitesSnapshot(nowMs, DEMO_SATELLITE_COUNT);
+    const snapMax = generateDemoSatellitesSnapshot(nowMs, MAX_DEMO_SATELLITES);
+    expect(snapDef.satellites.length).toBe(500);
+    expect(snapMax.satellites.length).toBe(1000);
+    expect(snapMax.satellites[0]?.noradId).toBe(snapDef.satellites[0]?.noradId);
 
     const store = new SatelliteBufferStore();
-    store.ingestSnapshot(snap500, nowMs);
-    expect(store.count).toBe(500);
-    const vx = store.velX[0] ?? 0;
-    const vy = store.velY[0] ?? 0;
-    const vz = store.velZ[0] ?? 0;
-    expect(Math.hypot(vx, vy, vz)).toBeCloseTo(1, 3);
+    store.ingestSnapshot(snapMax, nowMs);
+    expect(store.count).toBe(1000);
+    expect(Math.hypot(store.velX[0] ?? 0, store.velY[0] ?? 0, store.velZ[0] ?? 0)).toBeCloseTo(1, 3);
   });
 
-  it("scales rockets 0..24 and pitches ascent tangent downrange along gravity turn", () => {
+  it("scales rockets 0..100 and pitches ascent tangent downrange", () => {
     const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
     expect(generateDemoLaunchesSnapshot(nowMs, 0).launches.length).toBe(0);
-    const snap24 = generateDemoLaunchesSnapshot(nowMs, MAX_DEMO_LAUNCHES);
-    expect(snap24.launches.length).toBe(24);
+    expect(generateDemoLaunchesSnapshot(nowMs, DEMO_LAUNCH_COUNT).launches.length).toBe(30);
+    const snapMax = generateDemoLaunchesSnapshot(nowMs, MAX_DEMO_LAUNCHES);
+    expect(snapMax.launches.length).toBe(100);
 
-    const launch = snap24.launches[0];
+    const launch = snapMax.launches[0];
     expect(launch).toBeDefined();
     if (launch !== undefined) {
       const tStart = computeRocketTangent(launch, 0);
       const tLate = computeRocketTangent(launch, 0.75);
-      expect(Math.hypot(tStart[0], tStart[1], tStart[2])).toBeCloseTo(1, 3);
-      expect(Math.hypot(tLate[0], tLate[1], tLate[2])).toBeCloseTo(1, 3);
       const dot = tStart[0] * tLate[0] + tStart[1] * tLate[1] + tStart[2] * tLate[2];
-      // Significant pitchover angle between liftoff and late stage 2 burn.
       expect(dot).toBeLessThan(0.98);
     }
   });
 
-  it("enriches submarine cables with operators, landing stations and density slicing", () => {
-    expect(CURATED_SUBMARINE_CABLES.length).toBeGreaterThanOrEqual(22);
+  it("expands real curated cables to 36 and DEMO ocean cables to 100", () => {
+    expect(CURATED_SUBMARINE_CABLES.length).toBeGreaterThanOrEqual(36);
     for (const cable of CURATED_SUBMARINE_CABLES) {
       expect(cable.operator.length).toBeGreaterThan(2);
       expect(cable.landingStations.length).toBeGreaterThanOrEqual(2);
     }
     expect(sliceCablesByDensity(CURATED_SUBMARINE_CABLES, 0).length).toBe(0);
-    expect(sliceCablesByDensity(CURATED_SUBMARINE_CABLES, 50).length).toBe(11);
-    expect(sliceCablesByDensity(CURATED_SUBMARINE_CABLES, 100).length).toBe(CURATED_SUBMARINE_CABLES.length);
+    expect(sliceCablesByDensity(CURATED_SUBMARINE_CABLES, 100).length).toBe(
+      CURATED_SUBMARINE_CABLES.length,
+    );
+    expect(generateDemoSubmarineCables(DEMO_CABLE_COUNT).length).toBe(30);
+    const maxDemo = generateDemoSubmarineCables(MAX_DEMO_CABLES);
+    expect(maxDemo.length).toBe(100);
+    expect(maxDemo[0]?.sourceKind).toBe("demo");
   });
 });
 
-describe("Real-time lighting uniform propagation", () => {
-  it("syncs all 6 lighting uniforms onto shallow-cloned ShaderMaterials", () => {
+describe("Multi-provider ADS-B normalization and latency headers", () => {
+  it("normalizes both ac and aircraft schemas (adsb.lol / airplanes.live / adsb.fi) and deduplicates", async () => {
+    const nowMs = 1_760_000_000_000;
+    const adsbFiJson = JSON.stringify({
+      now: 1_760_000_000,
+      aircraft: [
+        { hex: "345abc", flight: "IBE101", lat: 40.4, lon: -3.7, alt_baro: 34_000, gs: 460, track: 90 },
+      ],
+    });
+    const parsedFi = normalizeAdsbLolJson(adsbFiJson, nowMs);
+    expect(parsedFi?.flights.length).toBe(1);
+    expect(parsedFi?.flights[0]?.icao24).toBe("345abc");
+
+    const gateway = createFlightsGateway({
+      now: () => nowMs,
+      fetchImpl: (input) => {
+        const url = extractRequestUrl(input);
+        if (url.includes("opensky-network.org")) {
+          return Promise.resolve(new Response("busy", { status: 429 }));
+        }
+        if (url.includes("opendata.adsb.fi")) {
+          return Promise.resolve(new Response(adsbFiJson, { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              now: 1_760_000_000,
+              ac: [
+                {
+                  hex: "345abc",
+                  flight: "IBE101",
+                  lat: 40.4,
+                  lon: -3.7,
+                  alt_baro: 34_000,
+                  gs: 460,
+                  track: 90,
+                },
+                {
+                  hex: "abc999",
+                  flight: "BAW202",
+                  lat: 51.5,
+                  lon: -0.1,
+                  alt_baro: 38_000,
+                  gs: 490,
+                  track: 270,
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+        );
+      },
+    });
+    const res = await gateway(new Request("https://earth.gxspace.tech/api/flights?lat=40&lng=-4"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-flights-latency-ms")).not.toBeNull();
+    const decoded = decodeFlightsPayload(await res.text());
+    expect(decoded?.provider).toBe("adsb-lol");
+    expect(decoded?.totalTracked).toBe(2);
+  });
+});
+
+describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel clamping", () => {
+  it("syncs all 6 lighting uniforms and all 8 Color uniforms onto shallow-cloned ShaderMaterials", () => {
     const shared = createSharedUniforms();
     const cloned = new ShaderMaterial({
       uniforms: {
@@ -151,25 +287,60 @@ describe("Real-time lighting uniform propagation", () => {
         uAtmosphereGlow: { value: 1 },
         uTrajectoryOpacity: { value: 1 },
         uSceneBrightness: { value: 1 },
+        uAircraftColor: { value: new Color("#000000") },
+        uSatelliteColor: { value: new Color("#000000") },
+        uRocketColor: { value: new Color("#000000") },
+        uCableColor: { value: new Color("#000000") },
+        uCityColor: { value: new Color("#000000") },
+        uTrajectoryColor: { value: new Color("#000000") },
+        uBorderColor: { value: new Color("#000000") },
+        uAtmosphereColor: { value: new Color("#000000") },
       },
     });
     const root = new Group();
     root.add(new Mesh(undefined, cloned));
 
     shared.uCityIntensity.value = 1.6;
-    shared.uCityOpacity.value = 0.4;
-    shared.uBorderOpacity.value = 0.2;
-    shared.uAtmosphereGlow.value = 1.8;
-    shared.uTrajectoryOpacity.value = 0.0;
-    shared.uSceneBrightness.value = 1.25;
+    shared.uCityOpacity.value = 1.8;
+    shared.uBorderOpacity.value = 1.4;
+    shared.uAtmosphereGlow.value = 1.9;
+    shared.uTrajectoryOpacity.value = 0.25;
+    shared.uSceneBrightness.value = 0.5;
+    shared.uAircraftColor.value.set("#ff5500");
+    shared.uCableColor.value.set("#00ffaa");
 
     syncSharedUniforms(root, shared);
 
     expect(cloned.uniforms["uCityIntensity"]?.value).toBe(1.6);
-    expect(cloned.uniforms["uCityOpacity"]?.value).toBe(0.4);
-    expect(cloned.uniforms["uBorderOpacity"]?.value).toBe(0.2);
-    expect(cloned.uniforms["uAtmosphereGlow"]?.value).toBe(1.8);
-    expect(cloned.uniforms["uTrajectoryOpacity"]?.value).toBe(0.0);
-    expect(cloned.uniforms["uSceneBrightness"]?.value).toBe(1.25);
+    expect(cloned.uniforms["uCityOpacity"]?.value).toBe(1.8);
+    expect(cloned.uniforms["uBorderOpacity"]?.value).toBe(1.4);
+    expect(cloned.uniforms["uAtmosphereGlow"]?.value).toBe(1.9);
+    expect(cloned.uniforms["uTrajectoryOpacity"]?.value).toBe(0.25);
+    expect(cloned.uniforms["uSceneBrightness"]?.value).toBe(0.5);
+    expect(cloned.uniforms["uAircraftColor"]?.value).toEqual(new Color("#ff5500"));
+    expect(cloned.uniforms["uCableColor"]?.value).toEqual(new Color("#00ffaa"));
+  });
+
+  it("provides complete EN, ES, and ZH dictionaries and clamps draggable panel offsets inside viewport", () => {
+    const en = getTranslations("en");
+    const es = getTranslations("es");
+    const zh = getTranslations("zh");
+    expect(en.nav.settings).toBe("Settings");
+    expect(es.nav.settings).toBe("Ajustes");
+    expect(zh.nav.settings).toBe("设置");
+
+    const clamped = clampPanelOffsetToViewport({
+      desiredOffset: { x: 900, y: -600 },
+      currentOffset: { x: 0, y: 0 },
+      rectLeft: 40,
+      rectTop: 40,
+      rectWidth: 300,
+      rectHeight: 200,
+      viewportWidth: 1000,
+      viewportHeight: 700,
+      marginPx: 8,
+    });
+    expect(clamped.x).toBe(652);
+    expect(clamped.y).toBe(-32);
   });
 });

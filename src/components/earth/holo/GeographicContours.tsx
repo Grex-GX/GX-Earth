@@ -34,7 +34,7 @@ function Contour({
   }, [positions]);
   const uniforms = useMemo(
     () => ({
-      uColor: colorUniform(border ? HOLO_BORDER : HOLO_CYAN),
+      uBorderColor: colorUniform(border ? HOLO_BORDER : HOLO_CYAN),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uBorderOpacity: shared.uBorderOpacity,

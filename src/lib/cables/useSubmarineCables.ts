@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { DataMode } from "@/lib/data-mode";
 import { curatedSubmarineCableProvider } from "./curated-cables";
+import {
+  DEMO_CABLE_COUNT,
+  generateDemoSubmarineCables,
+  MAX_DEMO_CABLES,
+} from "./demo-cables";
 import { buildAllCablePolylines } from "./geometry";
 import type { BuiltCablePolylines } from "./geometry";
 import type { SubmarineCableProvider, SubmarineCableRecord } from "./types";
@@ -11,7 +16,9 @@ export type SubmarineCablesController = {
   dataMode: DataMode;
   providerLabel: string;
   count: number;
+  generatedCount: number;
   totalCount: number;
+  cacheStatus: string;
   cables: ReadonlyArray<SubmarineCableRecord>;
   built: ReadonlyArray<BuiltCablePolylines>;
 };
@@ -31,22 +38,25 @@ export function sliceCablesByDensity<T>(
   return items.slice(0, target);
 }
 
+const FULL_DEMO_CABLE_POOL = generateDemoSubmarineCables(MAX_DEMO_CABLES);
+
 export function useSubmarineCables(params: {
   enabled: boolean;
   dataMode: DataMode;
-  densityPercent?: number;
+  demoCount?: number;
   provider?: SubmarineCableProvider;
 }): SubmarineCablesController {
   const {
     enabled,
     dataMode,
-    densityPercent = 100,
+    demoCount = DEMO_CABLE_COUNT,
     provider = curatedSubmarineCableProvider,
   } = params;
-  const [cables, setCables] = useState<ReadonlyArray<SubmarineCableRecord>>([]);
+  const [realCables, setRealCables] = useState<ReadonlyArray<SubmarineCableRecord>>([]);
+  const isRealMode = dataMode === "real";
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !isRealMode) {
       return () => {};
     }
     const controller = new AbortController();
@@ -54,7 +64,7 @@ export function useSubmarineCables(params: {
       try {
         const loaded = await provider.load(controller.signal);
         if (!controller.signal.aborted) {
-          setCables(loaded);
+          setRealCables(loaded);
         }
       } catch {
         // Provider errors leave previous dataset intact rather than crashing rendering.
@@ -64,37 +74,50 @@ export function useSubmarineCables(params: {
     return () => {
       controller.abort();
     };
-  }, [enabled, provider]);
+  }, [enabled, isRealMode, provider]);
 
-  // Build polylines once per dataset load; density slider slices without recomputing geometry.
-  const allBuilt = useMemo(() => {
-    if (!enabled) {
+  // Build polylines once per pool/dataset; DEMO count slider slices without rebuilding Three.js buffers.
+  const allRealBuilt = useMemo(() => {
+    if (!enabled || !isRealMode) {
       return [];
     }
-    return buildAllCablePolylines(cables);
-  }, [enabled, cables]);
+    return buildAllCablePolylines(realCables);
+  }, [enabled, isRealMode, realCables]);
 
-  const visibleBuilt = useMemo(() => {
-    if (!enabled) {
+  const allDemoBuilt = useMemo(() => {
+    if (!enabled || isRealMode) {
       return [];
     }
-    return sliceCablesByDensity(allBuilt, densityPercent);
-  }, [enabled, allBuilt, densityPercent]);
+    return buildAllCablePolylines(FULL_DEMO_CABLE_POOL);
+  }, [enabled, isRealMode]);
 
-  const visibleCables = useMemo(() => {
-    if (!enabled) {
-      return [];
-    }
-    return sliceCablesByDensity(cables, densityPercent);
-  }, [enabled, cables, densityPercent]);
+  const clampedDemoCount = Math.max(0, Math.min(MAX_DEMO_CABLES, Math.round(demoCount)));
+
+  if (!isRealMode) {
+    const visibleBuilt = enabled ? allDemoBuilt.slice(0, clampedDemoCount) : [];
+    const visibleCables = enabled ? FULL_DEMO_CABLE_POOL.slice(0, clampedDemoCount) : [];
+    return {
+      enabled,
+      dataMode,
+      providerLabel: "DEMO Subsea Pool",
+      count: visibleBuilt.length,
+      generatedCount: enabled ? FULL_DEMO_CABLE_POOL.length : 0,
+      totalCount: enabled ? FULL_DEMO_CABLE_POOL.length : 0,
+      cacheStatus: enabled ? "DEMO" : "OFF",
+      cables: visibleCables,
+      built: visibleBuilt,
+    };
+  }
 
   return {
     enabled,
     dataMode,
     providerLabel: provider.label,
-    count: enabled ? visibleBuilt.length : 0,
-    totalCount: enabled ? allBuilt.length : 0,
-    cables: visibleCables,
-    built: visibleBuilt,
+    count: enabled ? allRealBuilt.length : 0,
+    generatedCount: enabled ? allRealBuilt.length : 0,
+    totalCount: enabled ? allRealBuilt.length : 0,
+    cacheStatus: enabled ? "LOCAL" : "OFF",
+    cables: enabled ? realCables : [],
+    built: allRealBuilt,
   };
 }

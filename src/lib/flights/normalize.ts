@@ -49,6 +49,7 @@ const adsbLolAircraftSchema = z.object({
 const adsbLolResponseSchema = z.object({
   now: z.number().finite().optional(),
   ac: z.array(adsbLolAircraftSchema).optional(),
+  aircraft: z.array(adsbLolAircraftSchema).optional(),
 });
 
 function cleanCallsign(raw: string): string {
@@ -341,7 +342,7 @@ export function normalizeAdsbLolJson(
       : nowField > 1e12
         ? Math.trunc(nowField)
         : Math.trunc(nowField * 1000);
-  const aircraft = parsed.data.ac ?? [];
+  const aircraft = parsed.data.ac ?? parsed.data.aircraft ?? [];
   const accepted: Array<AircraftTelemetry> = [];
 
   for (let i = 0; i < aircraft.length; i += 1) {

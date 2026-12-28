@@ -13,7 +13,7 @@ import type {
 
 const FLIGHT_POLL_INTERVAL_MS = 15_000;
 const FLIGHT_STALE_TIME_MS = 10_000;
-const DEMO_SNAPSHOT_INTERVAL_MS = 4000;
+const DEMO_SNAPSHOT_INTERVAL_MS = 6000;
 const REGIONAL_REFETCH_CHECK_MS = 2000;
 const REGIONAL_REFETCH_MIN_GAP_MS = 6000;
 const REGIONAL_REFETCH_MIN_DEG = 4.2;
@@ -42,16 +42,27 @@ export type LiveFlightsController = {
   provider: FlightFeedProvider | null;
   coverage: FlightCoverage | null;
   count: number;
+  generatedCount: number;
   totalTracked: number;
   observedAtMs: number | null;
   staleReason: string | null;
+  responseTimeMs: number | null;
+  cacheStatus: string;
+  lastError: string | null;
   store: FlightBufferStore;
+};
+
+type FetchFlightsResult = {
+  snapshot: FlightsSnapshot;
+  responseTimeMs: number;
+  cacheStatus: string;
 };
 
 async function fetchFlightsSnapshot(
   anchor: { lat: number; lng: number },
   signal: AbortSignal,
-): Promise<FlightsSnapshot> {
+): Promise<FetchFlightsResult> {
+  const startedMs = performance.now();
   const params = new URLSearchParams({
     lat: String(Math.round(anchor.lat / 4) * 4),
     lng: String(Math.round(anchor.lng / 4) * 4),
@@ -69,7 +80,11 @@ async function fetchFlightsSnapshot(
   if (decoded === null) {
     throw new Error("Invalid flights payload");
   }
-  return decoded;
+  return {
+    snapshot: decoded,
+    responseTimeMs: Math.round(performance.now() - startedMs),
+    cacheStatus: response.headers.get("x-flights-cache") ?? "UNKNOWN",
+  };
 }
 
 export function useLiveFlights(params: {
@@ -96,7 +111,7 @@ export function useLiveFlights(params: {
   const [demoObservedAtMs, setDemoObservedAtMs] = useState<number | null>(null);
   const isRealMode = dataMode === "real";
 
-  const query = useQuery<FlightsSnapshot>({
+  const query = useQuery<FetchFlightsResult>({
     queryKey: ["gx-earth", "live-flights"],
     queryFn: ({ signal }) => {
       const anchor = { lat: cameraAnchorRef.current.lat, lng: cameraAnchorRef.current.lng };
@@ -111,9 +126,9 @@ export function useLiveFlights(params: {
     retry: 1,
   });
 
-  // While on adsb.lol regional fallback in REAL mode, refresh sooner when user pans > ~250 nm.
+  const data = query.data?.snapshot;
   const isRegionalFallback =
-    isRealMode && query.data?.provider === "adsb-lol" && query.data.coverage === "regional";
+    isRealMode && data?.provider === "adsb-lol" && data.coverage === "regional";
   const refetchFlights = query.refetch;
   useEffect(() => {
     if (!enabled || !isOnline || !isRegionalFallback) {
@@ -135,7 +150,6 @@ export function useLiveFlights(params: {
     };
   }, [enabled, isOnline, isRegionalFallback, refetchFlights, cameraAnchorRef]);
 
-  // Clear store when disabled or when switching between REAL and DEMO modes so datasets never mix.
   useEffect(() => {
     store.clear();
   }, [dataMode, store]);
@@ -146,14 +160,12 @@ export function useLiveFlights(params: {
     }
   }, [enabled, store]);
 
-  // REAL mode ingestion from /api/flights.
   useEffect(() => {
-    if (enabled && isRealMode && query.data !== undefined) {
-      store.ingestSnapshot(query.data);
+    if (enabled && isRealMode && data !== undefined) {
+      store.ingestSnapshot(data);
     }
-  }, [enabled, isRealMode, query.data, store]);
+  }, [enabled, isRealMode, data, store]);
 
-  // DEMO mode ingestion: adjustable globally distributed moving synthetic aircraft, zero network calls.
   useEffect(() => {
     if (!enabled || isRealMode) {
       setDemoObservedAtMs(null);
@@ -184,14 +196,17 @@ export function useLiveFlights(params: {
       provider: enabled ? "demo" : null,
       coverage: enabled ? "global" : null,
       count: enabled ? demoCount : 0,
+      generatedCount: enabled ? demoCount : 0,
       totalTracked: enabled ? demoCount : 0,
       observedAtMs: enabled ? demoObservedAtMs : null,
       staleReason: null,
+      responseTimeMs: null,
+      cacheStatus: enabled ? "DEMO" : "OFF",
+      lastError: null,
       store,
     };
   }
 
-  const data = query.data;
   let status: LiveFlightsStatus = "off";
   if (enabled) {
     if (!isOnline && data === undefined) {
@@ -205,6 +220,9 @@ export function useLiveFlights(params: {
     }
   }
 
+  const lastError =
+    query.error instanceof Error ? query.error.message : data?.staleReason ?? null;
+
   return {
     enabled,
     dataMode,
@@ -212,9 +230,13 @@ export function useLiveFlights(params: {
     provider: data?.provider ?? null,
     coverage: data?.coverage ?? null,
     count: enabled ? (data?.flights.length ?? 0) : 0,
+    generatedCount: enabled ? (data?.flights.length ?? 0) : 0,
     totalTracked: enabled ? (data?.totalTracked ?? 0) : 0,
     observedAtMs: data?.observedAtMs ?? null,
     staleReason: data?.staleReason ?? null,
+    responseTimeMs: query.data?.responseTimeMs ?? null,
+    cacheStatus: enabled ? (query.data?.cacheStatus ?? "WAIT") : "OFF",
+    lastError,
     store,
   };
 }

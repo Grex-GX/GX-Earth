@@ -12,7 +12,7 @@ const LL2_BASE = "https://ll.thespacedevs.com/2.3.0/launches/";
 const CACHE_TTL_MS = 15 * 60_000;
 const COOLDOWN_MS = 10 * 60_000;
 const UPSTREAM_TIMEOUT_MS = 10_000;
-const USER_AGENT = "GX-EARTH/0.9 (+https://earth.gxspace.tech)";
+const USER_AGENT = "GX-EARTH/0.9.5 (+https://earth.gxspace.tech)";
 
 const ll2LaunchItemSchema = z.object({
   id: z.string().min(1),
@@ -204,12 +204,17 @@ export type LaunchesGatewayDeps = {
   now?: () => number;
 };
 
-function buildResponse(payload: LaunchesApiPayload, cacheTag: "HIT" | "MISS" | "STALE"): Response {
+function buildResponse(
+  payload: LaunchesApiPayload,
+  cacheTag: "HIT" | "MISS" | "STALE",
+  latencyMs: number,
+): Response {
   const isStale = payload.freshness === "stale";
   const headers = new Headers({
     "cache-control": isStale ? "no-store" : "public, max-age=300, s-maxage=900",
     "x-launches-provider": payload.provider,
     "x-launches-cache": cacheTag,
+    "x-launches-latency-ms": String(Math.max(0, Math.round(latencyMs))),
   });
   if (isStale) {
     headers.set("x-data-stale", "true");
@@ -225,6 +230,7 @@ export function createLaunchesGateway(
   const now = deps.now ?? ((): number => Date.now());
 
   return async function handleLaunchesRequest(request: Request): Promise<Response> {
+    const startedMs = performance.now();
     if (request.method !== "GET") {
       return Response.json(
         { error: "Method not allowed" },
@@ -234,7 +240,7 @@ export function createLaunchesGateway(
 
     const nowMs = now();
     if (state.cache !== null && nowMs - state.cache.cachedAtMs < CACHE_TTL_MS) {
-      return buildResponse(state.cache.payload, "HIT");
+      return buildResponse(state.cache.payload, "HIT", performance.now() - startedMs);
     }
 
     if (nowMs < state.cooldownUntilMs) {
@@ -242,6 +248,7 @@ export function createLaunchesGateway(
         return buildResponse(
           { ...state.cache.payload, freshness: "stale", staleReason: "ll2_cooldown" },
           "STALE",
+          performance.now() - startedMs,
         );
       }
       return Response.json(
@@ -253,9 +260,9 @@ export function createLaunchesGateway(
     if (state.inFlight === null) {
       state.inFlight = (async (): Promise<CachedEntry | null> => {
         try {
-          const fromIso = new Date(nowMs - 14 * 86_400_000).toISOString();
-          const toIso = new Date(nowMs + 14 * 86_400_000).toISOString();
-          const url = `${LL2_BASE}?limit=24&ordering=-net&net__gte=${encodeURIComponent(fromIso)}&net__lte=${encodeURIComponent(toIso)}`;
+          const fromIso = new Date(nowMs - 30 * 86_400_000).toISOString();
+          const toIso = new Date(nowMs + 45 * 86_400_000).toISOString();
+          const url = `${LL2_BASE}?limit=30&ordering=-net&net__gte=${encodeURIComponent(fromIso)}&net__lte=${encodeURIComponent(toIso)}`;
           const headers = new Headers({
             accept: "application/json",
             "user-agent": USER_AGENT,
@@ -321,7 +328,11 @@ export function createLaunchesGateway(
         { status: 503, headers: { "cache-control": "no-store", "retry-after": "120" } },
       );
     }
-    return buildResponse(result.payload, result.payload.freshness === "stale" ? "STALE" : "MISS");
+    return buildResponse(
+      result.payload,
+      result.payload.freshness === "stale" ? "STALE" : "MISS",
+      performance.now() - startedMs,
+    );
   };
 }
 

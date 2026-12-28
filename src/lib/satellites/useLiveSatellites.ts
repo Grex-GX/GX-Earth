@@ -17,11 +17,23 @@ export type LiveSatellitesController = {
   status: LiveSatellitesStatus;
   provider: SatelliteFeedProvider | null;
   count: number;
+  generatedCount: number;
+  totalTracked: number;
   observedAtMs: number | null;
+  responseTimeMs: number | null;
+  cacheStatus: string;
+  lastError: string | null;
   store: SatelliteBufferStore;
 };
 
-async function fetchSatellitesSnapshot(signal: AbortSignal): Promise<SatellitesSnapshot> {
+type FetchSatellitesResult = {
+  snapshot: SatellitesSnapshot;
+  responseTimeMs: number;
+  cacheStatus: string;
+};
+
+async function fetchSatellitesSnapshot(signal: AbortSignal): Promise<FetchSatellitesResult> {
+  const startedMs = performance.now();
   const response = await fetch("/api/satellites", {
     method: "GET",
     headers: { accept: "application/json" },
@@ -34,7 +46,11 @@ async function fetchSatellitesSnapshot(signal: AbortSignal): Promise<SatellitesS
   if (decoded === null) {
     throw new Error("Invalid satellites payload");
   }
-  return decoded;
+  return {
+    snapshot: decoded,
+    responseTimeMs: Math.round(performance.now() - startedMs),
+    cacheStatus: response.headers.get("x-satellites-cache") ?? "UNKNOWN",
+  };
 }
 
 export function useLiveSatellites(params: {
@@ -52,7 +68,7 @@ export function useLiveSatellites(params: {
   const [demoObservedAtMs, setDemoObservedAtMs] = useState<number | null>(null);
   const isRealMode = dataMode === "real";
 
-  const query = useQuery<SatellitesSnapshot>({
+  const query = useQuery<FetchSatellitesResult>({
     queryKey: ["gx-earth", "live-satellites"],
     queryFn: ({ signal }) => fetchSatellitesSnapshot(signal),
     enabled: enabled && isRealMode && isOnline,
@@ -60,6 +76,8 @@ export function useLiveSatellites(params: {
     refetchOnWindowFocus: false,
     retry: 1,
   });
+
+  const data = query.data?.snapshot;
 
   useEffect(() => {
     store.clear();
@@ -72,10 +90,10 @@ export function useLiveSatellites(params: {
   }, [enabled, store]);
 
   useEffect(() => {
-    if (enabled && isRealMode && query.data !== undefined) {
-      store.ingestSnapshot(query.data);
+    if (enabled && isRealMode && data !== undefined) {
+      store.ingestSnapshot(data);
     }
-  }, [enabled, isRealMode, query.data, store]);
+  }, [enabled, isRealMode, data, store]);
 
   useEffect(() => {
     if (!enabled || isRealMode) {
@@ -100,12 +118,16 @@ export function useLiveSatellites(params: {
       status: enabled ? "demo" : "off",
       provider: enabled ? "demo" : null,
       count: enabled ? demoCount : 0,
+      generatedCount: enabled ? demoCount : 0,
+      totalTracked: enabled ? demoCount : 0,
       observedAtMs: enabled ? demoObservedAtMs : null,
+      responseTimeMs: null,
+      cacheStatus: enabled ? "DEMO" : "OFF",
+      lastError: null,
       store,
     };
   }
 
-  const data = query.data;
   let status: LiveSatellitesStatus = "off";
   if (enabled) {
     if (!isOnline && data === undefined) {
@@ -119,13 +141,21 @@ export function useLiveSatellites(params: {
     }
   }
 
+  const lastError =
+    query.error instanceof Error ? query.error.message : data?.staleReason ?? null;
+
   return {
     enabled,
     dataMode,
     status,
     provider: data?.provider ?? null,
     count: enabled ? (data?.satellites.length ?? 0) : 0,
+    generatedCount: enabled ? (data?.satellites.length ?? 0) : 0,
+    totalTracked: enabled ? (data?.totalTracked ?? 0) : 0,
     observedAtMs: data?.observedAtMs ?? null,
+    responseTimeMs: query.data?.responseTimeMs ?? null,
+    cacheStatus: enabled ? (query.data?.cacheStatus ?? "WAIT") : "OFF",
+    lastError,
     store,
   };
 }

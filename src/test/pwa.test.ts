@@ -209,14 +209,14 @@ describe("Hand tracker HTTPS and offline error reporting", () => {
     expect(portrait.width).toBe(144);
   });
 
-  it("measures rolling FPS over a 1-second window and exposes v0.9.4 app version", () => {
+  it("measures rolling FPS over a 1-second window and exposes v0.9.5 app version", () => {
     const timestamps: Array<number> = [];
     let fps = 0;
     for (let i = 1; i <= 20; i += 1) {
       fps = computeRollingFps(timestamps, i * 50, 0);
     }
     expect(fps).toBe(20);
-    expect(APP_VERSION).toBe("v0.9.4");
+    expect(APP_VERSION).toBe("v0.9.5");
   });
 
   it("steps down mobile hand tracking cleanly without getting trapped on a slower CPU delegate", () => {

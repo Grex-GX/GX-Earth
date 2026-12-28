@@ -32,8 +32,7 @@ const cableVertex = `
 `;
 
 const cableFragment = `
-  uniform vec3 uBase;
-  uniform vec3 uHighlight;
+  uniform vec3 uCableColor;
   uniform float uDetail;
   uniform float uTone;
   uniform float uTime;
@@ -43,8 +42,9 @@ const cableFragment = `
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float pulse = 0.85 + 0.15 * sin(uTime * 3.5);
-    vec3 col = mix(uBase, uHighlight * pulse, vSelected);
-    float opacityScale = 0.25 + 0.75 * clamp(uTrajectoryOpacity, 0.0, 1.5);
+    vec3 highlight = mix(uCableColor, vec3(0.95, 1.0, 1.0), 0.45);
+    vec3 col = mix(uCableColor, highlight * pulse, vSelected);
+    float opacityScale = 0.25 + 0.75 * clamp(uTrajectoryOpacity, 0.0, 2.0);
     float alpha = mix(0.46, 0.96, vSelected) * reveal * (0.45 + 0.55 * uTone) * opacityScale;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
@@ -138,8 +138,7 @@ export function LiveCablesLayer({
 
   const uniforms = useMemo(
     () => ({
-      uBase: colorUniform("#14b8a6"),
-      uHighlight: colorUniform("#67e8f9"),
+      uCableColor: colorUniform("#14b8a6"),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTime: shared.uTime,

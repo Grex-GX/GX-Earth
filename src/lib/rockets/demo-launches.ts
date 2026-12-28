@@ -1,7 +1,7 @@
 import type { LaunchesSnapshot, RocketLaunchRecord } from "./types";
 
-export const DEMO_LAUNCH_COUNT = 10;
-export const MAX_DEMO_LAUNCHES = 24;
+export const DEMO_LAUNCH_COUNT = 30;
+export const MAX_DEMO_LAUNCHES = 100;
 
 type DemoLaunchBlueprint = {
   id: string;
@@ -434,16 +434,87 @@ const DEMO_LAUNCH_BLUEPRINTS: ReadonlyArray<DemoLaunchBlueprint> = [
   },
 ];
 
+const EXTENDED_VEHICLES: ReadonlyArray<string> = [
+  "Falcon 9 (DEMO)",
+  "Ariane 64 (DEMO)",
+  "H3-24L (DEMO)",
+  "Electron (DEMO)",
+  "Neutron (DEMO)",
+  "New Glenn (DEMO)",
+  "Vulcan Centaur (DEMO)",
+  "Soyuz 2.1b (DEMO)",
+  "Long March 5B (DEMO)",
+  "PSLV-XL (DEMO)",
+  "LVM3 (DEMO)",
+  "Vega-C (DEMO)",
+];
+
+const EXTENDED_ORBITS: ReadonlyArray<{ orbit: string; apexKm: number }> = [
+  { orbit: "LEO 51.6°", apexKm: 420 },
+  { orbit: "SSO", apexKm: 560 },
+  { orbit: "GTO", apexKm: 620 },
+  { orbit: "MEO", apexKm: 590 },
+  { orbit: "Polar LEO", apexKm: 500 },
+  { orbit: "Suborbital", apexKm: 280 },
+];
+
+function buildExpandedBlueprints(total: number): ReadonlyArray<DemoLaunchBlueprint> {
+  const result: Array<DemoLaunchBlueprint> = [...DEMO_LAUNCH_BLUEPRINTS];
+  const baseCount = DEMO_LAUNCH_BLUEPRINTS.length;
+  for (let i = baseCount; i < total; i += 1) {
+    const pad = DEMO_LAUNCH_BLUEPRINTS[i % baseCount];
+    if (pad === undefined) {
+      continue;
+    }
+    const seq = i + 1;
+    const cycleSlot = i % 3;
+    const eventKind: RocketLaunchRecord["eventKind"] =
+      cycleSlot === 0 ? "simulated" : cycleSlot === 1 ? "upcoming" : "historical";
+    const statusLabel =
+      eventKind === "simulated"
+        ? "SIMULATED ASCENT"
+        : eventKind === "upcoming"
+          ? "SIMULATED UPCOMING"
+          : "SIMULATED HISTORICAL";
+    const offsetHours =
+      eventKind === "simulated" ? 0 : eventKind === "upcoming" ? 6 + ((i * 7) % 120) : -8 - ((i * 5) % 120);
+    const orbitInfo = EXTENDED_ORBITS[i % EXTENDED_ORBITS.length] ?? { orbit: "LEO", apexKm: 440 };
+    const vehicle = EXTENDED_VEHICLES[i % EXTENDED_VEHICLES.length] ?? "Orbital Vehicle (DEMO)";
+    const jitterLat = (((i * 13) % 7) - 3) * 0.08;
+    const jitterLng = (((i * 17) % 7) - 3) * 0.08;
+    result.push({
+      id: `demo-ext-${String(seq).padStart(3, "0")}`,
+      name: `DEMO · MISSION ${String(seq).padStart(3, "0")}`,
+      vehicle,
+      agency: "Simulated Mission",
+      padName: `${pad.padName} · Pad ${String((i % 4) + 1)}`,
+      country: pad.country,
+      padLat: Math.max(-80, Math.min(80, pad.padLat + jitterLat)),
+      padLng: ((pad.padLng + jitterLng + 540) % 360) - 180,
+      azimuthDeg: (pad.azimuthDeg + ((i * 11) % 36) - 18 + 360) % 360,
+      targetOrbit: orbitInfo.orbit,
+      apexKm: orbitInfo.apexKm,
+      offsetHours,
+      statusLabel,
+      eventKind,
+      cycleOffsetSec: eventKind === "simulated" ? (i * 47) % 540 : 0,
+    });
+  }
+  return result;
+}
+
+const ALL_DEMO_LAUNCH_BLUEPRINTS = buildExpandedBlueprints(MAX_DEMO_LAUNCHES);
+
 export function generateDemoLaunchesSnapshot(
   nowMs: number,
   requestedCount: number = DEMO_LAUNCH_COUNT,
 ): LaunchesSnapshot {
   const hourMs = 3_600_000;
-  const count = Math.max(0, Math.min(DEMO_LAUNCH_BLUEPRINTS.length, Math.round(requestedCount)));
+  const count = Math.max(0, Math.min(ALL_DEMO_LAUNCH_BLUEPRINTS.length, Math.round(requestedCount)));
   const launches: Array<RocketLaunchRecord> = [];
 
   for (let i = 0; i < count; i += 1) {
-    const bp = DEMO_LAUNCH_BLUEPRINTS[i];
+    const bp = ALL_DEMO_LAUNCH_BLUEPRINTS[i];
     if (bp === undefined) {
       continue;
     }
