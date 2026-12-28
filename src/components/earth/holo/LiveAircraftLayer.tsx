@@ -168,6 +168,7 @@ const aircraftVertex = `
   varying vec2 vLocalPos;
   varying float vFacing;
   varying float vSelected;
+  varying float vShade;
   void main() {
     vLocalPos = position.xy;
     vSelected = aSelected;
@@ -175,8 +176,11 @@ const aircraftVertex = `
     vec4 mvPos = modelViewMatrix * instPos;
     vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
     vec3 radialNormal = normalize(normalMatrix * normalize(instOrigin));
+    vec3 facetWorld = normalize(mat3(instanceMatrix) * normal);
+    vec3 facetView = normalize(normalMatrix * facetWorld);
     vec3 viewDir = normalize(-mvPos.xyz);
     vFacing = dot(radialNormal, viewDir);
+    vShade = 0.72 + 0.28 * max(0.0, dot(facetView, normalize(vec3(0.35, 0.55, 0.75))));
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -190,16 +194,17 @@ const aircraftFragment = `
   varying vec2 vLocalPos;
   varying float vFacing;
   varying float vSelected;
+  varying float vShade;
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float hemi = mix(0.05, 1.0, smoothstep(-0.08, 0.22, vFacing));
     float noseFactor = smoothstep(-0.2, 0.92, vLocalPos.y);
-    vec3 baseCol = mix(uCyan, uNose, noseFactor * 0.65);
+    vec3 baseCol = mix(uCyan, uNose, noseFactor * 0.65) * vShade;
     float pulse = 0.88 + 0.12 * sin(uTime * 5.0);
     vec3 col = mix(baseCol, vec3(0.92, 0.99, 1.0) * pulse, vSelected);
     float toneScale = 0.55 + 0.45 * uTone;
-    float alpha = mix(0.84, 1.0, vSelected) * hemi * reveal * toneScale;
+    float alpha = mix(0.86, 1.0, vSelected) * hemi * reveal * toneScale;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -219,28 +224,48 @@ const trailFragment = `
   uniform vec3 uBlue;
   uniform float uDetail;
   uniform float uTone;
+  uniform float uTrajectoryOpacity;
   varying float vAlpha;
   void main() {
+    if (uTrajectoryOpacity <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
     vec3 col = mix(uBlue, uCyan, vAlpha);
-    float alpha = vAlpha * reveal * 0.72 * (0.45 + 0.55 * uTone);
+    float alpha = vAlpha * reveal * 0.72 * (0.45 + 0.55 * uTone) * uTrajectoryOpacity;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
 `;
 
-// Crisp 60-degree swept holographic chevron pointing along +Y, wings on +/-X, normal +Z.
+// Volumetric 3D swept delta dart (dorsal spine + ventral keel + swept wings), pointing +Y, radial +Z.
 function buildChevronGeometry(): BufferGeometry {
+  const nose = [0, 1.05, 0.04] as const;
+  const ridge = [0, -0.22, 0.28] as const;
+  const keel = [0, -0.28, -0.08] as const;
+  const tail = [0, -0.44, 0.02] as const;
+  const wingL = [-0.72, -0.78, -0.02] as const;
+  const wingR = [0.72, -0.78, -0.02] as const;
+
   const vertices = new Float32Array([
-    0, 1.0, 0,
-    -0.66, -0.78, 0,
-    0, -0.32, 0,
-    0, 1.0, 0,
-    0, -0.32, 0,
-    0.66, -0.78, 0,
+    // Upper left wing facet
+    ...nose, ...wingL, ...ridge,
+    // Upper right wing facet
+    ...nose, ...ridge, ...wingR,
+    // Upper rear left taper
+    ...ridge, ...wingL, ...tail,
+    // Upper rear right taper
+    ...ridge, ...tail, ...wingR,
+    // Lower left hull facet
+    ...nose, ...keel, ...wingL,
+    // Lower right hull facet
+    ...nose, ...wingR, ...keel,
+    // Lower rear left facet
+    ...keel, ...tail, ...wingL,
+    // Lower rear right facet
+    ...keel, ...wingR, ...tail,
   ]);
   const geo = new BufferGeometry();
   geo.setAttribute("position", new BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -316,6 +341,7 @@ export function LiveAircraftLayer({
       uBlue: colorUniform(HOLO_BLUE),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
+      uTrajectoryOpacity: shared.uTrajectoryOpacity,
     }),
     [shared],
   );

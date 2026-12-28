@@ -2,6 +2,7 @@ import { classifyOrbitRegime } from "./orbital-math";
 import type { SatelliteClass, SatelliteElement, SatellitesSnapshot } from "./types";
 
 export const DEMO_SATELLITE_COUNT = 60;
+export const MAX_DEMO_SATELLITES = 500;
 
 // Base reference epoch for deterministic synthetic Keplerian elements (real-time propagation uses nowMs).
 const DEMO_EPOCH_MS = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -18,7 +19,6 @@ function makeElement(params: {
   meanAnomalyDeg: number;
 }): SatelliteElement {
   const periodMin = 1440 / params.meanMotionRevPerDay;
-  // Approximate mean altitude from Kepler's 3rd law for regime classification.
   const nRadSec = (params.meanMotionRevPerDay * Math.PI * 2) / 86_400;
   const semiMajorKm = Math.cbrt(398_600.4418 / (nRadSec * nRadSec));
   const altitudeKm = Math.max(200, semiMajorKm - 6378.137);
@@ -30,8 +30,9 @@ function makeElement(params: {
   };
 }
 
-function buildDemoSatellites(): ReadonlyArray<SatelliteElement> {
-  // 1. Flagship LEO stations (ISS-like 51.6 deg & Tiangong-like 41.5 deg)
+// Pre-build a stable pool of 500 geographically balanced LEO/SSO/MEO/GEO orbits so
+// adjusting the DEMO quantity slider slices the pool without regenerating existing satellites.
+function buildDemoSatellites(total: number): ReadonlyArray<SatelliteElement> {
   const list: Array<SatelliteElement> = [
     makeElement({
       noradId: "DEMO-25544",
@@ -57,92 +58,103 @@ function buildDemoSatellites(): ReadonlyArray<SatelliteElement> {
     }),
   ];
 
-  // 2. 18 Sun-Synchronous polar Earth-observation & weather satellites (~97.6 deg, 650-820 km)
-  for (let i = 0; i < 18; i += 1) {
-    const isWeather = i % 3 === 0;
-    const plane = i % 6;
-    const slot = Math.floor(i / 6);
-    list.push(
-      makeElement({
-        noradId: `DEMO-91${String(10 + i)}`,
-        name: isWeather ? `DEMO-METEO-${String(i + 1)}` : `DEMO-SENTINEL-${String(i + 1)}`,
-        satClass: isWeather ? "weather" : "earth-obs",
-        meanMotionRevPerDay: isWeather ? 14.21 : 14.58,
-        eccentricity: 0.0003,
-        inclinationDeg: isWeather ? 98.7 : 97.6,
-        raanDeg: (plane * 60 + 15) % 360,
-        argPerigeeDeg: 90,
-        meanAnomalyDeg: (slot * 120 + plane * 25) % 360,
-      }),
-    );
-  }
-
-  // 3. 18 MEO Navigation constellation (6 planes x 3 sats, ~55 deg, 20,200 km)
-  for (let i = 0; i < 18; i += 1) {
-    const plane = i % 6;
-    const slot = Math.floor(i / 6);
-    list.push(
-      makeElement({
-        noradId: `DEMO-92${String(10 + i)}`,
-        name: `DEMO-NAV-${String(plane + 1)}${String(slot + 1)}`,
-        satClass: "navigation",
-        meanMotionRevPerDay: 2.0056,
-        eccentricity: 0.004,
-        inclinationDeg: 55.2,
-        raanDeg: (plane * 60) % 360,
-        argPerigeeDeg: 45,
-        meanAnomalyDeg: (slot * 120 + plane * 40) % 360,
-      }),
-    );
-  }
-
-  // 4. 12 Equatorial GEO Communications ring (~35,786 km, 30 deg spacing)
-  for (let i = 0; i < 12; i += 1) {
-    list.push(
-      makeElement({
-        noradId: `DEMO-93${String(10 + i)}`,
-        name: `DEMO-GEO-${String(i + 1)}`,
-        satClass: "comms",
-        meanMotionRevPerDay: 1.0027,
-        eccentricity: 0.0004,
-        inclinationDeg: 0.8 + (i % 3) * 0.4,
-        raanDeg: (i * 30) % 360,
-        argPerigeeDeg: 0,
-        meanAnomalyDeg: (i * 30) % 360,
-      }),
-    );
-  }
-
-  // 5. 10 LEO Science & Communications constellation (~53 deg, 550 km)
-  for (let i = 0; i < 10; i += 1) {
-    const isScience = i % 2 === 0;
-    list.push(
-      makeElement({
-        noradId: `DEMO-94${String(10 + i)}`,
-        name: isScience ? `DEMO-OBS-${String(i + 1)}` : `DEMO-LINK-${String(i + 1)}`,
-        satClass: isScience ? "science" : "comms",
-        meanMotionRevPerDay: 15.06,
-        eccentricity: 0.0006,
-        inclinationDeg: 53.2,
-        raanDeg: (i * 36 + 10) % 360,
-        argPerigeeDeg: 60,
-        meanAnomalyDeg: (i * 72 + 15) % 360,
-      }),
-    );
+  // Interleave shell regimes smoothly so even small counts contain LEO, SSO, MEO and GEO.
+  for (let i = 0; list.length < total; i += 1) {
+    const slotKind = i % 5;
+    const idxStr = String(i + 1).padStart(3, "0");
+    if (slotKind === 0) {
+      const isWeather = i % 10 === 0;
+      const plane = (i * 7) % 12;
+      list.push(
+        makeElement({
+          noradId: `DEMO-91${idxStr}`,
+          name: isWeather ? `DEMO-METEO-${idxStr}` : `DEMO-SENTINEL-${idxStr}`,
+          satClass: isWeather ? "weather" : "earth-obs",
+          meanMotionRevPerDay: isWeather ? 14.22 : 14.58 + (i % 5) * 0.08,
+          eccentricity: 0.0004,
+          inclinationDeg: isWeather ? 98.7 : 97.4 + (i % 3) * 0.4,
+          raanDeg: (plane * 30 + ((i * 11) % 30)) % 360,
+          argPerigeeDeg: 90,
+          meanAnomalyDeg: (((i * 137.508) % 360) + 360) % 360,
+        }),
+      );
+    } else if (slotKind === 1) {
+      const plane = i % 6;
+      list.push(
+        makeElement({
+          noradId: `DEMO-92${idxStr}`,
+          name: `DEMO-NAV-${idxStr}`,
+          satClass: "navigation",
+          meanMotionRevPerDay: 2.0056,
+          eccentricity: 0.004,
+          inclinationDeg: 55.2 + (plane % 2) * 1.1,
+          raanDeg: (plane * 60 + ((i * 5) % 15)) % 360,
+          argPerigeeDeg: 45,
+          meanAnomalyDeg: (((i * 137.508 + plane * 25) % 360) + 360) % 360,
+        }),
+      );
+    } else if (slotKind === 2) {
+      list.push(
+        makeElement({
+          noradId: `DEMO-93${idxStr}`,
+          name: `DEMO-GEO-${idxStr}`,
+          satClass: "comms",
+          meanMotionRevPerDay: 1.0027,
+          eccentricity: 0.0004,
+          inclinationDeg: 0.4 + (i % 5) * 0.4,
+          raanDeg: (((i * 23) % 360) + 360) % 360,
+          argPerigeeDeg: 0,
+          meanAnomalyDeg: (((i * 137.508) % 360) + 360) % 360,
+        }),
+      );
+    } else if (slotKind === 3) {
+      const plane = i % 18;
+      list.push(
+        makeElement({
+          noradId: `DEMO-94${idxStr}`,
+          name: `DEMO-LINK-${idxStr}`,
+          satClass: "comms",
+          meanMotionRevPerDay: 15.06 + (i % 4) * 0.12,
+          eccentricity: 0.0006,
+          inclinationDeg: 53.2 + (i % 3) * 3.0,
+          raanDeg: (plane * 20) % 360,
+          argPerigeeDeg: 60,
+          meanAnomalyDeg: (((i * 137.508) % 360) + 360) % 360,
+        }),
+      );
+    } else {
+      list.push(
+        makeElement({
+          noradId: `DEMO-95${idxStr}`,
+          name: `DEMO-OBS-${idxStr}`,
+          satClass: "science",
+          meanMotionRevPerDay: 14.8 + (i % 5) * 0.15,
+          eccentricity: 0.0012,
+          inclinationDeg: 70.0 + (i % 4) * 5.0,
+          raanDeg: (((i * 41) % 360) + 360) % 360,
+          argPerigeeDeg: 115,
+          meanAnomalyDeg: (((i * 137.508) % 360) + 360) % 360,
+        }),
+      );
+    }
   }
 
   return list;
 }
 
-const DEMO_CATALOG = buildDemoSatellites();
+const DEMO_CATALOG = buildDemoSatellites(MAX_DEMO_SATELLITES);
 
-export function generateDemoSatellitesSnapshot(nowMs: number): SatellitesSnapshot {
+export function generateDemoSatellitesSnapshot(
+  nowMs: number,
+  requestedCount: number = DEMO_SATELLITE_COUNT,
+): SatellitesSnapshot {
+  const activeCount = Math.max(0, Math.min(DEMO_CATALOG.length, Math.round(requestedCount)));
   return {
     provider: "demo",
     freshness: "demo",
     observedAtMs: nowMs,
-    totalTracked: DEMO_CATALOG.length,
+    totalTracked: activeCount,
     staleReason: null,
-    satellites: [...DEMO_CATALOG],
+    satellites: DEMO_CATALOG.slice(0, activeCount),
   };
 }

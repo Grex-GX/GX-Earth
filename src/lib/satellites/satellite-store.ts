@@ -1,7 +1,8 @@
 import { propagateSatellite } from "./orbital-math";
 import type { PropagatedSatellite, SatelliteElement, SatellitesSnapshot } from "./types";
 
-const MAX_SATELLITE_CAPACITY = 256;
+const MAX_SATELLITE_CAPACITY = 512;
+const VELOCITY_STEP_MS = 2000;
 
 // Typed array buffer for real-time 60fps satellite orbital propagation outside React state.
 export class SatelliteBufferStore {
@@ -12,6 +13,9 @@ export class SatelliteBufferStore {
   public readonly posX: Float32Array;
   public readonly posY: Float32Array;
   public readonly posZ: Float32Array;
+  public readonly velX: Float32Array;
+  public readonly velY: Float32Array;
+  public readonly velZ: Float32Array;
   public readonly liveLat: Float32Array;
   public readonly liveLng: Float32Array;
   public readonly liveAltKm: Float32Array;
@@ -26,6 +30,9 @@ export class SatelliteBufferStore {
     this.posX = new Float32Array(maxCapacity);
     this.posY = new Float32Array(maxCapacity);
     this.posZ = new Float32Array(maxCapacity);
+    this.velX = new Float32Array(maxCapacity);
+    this.velY = new Float32Array(maxCapacity);
+    this.velZ = new Float32Array(maxCapacity);
     this.liveLat = new Float32Array(maxCapacity);
     this.liveLng = new Float32Array(maxCapacity);
     this.liveAltKm = new Float32Array(maxCapacity);
@@ -61,9 +68,23 @@ export class SatelliteBufferStore {
         continue;
       }
       const p = propagateSatellite(el, nowMs);
+      const pNext = propagateSatellite(el, nowMs + VELOCITY_STEP_MS);
+      const dx = pNext.localX - p.localX;
+      const dy = pNext.localY - p.localY;
+      const dz = pNext.localZ - p.localZ;
+      const len = Math.hypot(dx, dy, dz);
       this.posX[i] = p.localX;
       this.posY[i] = p.localY;
       this.posZ[i] = p.localZ;
+      if (len > 1e-7) {
+        this.velX[i] = dx / len;
+        this.velY[i] = dy / len;
+        this.velZ[i] = dz / len;
+      } else {
+        this.velX[i] = 0;
+        this.velY[i] = 1;
+        this.velZ[i] = 0;
+      }
       this.liveLat[i] = p.latDeg;
       this.liveLng[i] = p.lngDeg;
       this.liveAltKm[i] = p.altitudeKm;

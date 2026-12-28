@@ -11,6 +11,7 @@ import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
+import type { EarthLightingSettings } from "@/lib/settings/config-store";
 import { CameraRig } from "./CameraRig";
 import type { CameraFocusCommand } from "./CameraRig";
 import { HoloEarth } from "./HoloEarth";
@@ -30,6 +31,10 @@ export function EarthScene({
   launches,
   cablesEnabled,
   builtCables,
+  cityLightsVisible,
+  bordersVisible,
+  trajectoriesVisible,
+  lighting,
   selectedFlightIcao,
   selectedSatelliteId,
   selectedLaunchId,
@@ -55,6 +60,10 @@ export function EarthScene({
   launches: ReadonlyArray<RocketLaunchRecord>;
   cablesEnabled: boolean;
   builtCables: ReadonlyArray<BuiltCablePolylines>;
+  cityLightsVisible: boolean;
+  bordersVisible: boolean;
+  trajectoriesVisible: boolean;
+  lighting: EarthLightingSettings;
   selectedFlightIcao: string | null;
   selectedSatelliteId: string | null;
   selectedLaunchId: string | null;
@@ -116,6 +125,10 @@ export function EarthScene({
         launches={launches}
         cablesEnabled={cablesEnabled}
         builtCables={builtCables}
+        cityLightsVisible={cityLightsVisible}
+        bordersVisible={bordersVisible}
+        trajectoriesVisible={trajectoriesVisible}
+        lighting={lighting}
         gesture={gesture}
         selectedFlightIcao={selectedFlightIcao}
         selectedSatelliteId={selectedSatelliteId}

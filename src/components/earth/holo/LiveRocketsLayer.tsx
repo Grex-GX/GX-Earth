@@ -24,6 +24,7 @@ import { HOLO_BLUE, HOLO_CYAN } from "@/lib/earth-config";
 import { EARTH_OCCLUSION_RADIUS } from "@/lib/geo/coordinates";
 import {
   computeRocketFlightState,
+  computeRocketTangent,
   sampleLaunchTrajectory,
 } from "@/lib/rockets/trajectory";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
@@ -39,21 +40,39 @@ function isPerspectiveCamera(cam: Camera): cam is PerspectiveCamera {
   return "isPerspectiveCamera" in cam && cam.isPerspectiveCamera === true;
 }
 
-// Sharp holographic rocket nose/fin marker pointing radially outward (+Y).
+// Volumetric 3D low-poly rocket: 4-sided tapered booster + nose cone + radial fins, nose along +Y.
 function buildRocketGlyph(): BufferGeometry {
+  const tip = [0, 1.35, 0] as const;
+  const rTop = 0.24;
+  const rBot = 0.34;
+  const yMid = 0.35;
+  const yBot = -0.82;
   const vertices = new Float32Array([
-    0, 1.15, 0,
-    -0.36, -0.55, 0,
-    0.36, -0.55, 0,
-    -0.36, -0.35, 0,
-    -0.72, -0.9, 0,
-    -0.18, -0.62, 0,
-    0.36, -0.35, 0,
-    0.18, -0.62, 0,
-    0.72, -0.9, 0,
+    // Nose cone (4 facets)
+    ...tip, -rTop, yMid, rTop,   rTop, yMid, rTop,
+    ...tip,  rTop, yMid, rTop,   rTop, yMid, -rTop,
+    ...tip,  rTop, yMid, -rTop, -rTop, yMid, -rTop,
+    ...tip, -rTop, yMid, -rTop, -rTop, yMid, rTop,
+    // Body front (+Z)
+    -rTop, yMid, rTop,  -rBot, yBot, rBot,   rBot, yBot, rBot,
+    -rTop, yMid, rTop,   rBot, yBot, rBot,   rTop, yMid, rTop,
+    // Body right (+X)
+     rTop, yMid, rTop,   rBot, yBot, rBot,   rBot, yBot, -rBot,
+     rTop, yMid, rTop,   rBot, yBot, -rBot,  rTop, yMid, -rTop,
+    // Body back (-Z)
+     rTop, yMid, -rTop,  rBot, yBot, -rBot, -rBot, yBot, -rBot,
+     rTop, yMid, -rTop, -rBot, yBot, -rBot, -rTop, yMid, -rTop,
+    // Body left (-X)
+    -rTop, yMid, -rTop, -rBot, yBot, -rBot, -rBot, yBot, rBot,
+    -rTop, yMid, -rTop, -rBot, yBot, rBot,  -rTop, yMid, rTop,
+    // Fins (left, right, dorsal)
+    -rBot, -0.32, 0,  -0.78, -0.96, 0,  -0.18, -0.82, 0,
+     rBot, -0.32, 0,   0.18, -0.82, 0,   0.78, -0.96, 0,
+     0, -0.32, rBot,   0, -0.96, 0.78,   0, -0.82, 0.18,
   ]);
   const geo = new BufferGeometry();
   geo.setAttribute("position", new BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -62,9 +81,13 @@ const rocketVertex = `
   attribute float aActive;
   varying float vSelected;
   varying float vActive;
+  varying float vShade;
   void main() {
     vSelected = aSelected;
     vActive = aActive;
+    vec3 facetWorld = normalize(mat3(instanceMatrix) * normal);
+    vec3 facetView = normalize(normalMatrix * facetWorld);
+    vShade = 0.65 + 0.35 * max(0.0, dot(facetView, normalize(vec3(0.4, 0.6, 0.7))));
     vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
   }
@@ -78,11 +101,12 @@ const rocketFragment = `
   uniform float uTime;
   varying float vSelected;
   varying float vActive;
+  varying float vShade;
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float pulse = 0.86 + 0.14 * sin(uTime * 5.5);
-    vec3 baseCol = mix(uCyan, uActive, vActive);
+    vec3 baseCol = mix(uCyan, uActive, vActive) * vShade;
     vec3 col = mix(baseCol, vec3(1.0, 0.98, 0.92) * pulse, vSelected);
     float alpha = mix(0.88, 1.0, max(vSelected, vActive)) * reveal * (0.55 + 0.45 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
@@ -108,13 +132,15 @@ const arcFragment = `
   uniform vec3 uActive;
   uniform float uDetail;
   uniform float uTone;
+  uniform float uTrajectoryOpacity;
   varying float vAlpha;
   varying float vHighlight;
   void main() {
+    if (uTrajectoryOpacity <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
     vec3 baseCol = mix(uBlue, uCyan, vAlpha);
     vec3 col = mix(baseCol, uActive, vHighlight);
-    float alpha = vAlpha * reveal * mix(0.42, 0.92, vHighlight) * (0.45 + 0.55 * uTone);
+    float alpha = vAlpha * reveal * mix(0.42, 0.92, vHighlight) * (0.45 + 0.55 * uTone) * uTrajectoryOpacity;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -230,6 +256,7 @@ export function LiveRocketsLayer({
       uActive: colorUniform("#fbbf24"),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
+      uTrajectoryOpacity: shared.uTrajectoryOpacity,
     }),
     [shared],
   );
@@ -378,7 +405,13 @@ export function LiveRocketsLayer({
       const pt = flight.localPosition;
       nextPositions.push(pt);
 
-      scratchUp.set(pt[0], pt[1], pt[2]).normalize();
+      // Orient rocket nose (+Y) along real 3D gravity-turn tangent (vertical at pad, pitching downrange).
+      const tangent = flight.isInFlight ? computeRocketTangent(launch, flight.progress) : null;
+      if (tangent === null) {
+        scratchUp.set(pt[0], pt[1], pt[2]).normalize();
+      } else {
+        scratchUp.set(tangent[0], tangent[1], tangent[2]).normalize();
+      }
       const refAxis = Math.abs(scratchUp.y) < 0.92 ? scratchWorldUp : scratchAltUp;
       scratchRight.crossVectors(refAxis, scratchUp).normalize();
       scratchFwd.crossVectors(scratchUp, scratchRight).normalize();

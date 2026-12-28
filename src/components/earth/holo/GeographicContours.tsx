@@ -37,6 +37,8 @@ function Contour({
       uColor: colorUniform(border ? HOLO_BORDER : HOLO_CYAN),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
+      uBorderOpacity: shared.uBorderOpacity,
+      uSceneBrightness: shared.uSceneBrightness,
       uBorder: { value: border ? 1 : 0 },
       uGlow: { value: glow },
     }),
@@ -66,10 +68,12 @@ function Contour({
 export function GeographicContours({
   compact,
   shared,
+  bordersVisible = true,
   onLoaded,
 }: {
   compact: boolean;
   shared: SharedUniforms;
+  bordersVisible?: boolean;
   onLoaded: () => void;
 }): ReactElement | null {
   const [lines, setLines] = useState<GeographicLines | null>(null);
@@ -115,10 +119,12 @@ export function GeographicContours({
           scale={1.0015}
         />
       )}
-      <Contour positions={lines.borders} border shared={shared} />
-      {compact ? null : (
-        <Contour positions={lines.borders} border shared={shared} glow={0.11} scale={1.0015} />
-      )}
+      <group visible={bordersVisible}>
+        <Contour positions={lines.borders} border shared={shared} />
+        {compact ? null : (
+          <Contour positions={lines.borders} border shared={shared} glow={0.11} scale={1.0015} />
+        )}
+      </group>
     </group>
   );
 }

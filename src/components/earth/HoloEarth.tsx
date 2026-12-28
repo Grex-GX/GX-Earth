@@ -40,6 +40,7 @@ import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
+import type { EarthLightingSettings } from "@/lib/settings/config-store";
 import type { QualityTier } from "./useQualityTier";
 
 const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180);
@@ -77,6 +78,10 @@ export function HoloEarth({
   launches,
   cablesEnabled,
   builtCables,
+  cityLightsVisible,
+  bordersVisible,
+  trajectoriesVisible,
+  lighting,
   gesture,
   selectedFlightIcao,
   selectedSatelliteId,
@@ -104,6 +109,10 @@ export function HoloEarth({
   launches: ReadonlyArray<RocketLaunchRecord>;
   cablesEnabled: boolean;
   builtCables: ReadonlyArray<BuiltCablePolylines>;
+  cityLightsVisible: boolean;
+  bordersVisible: boolean;
+  trajectoriesVisible: boolean;
+  lighting: EarthLightingSettings;
   gesture: GestureInput;
   selectedFlightIcao: string | null;
   selectedSatelliteId: string | null;
@@ -190,6 +199,12 @@ export function HoloEarth({
     shared.uScanY.value = Math.sin(shared.uTime.value * SCAN_SPEED) * 1.05;
     shared.uScale.value = (state.size.height * state.viewport.dpr) / (2 * HALF_FOV_TAN);
     shared.uTone.value = surfaceToneForViewport(viewportKind(state.size.width, state.size.height));
+    shared.uCityIntensity.value = lighting.cityIntensity;
+    shared.uCityOpacity.value = cityLightsVisible ? lighting.cityOpacity : 0;
+    shared.uBorderOpacity.value = bordersVisible ? lighting.borderOpacity : 0;
+    shared.uAtmosphereGlow.value = lighting.atmosphereGlow;
+    shared.uTrajectoryOpacity.value = trajectoriesVisible ? lighting.trajectoryOpacity : 0;
+    shared.uSceneBrightness.value = lighting.sceneBrightness;
     if (root.current !== null) {
       syncSharedUniforms(root.current, shared);
     }
@@ -224,9 +239,15 @@ export function HoloEarth({
         <GeographicContours
           shared={shared}
           compact={tier.segments < 90}
+          bordersVisible={bordersVisible}
           onLoaded={handleContoursLoaded}
         />
-        <CityLights shared={shared} compact={tier.segments < 90} onLoaded={handleCitiesLoaded} />
+        <CityLights
+          shared={shared}
+          compact={tier.segments < 90}
+          visible={cityLightsVisible}
+          onLoaded={handleCitiesLoaded}
+        />
         <HoloShells shared={shared} segments={tier.segments} geodesic={false} />
         <GridLines shared={shared} fine={extras} />
         {mask === null ? null : (

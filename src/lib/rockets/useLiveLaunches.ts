@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import type { DataMode } from "@/lib/data-mode";
-import { generateDemoLaunchesSnapshot } from "./demo-launches";
+import { DEMO_LAUNCH_COUNT, generateDemoLaunchesSnapshot } from "./demo-launches";
 import { decodeLaunchesPayload } from "./server-gateway";
 import type { LaunchFeedProvider, LaunchesSnapshot, RocketLaunchRecord } from "./types";
 
@@ -40,8 +40,9 @@ export function useLiveLaunches(params: {
   enabled: boolean;
   dataMode: DataMode;
   isOnline: boolean;
+  demoCount?: number;
 }): LiveLaunchesController {
-  const { enabled, dataMode, isOnline } = params;
+  const { enabled, dataMode, isOnline, demoCount = DEMO_LAUNCH_COUNT } = params;
   const isRealMode = dataMode === "real";
 
   const query = useQuery<LaunchesSnapshot>({
@@ -57,8 +58,8 @@ export function useLiveLaunches(params: {
     if (!enabled || isRealMode) {
       return null;
     }
-    return generateDemoLaunchesSnapshot(Date.now());
-  }, [enabled, isRealMode]);
+    return generateDemoLaunchesSnapshot(Date.now(), demoCount);
+  }, [enabled, isRealMode, demoCount]);
 
   if (!isRealMode) {
     return {

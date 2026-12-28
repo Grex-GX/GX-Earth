@@ -10,7 +10,9 @@ import type { LiveFlightsController } from "@/lib/flights/useLiveFlights";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { LiveLaunchesController } from "@/lib/rockets/useLiveLaunches";
 import type { LiveSatellitesController } from "@/lib/satellites/useLiveSatellites";
+import type { AppSettingsController } from "@/lib/settings/config-store";
 import { CableEntityCard } from "./CableEntityCard";
+import { ConfigDrawer } from "./ConfigDrawer";
 import { FlightEntityCard } from "./FlightEntityCard";
 import { LayersDrawer } from "./LayersDrawer";
 import { Logo } from "./Logo";
@@ -38,7 +40,7 @@ function isTypingElement(target: EventTarget | null): boolean {
 export function ExplorationOverlay({
   onExit,
   gesture,
-  dataMode,
+  settingsController,
   onChangeDataMode,
   flights,
   onToggleFlights,
@@ -56,13 +58,14 @@ export function ExplorationOverlay({
   followingEntity,
   reticleLabel,
   onFocusEntity,
+  onFocusGeoPoint,
   onToggleFollowEntity,
   onCloseEntity,
   isOnline = true,
 }: {
   onExit: () => void;
   gesture: GestureInput;
-  dataMode: DataMode;
+  settingsController: AppSettingsController;
   onChangeDataMode: (mode: DataMode) => void;
   flights: LiveFlightsController;
   onToggleFlights: () => void;
@@ -80,12 +83,16 @@ export function ExplorationOverlay({
   followingEntity: boolean;
   reticleLabel: string | null;
   onFocusEntity: () => void;
+  onFocusGeoPoint: (lat: number, lng: number, distance?: number) => void;
   onToggleFollowEntity: () => void;
   onCloseEntity: () => void;
   isOnline?: boolean;
 }): ReactElement {
   const [layersOpen, setLayersOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
   const [gestureOpen, setGestureOpen] = useState(false);
+  const dataMode = settingsController.settings.dataMode;
+  const trajectoriesVisible = settingsController.settings.layers.trajectories;
   const hasSelectedEntity =
     selectedFlightIcao !== null ||
     selectedSatelliteId !== null ||
@@ -93,17 +100,36 @@ export function ExplorationOverlay({
     selectedCableId !== null;
 
   const handleToggleLayers = useCallback((): void => {
-    setLayersOpen((prev) => !prev);
+    setLayersOpen((prev) => {
+      if (!prev) {
+        setConfigOpen(false);
+      }
+      return !prev;
+    });
   }, []);
+
+  const handleToggleConfig = useCallback((): void => {
+    setConfigOpen((prev) => {
+      if (!prev) {
+        setLayersOpen(false);
+      }
+      return !prev;
+    });
+  }, []);
+
+  const handleToggleTrajectories = useCallback((): void => {
+    settingsController.toggleLayer("trajectories");
+  }, [settingsController]);
 
   const handleGestureOpenChange = useCallback((open: boolean): void => {
     setGestureOpen(open);
     if (open) {
       setLayersOpen(false);
+      setConfigOpen(false);
     }
   }, []);
 
-  // Desktop keyboard shortcuts: L (Layers), F (Focus), Shift+F (Follow), Esc (close Layers).
+  // Desktop keyboard shortcuts: L (Layers), C (Config), F (Focus), Shift+F (Follow), Esc (close drawer).
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTypingElement(event.target)) {
@@ -112,7 +138,14 @@ export function ExplorationOverlay({
       const key = event.key.toLowerCase();
       if (key === "l") {
         event.preventDefault();
+        setConfigOpen(false);
         setLayersOpen((prev) => !prev);
+        return;
+      }
+      if (key === "c") {
+        event.preventDefault();
+        setLayersOpen(false);
+        setConfigOpen((prev) => !prev);
         return;
       }
       if (key === "f" && hasSelectedEntity) {
@@ -124,18 +157,19 @@ export function ExplorationOverlay({
         onFocusEntity();
         return;
       }
-      if (key === "escape" && !hasSelectedEntity && layersOpen) {
+      if (key === "escape" && !hasSelectedEntity && (layersOpen || configOpen)) {
         event.preventDefault();
         setLayersOpen(false);
+        setConfigOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [hasSelectedEntity, layersOpen, onFocusEntity, onToggleFollowEntity]);
+  }, [hasSelectedEntity, layersOpen, configOpen, onFocusEntity, onToggleFollowEntity]);
 
-  const showLandscapeCard = hasSelectedEntity && !layersOpen;
+  const showLandscapeCard = hasSelectedEntity && !layersOpen && !configOpen;
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.25rem))] pt-[max(1rem,env(safe-area-inset-top))] duration-700 animate-in fade-in desktop:block desktop:p-0 landscape-phone:block landscape-phone:p-0">
@@ -157,6 +191,7 @@ export function ExplorationOverlay({
             onToggleOpen={handleToggleLayers}
             dataMode={dataMode}
             onChangeDataMode={onChangeDataMode}
+            demoSettings={settingsController.settings.demo}
             flights={flights}
             onToggleFlights={onToggleFlights}
             satellites={satellites}
@@ -240,6 +275,8 @@ export function ExplorationOverlay({
               flights={flights}
               following={followingEntity}
               compactBar={false}
+              trajectoriesVisible={trajectoriesVisible}
+              onToggleTrajectories={handleToggleTrajectories}
               onFocus={onFocusEntity}
               onToggleFollow={onToggleFollowEntity}
               onClose={onCloseEntity}
@@ -281,6 +318,8 @@ export function ExplorationOverlay({
               selectedId={selectedSatelliteId}
               satellites={satellites}
               following={followingEntity}
+              trajectoriesVisible={trajectoriesVisible}
+              onToggleTrajectories={handleToggleTrajectories}
               onFocus={onFocusEntity}
               onToggleFollow={onToggleFollowEntity}
               onClose={onCloseEntity}
@@ -319,7 +358,9 @@ export function ExplorationOverlay({
             selectedId={selectedLaunchId}
             launches={launches}
             following={followingEntity}
-            onFocus={onFocusEntity}
+            onFocusPad={(lat, lng) => {
+              onFocusGeoPoint(lat, lng, 1.8);
+            }}
             onToggleFollow={onToggleFollowEntity}
             onClose={onCloseEntity}
           />
@@ -331,7 +372,10 @@ export function ExplorationOverlay({
           <CableEntityCard
             selectedId={selectedCableId}
             cables={cables}
-            onFocus={onFocusEntity}
+            onFocusCorridor={onFocusEntity}
+            onFocusStation={(lat, lng) => {
+              onFocusGeoPoint(lat, lng, 1.85);
+            }}
             onClose={onCloseEntity}
           />
         </div>
@@ -347,12 +391,13 @@ export function ExplorationOverlay({
           <ArrowLeft className="size-3.5 text-hud" />
           Exit
         </button>
-        <div className="hidden desktop:block landscape-phone:block">
+        <div className="hidden desktop:flex desktop:items-center desktop:gap-2.5 landscape-phone:block">
           <LayersDrawer
             open={layersOpen}
             onToggleOpen={handleToggleLayers}
             dataMode={dataMode}
             onChangeDataMode={onChangeDataMode}
+            demoSettings={settingsController.settings.demo}
             flights={flights}
             onToggleFlights={onToggleFlights}
             satellites={satellites}
@@ -363,6 +408,14 @@ export function ExplorationOverlay({
             onToggleCables={onToggleCables}
             direction="up"
           />
+          <div className="hidden desktop:block">
+            <ConfigDrawer
+              open={configOpen}
+              onToggleOpen={handleToggleConfig}
+              controller={settingsController}
+              direction="up"
+            />
+          </div>
         </div>
         {isOnline ? null : (
           <div className="hidden desktop:block landscape-phone:block">

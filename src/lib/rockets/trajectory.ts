@@ -156,3 +156,20 @@ export function sampleLaunchTrajectory(
   }
   return pts;
 }
+
+// Unit 3D ascent tangent vector along the gravity turn (vertical at liftoff, pitching downrange).
+export function computeRocketTangent(launch: RocketLaunchRecord, progress: number): Vec3Tuple {
+  const t0 = Math.max(0, Math.min(0.985, progress));
+  const t1 = Math.min(1, t0 + 0.015);
+  const p0 = evaluateLaunchPoint(launch, t0).localPosition;
+  const p1 = evaluateLaunchPoint(launch, t1).localPosition;
+  const dx = p1[0] - p0[0];
+  const dy = p1[1] - p0[1];
+  const dz = p1[2] - p0[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len <= 1e-6) {
+    const r = Math.hypot(p0[0], p0[1], p0[2]) || 1;
+    return [p0[0] / r, p0[1] / r, p0[2] / r];
+  }
+  return [dx / len, dy / len, dz / len];
+}

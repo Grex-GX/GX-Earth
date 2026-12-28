@@ -26,14 +26,14 @@ export function RocketEntityCard({
   selectedId,
   launches,
   following,
-  onFocus,
+  onFocusPad,
   onToggleFollow,
   onClose,
 }: {
   selectedId: string;
   launches: LiveLaunchesController;
   following: boolean;
-  onFocus: () => void;
+  onFocusPad: (lat: number, lng: number) => void;
   onToggleFollow: () => void;
   onClose: () => void;
 }): ReactElement | null {
@@ -141,9 +141,37 @@ export function RocketEntityCard({
         </div>
       </div>
 
+      {/* Ascent stage progress bar */}
+      <div className="mt-2.5">
+        <div className="flex items-center justify-between font-mono text-[0.5rem] tracking-wider text-muted-foreground">
+          <span>PAD</span>
+          <span>MAX-Q</span>
+          <span>MECO</span>
+          <span>SECO</span>
+        </div>
+        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-space/70">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-hud via-electric to-amber-300 transition-[width] duration-700"
+            style={{ width: `${String(Math.round(Math.max(0, Math.min(1, flight.progress)) * 100))}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <p
+          translate="no"
+          className="notranslate truncate font-mono text-[0.56rem] tracking-wider text-muted-foreground/80"
+        >
+          {`${launch.agency} · Az ${String(Math.round(launch.azimuthDeg))}°`}
+        </p>
+        <span translate="no" className="notranslate shrink-0 font-mono text-[0.56rem] text-hud">
+          {`${flight.velocityKmS.toFixed(2)} km/s`}
+        </span>
+      </div>
+
       <p
         translate="no"
-        className="notranslate mt-2.5 truncate font-mono text-[0.58rem] tracking-wider text-muted-foreground/80"
+        className="notranslate mt-1 truncate font-mono text-[0.56rem] tracking-wider text-muted-foreground/75"
       >
         {formatCoordinates(flight.latDeg, flight.lngDeg)}
       </p>
@@ -151,11 +179,13 @@ export function RocketEntityCard({
       <div className="mt-3 flex items-center gap-2">
         <button
           type="button"
-          onClick={onFocus}
+          onClick={() => {
+            onFocusPad(launch.padLat, launch.padLng);
+          }}
           className="hud-label touch-manipulation flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full border border-hud/35 bg-hud/8 px-3 text-[0.58rem] text-foreground transition-colors hover:border-hud/70 hover:bg-hud/16 hover:text-hud"
         >
           <Crosshair className="size-3 text-hud" />
-          Focus
+          Focus Pad
         </button>
         <button
           type="button"
@@ -168,7 +198,7 @@ export function RocketEntityCard({
           }`}
         >
           <Navigation className="size-3 text-hud" />
-          {following ? "Following" : "Follow"}
+          {following ? "Tracking" : "Track Ascent"}
         </button>
       </div>
     </aside>

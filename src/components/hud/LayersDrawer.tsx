@@ -6,6 +6,7 @@ import type { DataMode } from "@/lib/data-mode";
 import type { LiveFlightsController } from "@/lib/flights/useLiveFlights";
 import type { LiveLaunchesController } from "@/lib/rockets/useLiveLaunches";
 import type { LiveSatellitesController } from "@/lib/satellites/useLiveSatellites";
+import type { DemoSimulationSettings } from "@/lib/settings/config-store";
 
 type StatusPresentation = {
   label: string;
@@ -13,45 +14,70 @@ type StatusPresentation = {
   textClass: string;
 };
 
-function statusMeta(flights: LiveFlightsController): StatusPresentation {
-  if (flights.status === "demo") {
+function statusMeta(
+  dataMode: DataMode,
+  flights: LiveFlightsController,
+  satellites: LiveSatellitesController,
+  launches: LiveLaunchesController,
+): StatusPresentation {
+  const anyEnabled = flights.enabled || satellites.enabled || launches.enabled;
+  if (!anyEnabled) {
+    return {
+      label: dataMode === "demo" ? "DEMO · STANDBY" : "STANDBY",
+      dotClass: "bg-muted-foreground/45",
+      textClass: "text-muted-foreground",
+    };
+  }
+  if (dataMode === "demo") {
     return {
       label: "DEMO · SIMULATED",
       dotClass: "bg-amber-300",
       textClass: "text-amber-200/95",
     };
   }
-  if (flights.status === "live") {
-    const provider = flights.provider === "adsb-lol" ? "ADSB.LOL" : "OPENSKY";
-    const scope = flights.coverage === "regional" ? "REGIONAL" : "GLOBAL";
+  const activeStatuses = new Set([
+    flights.enabled ? flights.status : null,
+    satellites.enabled ? satellites.status : null,
+    launches.enabled ? launches.status : null,
+  ]);
+  if (activeStatuses.has("live")) {
+    if (flights.enabled && flights.status === "live") {
+      const provider = flights.provider === "adsb-lol" ? "ADSB.LOL" : "OPENSKY";
+      const scope = flights.coverage === "regional" ? "REGIONAL" : "GLOBAL";
+      return {
+        label: `LIVE · ${provider} ${scope}`,
+        dotClass: "bg-online",
+        textClass: "text-online",
+      };
+    }
     return {
-      label: `LIVE · ${provider} ${scope}`,
+      label: "LIVE TELEMETRY",
       dotClass: "bg-online",
       textClass: "text-online",
     };
   }
-  if (flights.status === "stale") {
+  if (activeStatuses.has("stale")) {
     return {
       label: "CACHED · STALE",
       dotClass: "bg-amber-400",
       textClass: "text-amber-300/90",
     };
   }
-  if (flights.status === "loading") {
+  if (activeStatuses.has("loading")) {
     return {
       label: "CONNECTING",
       dotClass: "bg-electric animate-pulse motion-reduce:animate-none",
       textClass: "text-hud",
     };
   }
-  if (flights.status === "offline") {
+  if (activeStatuses.has("offline")) {
     return {
       label: "OFFLINE",
       dotClass: "border border-muted-foreground/60 bg-transparent",
       textClass: "text-muted-foreground",
     };
   }
-  if (flights.status === "error") {
+  if (activeStatuses.has("error")) {
     return {
       label: "FEED UNAVAILABLE",
       dotClass: "bg-amber-400",
@@ -70,6 +96,7 @@ export function LayersDrawer({
   onToggleOpen,
   dataMode,
   onChangeDataMode,
+  demoSettings,
   flights,
   onToggleFlights,
   satellites,
@@ -84,6 +111,7 @@ export function LayersDrawer({
   onToggleOpen: () => void;
   dataMode: DataMode;
   onChangeDataMode: (mode: DataMode) => void;
+  demoSettings: DemoSimulationSettings;
   flights: LiveFlightsController;
   onToggleFlights: () => void;
   satellites: LiveSatellitesController;
@@ -94,7 +122,7 @@ export function LayersDrawer({
   onToggleCables: () => void;
   direction?: "up" | "down";
 }): ReactElement {
-  const meta = statusMeta(flights);
+  const meta = statusMeta(dataMode, flights, satellites, launches);
   const activeCount =
     (flights.enabled ? 1 : 0) +
     (satellites.enabled ? 1 : 0) +
@@ -211,7 +239,7 @@ export function LayersDrawer({
                         ? "Fetching live traffic…"
                         : "Awaiting live snapshot"
                     : dataMode === "demo"
-                      ? "180 simulated global flights"
+                      ? `${demoSettings.aircraftCount.toLocaleString("en-US")} simulated global flights`
                       : "Real-time ADS-B traffic"}
                 </span>
               </span>
@@ -257,7 +285,7 @@ export function LayersDrawer({
                           ? "Offline · no cached ephemeris"
                           : "Awaiting orbital catalog"
                     : dataMode === "demo"
-                      ? "60 simulated LEO/MEO/GEO orbits"
+                      ? `${demoSettings.satelliteCount.toLocaleString("en-US")} simulated LEO/MEO/GEO orbits`
                       : "CelesTrak orbital tracking"}
                 </span>
               </span>
@@ -301,7 +329,7 @@ export function LayersDrawer({
                         ? "Fetching Launch Library 2…"
                         : "Awaiting launch schedule"
                     : dataMode === "demo"
-                      ? "10 simulated ascent trajectories"
+                      ? `${String(demoSettings.rocketCount)} simulated ascent trajectories`
                       : "Global launch trajectories"}
                 </span>
               </span>

@@ -42,33 +42,39 @@ function isBufferAttr(
   return attr !== undefined && "isBufferAttribute" in attr && attr.isBufferAttribute === true;
 }
 
-// Holographic diamond-wing satellite glyph (distinct from aircraft chevron).
+// Volumetric 3D satellite bus prism + dual solar array wings aligned with orbital velocity (+Y).
 function buildSatelliteGlyph(): BufferGeometry {
+  const b = 0.34;
+  const z0 = -0.24;
+  const z1 = 0.24;
   const vertices = new Float32Array([
-    // Central diamond core
-    0, 0.72, 0,
-    -0.42, 0, 0,
-    0, -0.72, 0,
-    0, 0.72, 0,
-    0, -0.72, 0,
-    0.42, 0, 0,
-    // Left solar array wing
-    -0.55, 0.22, 0,
-    -1.25, 0.22, 0,
-    -1.25, -0.22, 0,
-    -0.55, 0.22, 0,
-    -1.25, -0.22, 0,
-    -0.55, -0.22, 0,
+    // Top face (+Z)
+    -b, b, z1,  -b, -b, z1,  b, -b, z1,
+    -b, b, z1,   b, -b, z1,  b, b, z1,
+    // Bottom face (-Z)
+    -b, b, z0,   b, -b, z0, -b, -b, z0,
+    -b, b, z0,   b, b, z0,   b, -b, z0,
+    // Front (+Y)
+    -b, b, z1,   b, b, z1,   b, b, z0,
+    -b, b, z1,   b, b, z0,  -b, b, z0,
+    // Back (-Y)
+    -b, -b, z1, -b, -b, z0,  b, -b, z0,
+    -b, -b, z1,  b, -b, z0,  b, -b, z1,
+    // Left (+X/-X sides)
+    -b, b, z1,  -b, b, z0,  -b, -b, z0,
+    -b, b, z1,  -b, -b, z0, -b, -b, z1,
+    b, b, z1,    b, -b, z0,  b, b, z0,
+    b, b, z1,    b, -b, z1,  b, -b, z0,
+    // Left solar array wing (double-sided thickness via subtle ridge)
+    -0.46, 0.24, 0.04,  -1.36, 0.24, -0.02,  -1.36, -0.24, -0.02,
+    -0.46, 0.24, 0.04,  -1.36, -0.24, -0.02, -0.46, -0.24, 0.04,
     // Right solar array wing
-    0.55, 0.22, 0,
-    1.25, -0.22, 0,
-    1.25, 0.22, 0,
-    0.55, 0.22, 0,
-    0.55, -0.22, 0,
-    1.25, -0.22, 0,
+    0.46, 0.24, 0.04,    1.36, -0.24, -0.02,  1.36, 0.24, -0.02,
+    0.46, 0.24, 0.04,    0.46, -0.24, 0.04,   1.36, -0.24, -0.02,
   ]);
   const geo = new BufferGeometry();
   geo.setAttribute("position", new BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -87,8 +93,12 @@ function buildOrbitGeometry(): BufferGeometry {
 const satVertex = `
   attribute float aSelected;
   varying float vSelected;
+  varying float vShade;
   void main() {
     vSelected = aSelected;
+    vec3 facetWorld = normalize(mat3(instanceMatrix) * normal);
+    vec3 facetView = normalize(normalMatrix * facetWorld);
+    vShade = 0.68 + 0.32 * max(0.0, dot(facetView, normalize(vec3(0.4, 0.6, 0.7))));
     vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
   }
@@ -100,11 +110,12 @@ const satFragment = `
   uniform float uTone;
   uniform float uTime;
   varying float vSelected;
+  varying float vShade;
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
     float pulse = 0.88 + 0.12 * sin(uTime * 4.0);
-    vec3 col = mix(uAccent, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
+    vec3 col = mix(uAccent * vShade, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
     float alpha = mix(0.86, 1.0, vSelected) * reveal * (0.55 + 0.45 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
@@ -125,11 +136,13 @@ const orbitFragment = `
   uniform vec3 uBlue;
   uniform float uDetail;
   uniform float uTone;
+  uniform float uTrajectoryOpacity;
   varying float vAlpha;
   void main() {
+    if (uTrajectoryOpacity <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
     vec3 col = mix(uBlue, uCyan, vAlpha);
-    float alpha = vAlpha * reveal * 0.65 * (0.45 + 0.55 * uTone);
+    float alpha = vAlpha * reveal * 0.65 * (0.45 + 0.55 * uTone) * uTrajectoryOpacity;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -255,6 +268,7 @@ export function LiveSatellitesLayer({
       uBlue: colorUniform(HOLO_BLUE),
       uDetail: shared.uDetail,
       uTone: shared.uTone,
+      uTrajectoryOpacity: shared.uTrajectoryOpacity,
     }),
     [shared],
   );
@@ -358,8 +372,18 @@ export function LiveSatellitesLayer({
       const py = store.posY[i] ?? 0;
       const pz = store.posZ[i] ?? 0;
       scratchUp.set(px, py, pz).normalize();
-      const refAxis = Math.abs(scratchUp.y) < 0.92 ? scratchWorldUp : scratchAltUp;
-      scratchRight.crossVectors(refAxis, scratchUp).normalize();
+      // Align forward axis (+Y) along true orbital velocity tangent; solar wings span perpendicular.
+      scratchFwd.set(store.velX[i] ?? 0, store.velY[i] ?? 1, store.velZ[i] ?? 0);
+      if (scratchFwd.lengthSq() < 1e-6) {
+        const fallbackAxis = Math.abs(scratchUp.y) < 0.92 ? scratchWorldUp : scratchAltUp;
+        scratchRight.crossVectors(fallbackAxis, scratchUp).normalize();
+      } else {
+        scratchRight.crossVectors(scratchFwd, scratchUp);
+        if (scratchRight.lengthSq() < 1e-6) {
+          scratchRight.crossVectors(scratchAltUp, scratchUp);
+        }
+        scratchRight.normalize();
+      }
       scratchFwd.crossVectors(scratchUp, scratchRight).normalize();
 
       const isSel = i === selectedIndex;

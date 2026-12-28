@@ -2,6 +2,7 @@ import { DEG_TO_RAD, RAD_TO_DEG } from "@/lib/geo/coordinates";
 import type { AircraftCategory, AircraftTelemetry, FlightsSnapshot } from "./types";
 
 export const DEMO_AIRCRAFT_COUNT = 180;
+export const MAX_DEMO_AIRCRAFT = 1000;
 
 type AirportNode = {
   code: string;
@@ -200,12 +201,16 @@ function buildDemoFleet(count: number): ReadonlyArray<RouteLeg> {
 }
 
 const EARTH_RADIUS_M = 6_371_000;
-const DEMO_FLEET = buildDemoFleet(DEMO_AIRCRAFT_COUNT);
+const DEMO_FLEET = buildDemoFleet(MAX_DEMO_AIRCRAFT);
 
-export function generateDemoFlightsSnapshot(nowMs: number): FlightsSnapshot {
+export function generateDemoFlightsSnapshot(
+  nowMs: number,
+  requestedCount: number = DEMO_AIRCRAFT_COUNT,
+): FlightsSnapshot {
+  const activeCount = Math.max(0, Math.min(DEMO_FLEET.length, Math.round(requestedCount)));
   const flights: Array<AircraftTelemetry> = [];
 
-  for (let i = 0; i < DEMO_FLEET.length; i += 1) {
+  for (let i = 0; i < activeCount; i += 1) {
     const leg = DEMO_FLEET[i];
     if (leg === undefined) {
       continue;

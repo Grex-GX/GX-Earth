@@ -17,10 +17,12 @@ const EARTH_CITIES_URL = "/earth/earth-cities.bin";
 export function CityLights({
   shared,
   compact,
+  visible = true,
   onLoaded,
 }: {
   shared: SharedUniforms;
   compact: boolean;
+  visible?: boolean;
   onLoaded: () => void;
 }): ReactElement | null {
   const [cities, setCities] = useState<CityLightData | null>(null);
@@ -66,6 +68,9 @@ export function CityLights({
       uDetail: shared.uDetail,
       uScale: shared.uScale,
       uTone: shared.uTone,
+      uCityIntensity: shared.uCityIntensity,
+      uCityOpacity: shared.uCityOpacity,
+      uSceneBrightness: shared.uSceneBrightness,
       uColor: colorUniform(HOLO_CYAN),
       uBlue: colorUniform("#8FEAFF"),
     }),
@@ -82,7 +87,7 @@ export function CityLights({
     return null;
   }
   return (
-    <>
+    <group visible={visible}>
       <MetropolitanGlow cities={cities} compact={compact} shared={shared} />
       <points geometry={geometry} renderOrder={5} frustumCulled={false}>
         <shaderMaterial
@@ -94,6 +99,6 @@ export function CityLights({
           blending={AdditiveBlending}
         />
       </points>
-    </>
+    </group>
   );
 }

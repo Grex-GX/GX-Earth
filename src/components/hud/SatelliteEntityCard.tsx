@@ -10,6 +10,8 @@ export function SatelliteEntityCard({
   selectedId,
   satellites,
   following,
+  trajectoriesVisible,
+  onToggleTrajectories,
   onFocus,
   onToggleFollow,
   onClose,
@@ -17,6 +19,8 @@ export function SatelliteEntityCard({
   selectedId: string;
   satellites: LiveSatellitesController;
   following: boolean;
+  trajectoriesVisible?: boolean;
+  onToggleTrajectories?: () => void;
   onFocus: () => void;
   onToggleFollow: () => void;
   onClose: () => void;
@@ -125,12 +129,33 @@ export function SatelliteEntityCard({
         </div>
       </div>
 
-      <p
-        translate="no"
-        className="notranslate mt-2.5 truncate font-mono text-[0.58rem] tracking-wider text-muted-foreground/80"
-      >
-        {formatCoordinates(view.latDeg, view.lngDeg)}
-      </p>
+      <div className="mt-2.5 flex items-center justify-between gap-2">
+        <p
+          translate="no"
+          className="notranslate truncate font-mono text-[0.58rem] tracking-wider text-muted-foreground/80"
+        >
+          {formatCoordinates(view.latDeg, view.lngDeg)}
+        </p>
+        <span translate="no" className="notranslate shrink-0 font-mono text-[0.52rem] text-muted-foreground">
+          {`e=${view.element.eccentricity.toFixed(4)} · Ω=${view.element.raanDeg.toFixed(1)}°`}
+        </span>
+      </div>
+
+      {onToggleTrajectories === undefined ? null : (
+        <div className="mt-2 flex items-center justify-between rounded-xl border border-hud/12 bg-space/45 px-2.5 py-1.5">
+          <span className="hud-label text-[0.52rem]">Orbital path &amp; nadir</span>
+          <button
+            type="button"
+            aria-pressed={trajectoriesVisible ?? true}
+            onClick={onToggleTrajectories}
+            className={`font-mono text-[0.54rem] tracking-wider transition-colors ${
+              trajectoriesVisible === false ? "text-muted-foreground" : "text-hud"
+            }`}
+          >
+            {trajectoriesVisible === false ? "OFF" : "ON"}
+          </button>
+        </div>
+      )}
 
       <div className="mt-3 flex items-center gap-2">
         <button

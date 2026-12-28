@@ -12,11 +12,13 @@ import type { DataMode } from "@/lib/data-mode";
 import { APP_VERSION } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
 import { useLiveFlights } from "@/lib/flights/useLiveFlights";
+import { latLngToLocal } from "@/lib/geo/coordinates";
 import { createGestureInput } from "@/lib/gestures/gesture-input";
 import { usePwaState } from "@/lib/pwa";
 import { computeRocketFlightState } from "@/lib/rockets/trajectory";
 import { useLiveLaunches } from "@/lib/rockets/useLiveLaunches";
 import { useLiveSatellites } from "@/lib/satellites/useLiveSatellites";
+import { useAppSettings } from "@/lib/settings/config-store";
 
 // WebGL is browser-only, so this page renders on the client.
 export const Route = createFileRoute("/")({
@@ -44,11 +46,13 @@ function Index() {
   const [mode, setMode] = useState<ExperienceMode>("landing");
   const [ready, setReady] = useState(false);
   const [gesture] = useState(createGestureInput);
-  const [dataMode, setDataMode] = useState<DataMode>("real");
-  const [flightsEnabled, setFlightsEnabled] = useState(false);
-  const [satellitesEnabled, setSatellitesEnabled] = useState(false);
-  const [rocketsEnabled, setRocketsEnabled] = useState(false);
-  const [cablesEnabled, setCablesEnabled] = useState(false);
+  const settingsController = useAppSettings();
+  const { settings } = settingsController;
+  const dataMode = settings.dataMode;
+  const flightsEnabled = settings.layers.aircraft;
+  const satellitesEnabled = settings.layers.satellites;
+  const rocketsEnabled = settings.layers.rockets;
+  const cablesEnabled = settings.layers.cables;
   const [selectedFlightIcao, setSelectedFlightIcao] = useState<string | null>(null);
   const [selectedSatelliteId, setSelectedSatelliteId] = useState<string | null>(null);
   const [selectedLaunchId, setSelectedLaunchId] = useState<string | null>(null);
@@ -64,6 +68,7 @@ function Index() {
     enabled: mode === "exploring" && flightsEnabled,
     dataMode,
     isOnline: pwa.isOnline,
+    demoCount: settings.demo.aircraftCount,
     cameraAnchorRef,
   });
 
@@ -71,17 +76,20 @@ function Index() {
     enabled: mode === "exploring" && satellitesEnabled,
     dataMode,
     isOnline: pwa.isOnline,
+    demoCount: settings.demo.satelliteCount,
   });
 
   const launches = useLiveLaunches({
     enabled: mode === "exploring" && rocketsEnabled,
     dataMode,
     isOnline: pwa.isOnline,
+    demoCount: settings.demo.rocketCount,
   });
 
   const cables = useSubmarineCables({
     enabled: mode === "exploring" && cablesEnabled,
     dataMode,
+    densityPercent: settings.demo.cableDensity,
   });
 
   const makeFlightFocus = useCallback(
@@ -158,60 +166,67 @@ function Index() {
     [cables.built],
   );
 
-  const handleChangeDataMode = useCallback((nextMode: DataMode): void => {
-    setDataMode(nextMode);
-    setSelectedFlightIcao(null);
-    setSelectedSatelliteId(null);
-    setSelectedLaunchId(null);
-    setSelectedCableId(null);
-    setHoveredFlight(null);
-    setFocusCommand(null);
-    setReticleLabel(null);
-  }, []);
+  const handleChangeDataMode = useCallback(
+    (nextMode: DataMode): void => {
+      settingsController.setDataMode(nextMode);
+      setSelectedFlightIcao(null);
+      setSelectedSatelliteId(null);
+      setSelectedLaunchId(null);
+      setSelectedCableId(null);
+      setHoveredFlight(null);
+      setFocusCommand(null);
+      setReticleLabel(null);
+    },
+    [settingsController],
+  );
 
   const handleReady = useCallback((): void => {
     setReady(true);
   }, []);
 
   const handleToggleFlights = useCallback((): void => {
-    setFlightsEnabled((prev) => {
-      if (prev) {
-        setSelectedFlightIcao(null);
-        setHoveredFlight(null);
-        setFocusCommand(null);
-        setReticleLabel(null);
-      }
-      return !prev;
-    });
-  }, []);
+    if (flightsEnabled) {
+      setSelectedFlightIcao(null);
+      setHoveredFlight(null);
+      setFocusCommand(null);
+      setReticleLabel(null);
+    }
+    settingsController.toggleLayer("aircraft");
+  }, [flightsEnabled, settingsController]);
 
   const handleToggleSatellites = useCallback((): void => {
-    setSatellitesEnabled((prev) => {
-      if (prev) {
-        setSelectedSatelliteId(null);
-        setFocusCommand(null);
-      }
-      return !prev;
-    });
-  }, []);
+    if (satellitesEnabled) {
+      setSelectedSatelliteId(null);
+      setFocusCommand(null);
+    }
+    settingsController.toggleLayer("satellites");
+  }, [satellitesEnabled, settingsController]);
 
   const handleToggleLaunches = useCallback((): void => {
-    setRocketsEnabled((prev) => {
-      if (prev) {
-        setSelectedLaunchId(null);
-        setFocusCommand(null);
-      }
-      return !prev;
-    });
-  }, []);
+    if (rocketsEnabled) {
+      setSelectedLaunchId(null);
+      setFocusCommand(null);
+    }
+    settingsController.toggleLayer("rockets");
+  }, [rocketsEnabled, settingsController]);
 
   const handleToggleCables = useCallback((): void => {
-    setCablesEnabled((prev) => {
-      if (prev) {
-        setSelectedCableId(null);
-        setFocusCommand(null);
-      }
-      return !prev;
+    if (cablesEnabled) {
+      setSelectedCableId(null);
+      setFocusCommand(null);
+    }
+    settingsController.toggleLayer("cables");
+  }, [cablesEnabled, settingsController]);
+
+  const handleFocusGeoPoint = useCallback((lat: number, lng: number, distance = 1.85): void => {
+    focusSeqRef.current += 1;
+    const localPoint = latLngToLocal(lat, lng, 1.004);
+    setFocusCommand({
+      entityId: `geo:${lat.toFixed(2)},${lng.toFixed(2)}`,
+      getLocalPosition: () => localPoint,
+      mode: "focus",
+      distance,
+      seq: focusSeqRef.current,
     });
   }, []);
 
@@ -396,6 +411,10 @@ function Index() {
         launches={launches.launches}
         cablesEnabled={cablesEnabled}
         builtCables={cables.built}
+        cityLightsVisible={settings.layers.cityLights}
+        bordersVisible={settings.layers.borders}
+        trajectoriesVisible={settings.layers.trajectories}
+        lighting={settings.lighting}
         selectedFlightIcao={selectedFlightIcao}
         selectedSatelliteId={selectedSatelliteId}
         selectedLaunchId={selectedLaunchId}
@@ -427,7 +446,7 @@ function Index() {
       ) : (
         <ExplorationOverlay
           gesture={gesture}
-          dataMode={dataMode}
+          settingsController={settingsController}
           onChangeDataMode={handleChangeDataMode}
           flights={flights}
           onToggleFlights={handleToggleFlights}
@@ -445,6 +464,7 @@ function Index() {
           followingEntity={followingEntity}
           reticleLabel={reticleLabel}
           onFocusEntity={handleFocusEntity}
+          onFocusGeoPoint={handleFocusGeoPoint}
           onToggleFollowEntity={handleToggleFollowEntity}
           onCloseEntity={handleCloseEntity}
           isOnline={pwa.isOnline}

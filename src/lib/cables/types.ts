@@ -3,13 +3,22 @@ import { z } from "zod";
 // Waypoint pair ordered as [latDeg, lngDeg].
 export type CableWaypoint = readonly [number, number];
 
+export type CableLandingStation = {
+  name: string;
+  lat: number;
+  lng: number;
+};
+
 export type SubmarineCableRecord = {
   id: string;
   name: string;
   corridor: string;
+  operator: string;
+  capacityTbps: number | null;
   rfsYear: number;
   lengthKm: number;
   landingPoints: ReadonlyArray<string>;
+  landingStations: ReadonlyArray<CableLandingStation>;
   segments: ReadonlyArray<ReadonlyArray<CableWaypoint>>;
   sourceKind: "curated" | "geojson" | "demo";
 };
@@ -28,6 +37,8 @@ export const geoJsonCableFeatureSchema = z.object({
       id: z.string().optional(),
       name: z.string().min(1),
       corridor: z.string().optional(),
+      operator: z.string().optional(),
+      capacityTbps: z.number().positive().optional(),
       rfsYear: z.number().int().optional(),
       lengthKm: z.number().positive().optional(),
       landingPoints: z.array(z.string()).optional(),

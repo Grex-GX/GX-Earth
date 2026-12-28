@@ -76,9 +76,16 @@ export function useLiveFlights(params: {
   enabled: boolean;
   dataMode: DataMode;
   isOnline: boolean;
+  demoCount?: number;
   cameraAnchorRef: { current: { lat: number; lng: number } };
 }): LiveFlightsController {
-  const { enabled, dataMode, isOnline, cameraAnchorRef } = params;
+  const {
+    enabled,
+    dataMode,
+    isOnline,
+    demoCount = DEMO_AIRCRAFT_COUNT,
+    cameraAnchorRef,
+  } = params;
   const storeRef = useRef<FlightBufferStore | null>(null);
   if (storeRef.current === null) {
     storeRef.current = new FlightBufferStore();
@@ -146,14 +153,19 @@ export function useLiveFlights(params: {
     }
   }, [enabled, isRealMode, query.data, store]);
 
-  // DEMO mode ingestion: 180 globally distributed moving synthetic aircraft, zero network calls.
+  // DEMO mode ingestion: adjustable globally distributed moving synthetic aircraft, zero network calls.
   useEffect(() => {
     if (!enabled || isRealMode) {
       setDemoObservedAtMs(null);
       return () => {};
     }
     const seed = (): void => {
-      const snap = generateDemoFlightsSnapshot(Date.now());
+      if (demoCount <= 0) {
+        store.clear();
+        setDemoObservedAtMs(Date.now());
+        return;
+      }
+      const snap = generateDemoFlightsSnapshot(Date.now(), demoCount);
       store.ingestSnapshot(snap);
       setDemoObservedAtMs(snap.observedAtMs);
     };
@@ -162,7 +174,7 @@ export function useLiveFlights(params: {
     return () => {
       window.clearInterval(timer);
     };
-  }, [enabled, isRealMode, store]);
+  }, [enabled, isRealMode, demoCount, store]);
 
   if (!isRealMode) {
     return {
@@ -171,8 +183,8 @@ export function useLiveFlights(params: {
       status: enabled ? "demo" : "off",
       provider: enabled ? "demo" : null,
       coverage: enabled ? "global" : null,
-      count: enabled ? DEMO_AIRCRAFT_COUNT : 0,
-      totalTracked: enabled ? DEMO_AIRCRAFT_COUNT : 0,
+      count: enabled ? demoCount : 0,
+      totalTracked: enabled ? demoCount : 0,
       observedAtMs: enabled ? demoObservedAtMs : null,
       staleReason: null,
       store,

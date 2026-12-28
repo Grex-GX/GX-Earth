@@ -22,12 +22,14 @@ const haloFragment = `
   uniform float uStrength;
   uniform float uTime;
   uniform float uTone;
+  uniform float uAtmosphereGlow;
+  uniform float uSceneBrightness;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float d = -dot(normalize(vNormal), normalize(vView));
     float i = 1.0 - smoothstep(0.0, 0.42, d);
-    gl_FragColor = vec4(uColor, pow(i, 2.4) * uStrength * (0.35 + 0.65 * uTone));
+    gl_FragColor = vec4(uColor * uSceneBrightness, pow(i, 2.4) * uStrength * (0.35 + 0.65 * uTone) * uAtmosphereGlow);
     #include <colorspace_fragment>
   }
 `;
@@ -36,6 +38,8 @@ const rimFragment = `
   uniform vec3 uColor;
   uniform float uTime;
   uniform float uTone;
+  uniform float uAtmosphereGlow;
+  uniform float uSceneBrightness;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
@@ -43,7 +47,7 @@ const rimFragment = `
     float i = pow(1.0 - clamp(d, 0.0, 1.0), 6.0);
     float breath = 0.97 + 0.03 * sin(uTime * 0.35);
     float tone = 0.55 + 0.45 * uTone;
-    gl_FragColor = vec4(mix(uColor, vec3(0.8, 0.97, 1.0), i * 0.4) * breath * 2.1 * tone, i * tone);
+    gl_FragColor = vec4(mix(uColor, vec3(0.8, 0.97, 1.0), i * 0.4) * breath * 2.1 * tone * uSceneBrightness * uAtmosphereGlow, clamp(i * tone * uAtmosphereGlow, 0.0, 1.0));
     #include <colorspace_fragment>
   }
 `;
@@ -62,6 +66,8 @@ export function Atmosphere({
       uColor: colorUniform(HOLO_BLUE),
       uTime: shared.uTime,
       uTone: shared.uTone,
+      uAtmosphereGlow: shared.uAtmosphereGlow,
+      uSceneBrightness: shared.uSceneBrightness,
       uStrength: { value: compact ? 0.48 : 0.32 },
     }),
     [shared, compact],
@@ -71,12 +77,20 @@ export function Atmosphere({
       uColor: colorUniform(HOLO_CYAN),
       uTime: shared.uTime,
       uTone: shared.uTone,
+      uAtmosphereGlow: shared.uAtmosphereGlow,
+      uSceneBrightness: shared.uSceneBrightness,
       uStrength: { value: 0.55 },
     }),
     [shared],
   );
   const rimUniforms = useMemo(
-    () => ({ uColor: colorUniform(HOLO_CYAN), uTime: shared.uTime, uTone: shared.uTone }),
+    () => ({
+      uColor: colorUniform(HOLO_CYAN),
+      uTime: shared.uTime,
+      uTone: shared.uTone,
+      uAtmosphereGlow: shared.uAtmosphereGlow,
+      uSceneBrightness: shared.uSceneBrightness,
+    }),
     [shared],
   );
   return (

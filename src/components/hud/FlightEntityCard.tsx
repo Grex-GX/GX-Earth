@@ -22,6 +22,8 @@ export function FlightEntityCard({
   flights,
   following,
   compactBar,
+  trajectoriesVisible,
+  onToggleTrajectories,
   onFocus,
   onToggleFollow,
   onClose,
@@ -30,6 +32,8 @@ export function FlightEntityCard({
   flights: LiveFlightsController;
   following: boolean;
   compactBar: boolean;
+  trajectoriesVisible?: boolean;
+  onToggleTrajectories?: () => void;
   onFocus: () => void;
   onToggleFollow: () => void;
   onClose: () => void;
@@ -129,6 +133,15 @@ export function FlightEntityCard({
   }
   subtitleParts.push(view.category.toUpperCase());
 
+  const trailCount = flights.store.getTrail(selectedIcao).length;
+  const flightPhase = view.onGround
+    ? "ON GROUND"
+    : view.verticalRateMps !== null && view.verticalRateMps > 2
+      ? "CLIMBING"
+      : view.verticalRateMps !== null && view.verticalRateMps < -2
+        ? "DESCENDING"
+        : "CRUISE";
+
   return (
     <aside
       data-testid="flight-entity-card"
@@ -190,12 +203,33 @@ export function FlightEntityCard({
         </div>
       </div>
 
-      <p
-        translate="no"
-        className="notranslate mt-2.5 truncate font-mono text-[0.58rem] tracking-wider text-muted-foreground/80 landscape-phone:mt-2"
-      >
-        {formatCoordinates(view.liveLat, view.liveLng)}
-      </p>
+      <div className="mt-2.5 flex items-center justify-between gap-2">
+        <p
+          translate="no"
+          className="notranslate truncate font-mono text-[0.58rem] tracking-wider text-muted-foreground/80"
+        >
+          {formatCoordinates(view.liveLat, view.liveLng)}
+        </p>
+        <span className="shrink-0 font-mono text-[0.54rem] tracking-wider text-hud/85">
+          {`${flightPhase} · ${String(trailCount)} pts`}
+        </span>
+      </div>
+
+      {onToggleTrajectories === undefined ? null : (
+        <div className="mt-2 flex items-center justify-between rounded-xl border border-hud/12 bg-space/45 px-2.5 py-1.5">
+          <span className="hud-label text-[0.52rem]">Flight trajectory</span>
+          <button
+            type="button"
+            aria-pressed={trajectoriesVisible ?? true}
+            onClick={onToggleTrajectories}
+            className={`font-mono text-[0.54rem] tracking-wider transition-colors ${
+              trajectoriesVisible === false ? "text-muted-foreground" : "text-hud"
+            }`}
+          >
+            {trajectoriesVisible === false ? "OFF" : "ON"}
+          </button>
+        </div>
+      )}
 
       <div className="mt-3 flex items-center gap-2 landscape-phone:mt-2">
         <button

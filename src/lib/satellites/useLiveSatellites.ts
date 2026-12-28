@@ -41,8 +41,9 @@ export function useLiveSatellites(params: {
   enabled: boolean;
   dataMode: DataMode;
   isOnline: boolean;
+  demoCount?: number;
 }): LiveSatellitesController {
-  const { enabled, dataMode, isOnline } = params;
+  const { enabled, dataMode, isOnline, demoCount = DEMO_SATELLITE_COUNT } = params;
   const storeRef = useRef<SatelliteBufferStore | null>(null);
   if (storeRef.current === null) {
     storeRef.current = new SatelliteBufferStore();
@@ -81,11 +82,16 @@ export function useLiveSatellites(params: {
       setDemoObservedAtMs(null);
       return () => {};
     }
-    const snap = generateDemoSatellitesSnapshot(Date.now());
+    if (demoCount <= 0) {
+      store.clear();
+      setDemoObservedAtMs(Date.now());
+      return () => {};
+    }
+    const snap = generateDemoSatellitesSnapshot(Date.now(), demoCount);
     store.ingestSnapshot(snap);
     setDemoObservedAtMs(snap.observedAtMs);
     return () => {};
-  }, [enabled, isRealMode, store]);
+  }, [enabled, isRealMode, demoCount, store]);
 
   if (!isRealMode) {
     return {
@@ -93,7 +99,7 @@ export function useLiveSatellites(params: {
       dataMode,
       status: enabled ? "demo" : "off",
       provider: enabled ? "demo" : null,
-      count: enabled ? DEMO_SATELLITE_COUNT : 0,
+      count: enabled ? demoCount : 0,
       observedAtMs: enabled ? demoObservedAtMs : null,
       store,
     };
