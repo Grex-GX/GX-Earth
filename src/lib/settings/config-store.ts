@@ -15,6 +15,11 @@ export const DEFAULT_DEMO_SATELLITES = 500;
 export const DEFAULT_DEMO_ROCKETS = 30;
 export const DEFAULT_DEMO_CABLES = 30;
 
+export const MIN_MARKER_SCALE = 0.5;
+export const MAX_MARKER_SCALE = 2.0;
+export const DEFAULT_AIRCRAFT_MARKER_SCALE = 1.0;
+export const DEFAULT_SATELLITE_MARKER_SCALE = 1.0;
+
 export type AppLanguage = "en" | "es" | "zh";
 
 export type LayerVisibilitySettings = {
@@ -52,6 +57,11 @@ export type ColorSettings = {
   trajectories: string;
   borders: string;
   atmosphere: string;
+};
+
+export type MarkerSizeSettings = {
+  aircraftScale: number;
+  satelliteScale: number;
 };
 
 export type HandTrackingPreferences = {
@@ -97,6 +107,7 @@ export type AppSettings = {
   layers: LayerVisibilitySettings;
   demo: DemoSimulationSettings;
   lighting: EarthLightingSettings;
+  markers: MarkerSizeSettings;
   colors: ColorSettings;
   preferences: AppPreferences;
   panelLayout: PanelLayoutSettings;
@@ -128,6 +139,11 @@ export const DEFAULT_COLOR_SETTINGS: ColorSettings = {
   trajectories: "#00c8ff",
   borders: "#22d2ff",
   atmosphere: "#00c8ff",
+};
+
+export const DEFAULT_MARKER_SIZE_SETTINGS: MarkerSizeSettings = {
+  aircraftScale: DEFAULT_AIRCRAFT_MARKER_SCALE,
+  satelliteScale: DEFAULT_SATELLITE_MARKER_SCALE,
 };
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
@@ -170,6 +186,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   demo: { ...DEFAULT_DEMO_SETTINGS },
   lighting: { ...DEFAULT_LIGHTING_SETTINGS },
+  markers: { ...DEFAULT_MARKER_SIZE_SETTINGS },
   colors: { ...DEFAULT_COLOR_SETTINGS },
   preferences: {
     handTracking: { ...DEFAULT_PREFERENCES.handTracking },
@@ -260,6 +277,12 @@ const partialSettingsSchema = z.object({
       sceneBrightness: z.number().finite().optional(),
     })
     .optional(),
+  markers: z
+    .object({
+      aircraftScale: z.number().finite().optional(),
+      satelliteScale: z.number().finite().optional(),
+    })
+    .optional(),
   colors: z
     .object({
       aircraft: z.string().optional(),
@@ -314,6 +337,7 @@ export function cloneDefaultSettings(): AppSettings {
     layers: { ...DEFAULT_APP_SETTINGS.layers },
     demo: { ...DEFAULT_DEMO_SETTINGS },
     lighting: { ...DEFAULT_LIGHTING_SETTINGS },
+    markers: { ...DEFAULT_MARKER_SIZE_SETTINGS },
     colors: { ...DEFAULT_COLOR_SETTINGS },
     preferences: {
       handTracking: { ...DEFAULT_PREFERENCES.handTracking },
@@ -413,6 +437,24 @@ export function sanitizeSettings(rawJson: string | null): AppSettings {
         2,
       ),
     },
+    markers: {
+      aircraftScale:
+        Math.round(
+          clampNum(
+            d.markers?.aircraftScale ?? DEFAULT_MARKER_SIZE_SETTINGS.aircraftScale,
+            MIN_MARKER_SCALE,
+            MAX_MARKER_SCALE,
+          ) * 100,
+        ) / 100,
+      satelliteScale:
+        Math.round(
+          clampNum(
+            d.markers?.satelliteScale ?? DEFAULT_MARKER_SIZE_SETTINGS.satelliteScale,
+            MIN_MARKER_SCALE,
+            MAX_MARKER_SCALE,
+          ) * 100,
+        ) / 100,
+    },
     colors: {
       aircraft: normalizeHexColor(d.colors?.aircraft ?? "", DEFAULT_COLOR_SETTINGS.aircraft),
       satellites: normalizeHexColor(d.colors?.satellites ?? "", DEFAULT_COLOR_SETTINGS.satellites),
@@ -509,12 +551,14 @@ export type AppSettingsController = {
   toggleLayer: (key: keyof LayerVisibilitySettings) => void;
   setDemoSetting: (key: keyof DemoSimulationSettings, value: number) => void;
   setLightingSetting: (key: keyof EarthLightingSettings, value: number) => void;
+  setMarkerSizeSetting: (key: keyof MarkerSizeSettings, value: number) => void;
   setColorSetting: (key: keyof ColorSettings, hex: string) => void;
   setHandTrackingPreference: (key: keyof HandTrackingPreferences, value: boolean) => void;
   setInterfacePreference: (key: keyof InterfacePreferences, value: boolean) => void;
   setPanelOffset: (panelId: PanelId, offset: PanelOffset | null) => void;
   setDeveloperSetting: (key: keyof DeveloperSettings, value: boolean) => void;
   resetLighting: () => void;
+  resetMarkerSizes: () => void;
   resetColors: () => void;
   resetLayout: () => void;
   resetDeveloper: () => void;
@@ -586,6 +630,17 @@ export function useAppSettings(): AppSettingsController {
     [],
   );
 
+  const setMarkerSizeSetting = useCallback(
+    (key: keyof MarkerSizeSettings, value: number): void => {
+      const clamped = Math.round(clampNum(value, MIN_MARKER_SCALE, MAX_MARKER_SCALE) * 100) / 100;
+      setSettings((prev) => ({
+        ...prev,
+        markers: { ...prev.markers, [key]: clamped },
+      }));
+    },
+    [],
+  );
+
   const setColorSetting = useCallback((key: keyof ColorSettings, hex: string): void => {
     const trimmed = hex.trim();
     const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
@@ -648,6 +703,13 @@ export function useAppSettings(): AppSettingsController {
     }));
   }, []);
 
+  const resetMarkerSizes = useCallback((): void => {
+    setSettings((prev) => ({
+      ...prev,
+      markers: { ...DEFAULT_MARKER_SIZE_SETTINGS },
+    }));
+  }, []);
+
   const resetColors = useCallback((): void => {
     setSettings((prev) => ({
       ...prev,
@@ -682,12 +744,14 @@ export function useAppSettings(): AppSettingsController {
     toggleLayer,
     setDemoSetting,
     setLightingSetting,
+    setMarkerSizeSetting,
     setColorSetting,
     setHandTrackingPreference,
     setInterfacePreference,
     setPanelOffset,
     setDeveloperSetting,
     resetLighting,
+    resetMarkerSizes,
     resetColors,
     resetLayout,
     resetDeveloper,

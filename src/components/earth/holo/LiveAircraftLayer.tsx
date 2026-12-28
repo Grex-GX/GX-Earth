@@ -200,8 +200,9 @@ const aircraftFragment = `
     if (reveal <= 0.01) discard;
     float hemi = mix(0.05, 1.0, smoothstep(-0.08, 0.22, vFacing));
     float noseFactor = smoothstep(-0.2, 0.92, vLocalPos.y);
+    float edgeMask = smoothstep(0.28, 0.54, abs(vLocalPos.x));
     vec3 noseTint = mix(uAircraftColor, vec3(0.92, 0.99, 1.0), 0.72);
-    vec3 baseCol = mix(uAircraftColor, noseTint, noseFactor * 0.65) * vShade;
+    vec3 baseCol = mix(uAircraftColor, noseTint, noseFactor * 0.65) * vShade * (1.0 - edgeMask * 0.18);
     float pulse = 0.88 + 0.12 * sin(uTime * 5.0);
     vec3 col = mix(baseCol, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
     float toneScale = 0.55 + 0.45 * uTone;
@@ -270,10 +271,23 @@ function buildChevronGeometry(): BufferGeometry {
   return geo;
 }
 
-export function computeAircraftInstanceScale(distToCamera: number, isSelected: boolean): number {
+export const AIRCRAFT_ANGULAR_BASE = 0.0072;
+
+export function computeAircraftInstanceScale(
+  distToCamera: number,
+  isSelected: boolean,
+  sizeMultiplier = 1.0,
+): number {
+  const clampedMult = Number.isFinite(sizeMultiplier)
+    ? Math.max(0.5, Math.min(2.0, sizeMultiplier))
+    : 1.0;
   const safeDist = Math.max(0.12, distToCamera);
-  const base = Math.max(0.00075, Math.min(0.0105, safeDist * 0.0044));
-  return isSelected ? base * 1.65 : base;
+  const closeDamp = safeDist < 0.55 ? 0.78 + 0.22 * ((safeDist - 0.12) / 0.43) : 1.0;
+  const base = Math.max(
+    0.0007,
+    Math.min(0.024, safeDist * AIRCRAFT_ANGULAR_BASE * clampedMult * closeDamp),
+  );
+  return isSelected ? base * 1.55 : base;
 }
 
 function buildTrailGeometry(): BufferGeometry {
@@ -300,6 +314,7 @@ export function LiveAircraftLayer({
   spinRef,
   gesture,
   selectedIcao,
+  markerScale = 1.0,
   onSelectFlight,
   onHoverFlight,
   onReticleLabel,
@@ -312,6 +327,7 @@ export function LiveAircraftLayer({
   spinRef: RefObject<Group | null>;
   gesture: GestureInput;
   selectedIcao: string | null;
+  markerScale?: number | undefined;
   onSelectFlight: (icao24: string | null) => void;
   onHoverFlight: (hovered: HoveredFlight | null) => void;
   onReticleLabel: (label: string | null) => void;
@@ -564,7 +580,7 @@ export function LiveAircraftLayer({
       const pz = store.posZ[i] ?? 0;
       const distToCam = Math.hypot(px - camX, py - camY, pz - camZ);
       const isSelected = i === selectedIndex;
-      const scale = computeAircraftInstanceScale(distToCam, isSelected);
+      const scale = computeAircraftInstanceScale(distToCam, isSelected, markerScale);
       const baseOffset = i * 16;
 
       const rx = (store.rightX[i] ?? 1) * scale;

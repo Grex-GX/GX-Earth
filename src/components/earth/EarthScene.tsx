@@ -12,7 +12,11 @@ import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
-import type { ColorSettings, EarthLightingSettings } from "@/lib/settings/config-store";
+import type {
+  ColorSettings,
+  EarthLightingSettings,
+  MarkerSizeSettings,
+} from "@/lib/settings/config-store";
 import { CameraRig } from "./CameraRig";
 import type { CameraFocusCommand } from "./CameraRig";
 import { HoloEarth } from "./HoloEarth";
@@ -36,6 +40,7 @@ export function EarthScene({
   bordersVisible,
   trajectoriesVisible,
   lighting,
+  markers,
   colors,
   diagnosticsRef,
   selectedFlightIcao,
@@ -67,6 +72,7 @@ export function EarthScene({
   bordersVisible: boolean;
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
+  markers: MarkerSizeSettings;
   colors: ColorSettings;
   diagnosticsRef?: SceneDiagnosticsRef | undefined;
   selectedFlightIcao: string | null;
@@ -134,6 +140,7 @@ export function EarthScene({
         bordersVisible={bordersVisible}
         trajectoriesVisible={trajectoriesVisible}
         lighting={lighting}
+        markers={markers}
         colors={colors}
         diagnosticsRef={diagnosticsRef}
         gesture={gesture}

@@ -217,11 +217,33 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
       expect(afterProp.localZ).toBe(beforeProp.localZ);
     }
 
-    // Per-satellite camera-distance scaling prevents foreground GEO perspective explosion
-    const fgGeoScale = computeSatelliteInstanceScale(0.16, false);
-    const bgLeoScale = computeSatelliteInstanceScale(1.12, false);
-    expect(fgGeoScale).toBeLessThan(bgLeoScale * 0.2);
-    expect(fgGeoScale / 0.16).toBeCloseTo(bgLeoScale / 1.12, 3);
-    expect(computeSatelliteInstanceScale(0.05, false)).toBe(0);
+    // Per-satellite camera-distance scaling keeps GEO, MEO, and LEO consistent in apparent size
+    // and clamps foreground GEO near the lens so markers never explode when zooming in.
+    const pxPerRad900 = 900 / (2 * Math.tan((22.5 * Math.PI) / 180));
+    const geoGlobal = computeSatelliteInstanceScale(1.355, false, 1.0);
+    const meoGlobal = computeSatelliteInstanceScale(1.405, false, 1.0);
+    const leoGlobal = computeSatelliteInstanceScale(1.61, false, 1.0);
+    const geoPx = ((1.88 * geoGlobal) / 1.355) * pxPerRad900;
+    const meoPx = ((1.88 * meoGlobal) / 1.405) * pxPerRad900;
+    const leoPx = ((1.88 * leoGlobal) / 1.61) * pxPerRad900;
+    expect(geoPx).toBeGreaterThan(12);
+    expect(geoPx).toBeLessThan(16);
+    expect(Math.abs(geoPx - meoPx)).toBeLessThan(0.5);
+    expect(Math.abs(geoPx - leoPx)).toBeLessThan(0.5);
+
+    const fgGeoScale = computeSatelliteInstanceScale(0.125, false, 1.0);
+    const fgGeoPx = ((1.88 * fgGeoScale) / 0.125) * pxPerRad900;
+    expect(fgGeoScale).toBeLessThan(leoGlobal * 0.15);
+    expect(fgGeoPx).toBeLessThan(geoPx);
+    expect(computeSatelliteInstanceScale(0.05, false, 1.0)).toBe(0);
+
+    expect(computeSatelliteInstanceScale(1.4, false, 0.5)).toBeCloseTo(
+      computeSatelliteInstanceScale(1.4, false, 1.0) * 0.5,
+      6,
+    );
+    expect(computeSatelliteInstanceScale(1.4, false, 2.0)).toBeCloseTo(
+      computeSatelliteInstanceScale(1.4, false, 1.0) * 2.0,
+      6,
+    );
   });
 });

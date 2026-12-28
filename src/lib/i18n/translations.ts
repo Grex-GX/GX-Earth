@@ -69,6 +69,10 @@ export type TranslationDictionary = {
     atmosphereGlow: string;
     trajectoryOpacity: string;
     sceneBrightness: string;
+    markerSizesSection: string;
+    aircraftMarkerSize: string;
+    satelliteMarkerSize: string;
+    resetMarkerSizes: string;
     colorsSection: string;
     colorAircraft: string;
     colorSatellites: string;
@@ -169,6 +173,7 @@ export type TranslationDictionary = {
     updateCpuAndRtt: string;
     regionalDistribution: string;
     orbitalRegimes: string;
+    markerScale: string;
   };
 };
 
@@ -241,6 +246,10 @@ const EN: TranslationDictionary = {
     atmosphereGlow: "Atmosphere glow",
     trajectoryOpacity: "Trajectory opacity",
     sceneBrightness: "Scene brightness",
+    markerSizesSection: "Marker sizes",
+    aircraftMarkerSize: "Aircraft marker size",
+    satelliteMarkerSize: "Satellite marker size",
+    resetMarkerSizes: "Reset sizes",
     colorsSection: "Color customization",
     colorAircraft: "Aircraft",
     colorSatellites: "Satellites",
@@ -341,6 +350,7 @@ const EN: TranslationDictionary = {
     updateCpuAndRtt: "Step CPU / RTT",
     regionalDistribution: "Regional distribution",
     orbitalRegimes: "Orbital altitude regimes",
+    markerScale: "Scale",
   },
 };
 
@@ -413,6 +423,10 @@ const ES: TranslationDictionary = {
     atmosphereGlow: "Brillo atmosférico",
     trajectoryOpacity: "Opacidad de trayectorias",
     sceneBrightness: "Brillo general",
+    markerSizesSection: "Tamaño de marcadores",
+    aircraftMarkerSize: "Tamaño de aviones",
+    satelliteMarkerSize: "Tamaño de satélites",
+    resetMarkerSizes: "Restablecer tamaños",
     colorsSection: "Personalización de colores",
     colorAircraft: "Aviones",
     colorSatellites: "Satélites",
@@ -513,6 +527,7 @@ const ES: TranslationDictionary = {
     updateCpuAndRtt: "CPU frame / RTT",
     regionalDistribution: "Distribución regional",
     orbitalRegimes: "Altitud orbital (regímenes)",
+    markerScale: "Escala",
   },
 };
 
@@ -585,6 +600,10 @@ const ZH: TranslationDictionary = {
     atmosphereGlow: "大气辉光",
     trajectoryOpacity: "轨迹透明度",
     sceneBrightness: "场景亮度",
+    markerSizesSection: "标记尺寸",
+    aircraftMarkerSize: "航班标记尺寸",
+    satelliteMarkerSize: "卫星标记尺寸",
+    resetMarkerSizes: "重置尺寸",
     colorsSection: "颜色自定义",
     colorAircraft: "航班",
     colorSatellites: "卫星",
@@ -685,6 +704,7 @@ const ZH: TranslationDictionary = {
     updateCpuAndRtt: "帧耗时 / 网络RTT",
     regionalDistribution: "全球区域分布",
     orbitalRegimes: "轨道高度分层",
+    markerScale: "缩放",
   },
 };
 

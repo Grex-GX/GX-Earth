@@ -274,7 +274,16 @@ export function DeveloperPanel({
           data-testid="dev-aircraft-diagnostics"
           className="mt-2.5 space-y-1.5 border-t border-hud/12 pt-2"
         >
-          <p className="hud-label text-[0.5rem]">{t.developer.aircraftDiagSection}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="hud-label text-[0.5rem]">{t.developer.aircraftDiagSection}</p>
+            <span
+              data-testid="dev-aircraft-scale"
+              translate="no"
+              className="notranslate font-mono text-[0.48rem] text-hud"
+            >
+              {`${t.developer.markerScale}: ${String(Math.round(diag.aircraftMarkerScale * 100))}%`}
+            </span>
+          </div>
           <div className="grid grid-cols-3 gap-1.5">
             <Metric
               label={t.developer.pipelineCounts}
@@ -303,7 +312,16 @@ export function DeveloperPanel({
           data-testid="dev-satellite-diagnostics"
           className="mt-2.5 space-y-1.5 border-t border-hud/12 pt-2"
         >
-          <p className="hud-label text-[0.5rem]">{t.developer.satelliteDiagSection}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="hud-label text-[0.5rem]">{t.developer.satelliteDiagSection}</p>
+            <span
+              data-testid="dev-satellite-scale"
+              translate="no"
+              className="notranslate font-mono text-[0.48rem] text-hud"
+            >
+              {`${t.developer.markerScale}: ${String(Math.round(diag.satelliteMarkerScale * 100))}%`}
+            </span>
+          </div>
           <div className="grid grid-cols-3 gap-1.5">
             <Metric
               label={t.developer.pipelineCounts}

@@ -582,10 +582,23 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
     expect(result.flights.every((f) => !f.onGround)).toBe(true);
 
     // Per-instance perspective scaling shrinks world scale as camera approaches aircraft
-    const farScale = computeAircraftInstanceScale(1.66, false);
-    const closeScale = computeAircraftInstanceScale(0.36, false);
-    expect(closeScale).toBeLessThan(farScale * 0.3);
-    expect(closeScale / 0.36).toBeCloseTo(farScale / 1.66, 3);
+    // while maintaining calibrated readable screen size (close to pre-v0.9.7 ~12.8px at 900p global).
+    const pxPerRad900 = 900 / (2 * Math.tan((22.5 * Math.PI) / 180));
+    const farScale = computeAircraftInstanceScale(1.66, false, 1.0);
+    const closeScale = computeAircraftInstanceScale(0.36, false, 1.0);
+    const farPx = ((1.63 * farScale) / 1.66) * pxPerRad900;
+    const closePx = ((1.63 * closeScale) / 0.36) * pxPerRad900;
+    expect(farPx).toBeGreaterThan(11);
+    expect(farPx).toBeLessThan(15);
+    expect(closePx).toBeLessThan(farPx);
+    expect(closeScale).toBeLessThan(farScale * 0.25);
+
+    const halfScale = computeAircraftInstanceScale(1.66, false, 0.5);
+    const doubleScale = computeAircraftInstanceScale(1.66, false, 2.0);
+    expect(halfScale).toBeCloseTo(farScale * 0.5, 6);
+    expect(doubleScale).toBeCloseTo(farScale * 2.0, 6);
+    expect(computeAircraftInstanceScale(1.66, false, 99)).toBeCloseTo(doubleScale, 6);
+    expect(computeAircraftInstanceScale(1.66, false, 0.01)).toBeCloseTo(halfScale, 6);
 
     expect(classifyFlightRegion(40.7, -74.0)).toBe("na");
     expect(classifyFlightRegion(50.0, 8.6)).toBe("eu");

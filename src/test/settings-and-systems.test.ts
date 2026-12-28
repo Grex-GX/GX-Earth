@@ -36,12 +36,15 @@ import {
   DEFAULT_COLOR_SETTINGS,
   DEFAULT_DEMO_SETTINGS,
   DEFAULT_LIGHTING_SETTINGS,
+  DEFAULT_MARKER_SIZE_SETTINGS,
   isValidHexColor,
   loadPersistedSettings,
   MAX_DEMO_AIRCRAFT_SETTING,
   MAX_DEMO_CABLES_SETTING,
   MAX_DEMO_ROCKETS_SETTING,
   MAX_DEMO_SATELLITES_SETTING,
+  MAX_MARKER_SCALE,
+  MIN_MARKER_SCALE,
   normalizeHexColor,
   sanitizeSettings,
   savePersistedSettings,
@@ -91,6 +94,12 @@ describe("Centralized v1.5 settings, exact defaults, colors and persistence", ()
     expect(DEFAULT_APP_SETTINGS.layers.borders).toBe(true);
     expect(DEFAULT_APP_SETTINGS.layers.trajectories).toBe(true);
     expect(DEFAULT_APP_SETTINGS.developer.enabled).toBe(false);
+    expect(DEFAULT_MARKER_SIZE_SETTINGS).toEqual({
+      aircraftScale: 1.0,
+      satelliteScale: 1.0,
+    });
+    expect(MIN_MARKER_SCALE).toBe(0.5);
+    expect(MAX_MARKER_SCALE).toBe(2.0);
   });
 
   it("persists, restores, clamps invalid numbers, validates hex colors and recovers from corrupt JSON", () => {
@@ -112,6 +121,10 @@ describe("Centralized v1.5 settings, exact defaults, colors and persistence", ()
         trajectoryOpacity: 1.25,
         sceneBrightness: 0.15,
       },
+      markers: {
+        aircraftScale: 1.35,
+        satelliteScale: 0.75,
+      },
       colors: { ...DEFAULT_COLOR_SETTINGS, aircraft: "#ff6600", atmosphere: "#8855ff" },
       panelLayout: {
         ...DEFAULT_APP_SETTINGS.panelLayout,
@@ -126,6 +139,7 @@ describe("Centralized v1.5 settings, exact defaults, colors and persistence", ()
       JSON.stringify({
         demo: { aircraftCount: 99_999, satelliteCount: -50, rocketCount: 999, cableCount: 250 },
         lighting: { cityIntensity: 99, sceneBrightness: -2, cityOpacity: 5 },
+        markers: { aircraftScale: 5.0, satelliteScale: 0.1 },
         colors: { aircraft: "not-a-color", rockets: "#AA22FF" },
       }),
     );
@@ -136,6 +150,19 @@ describe("Centralized v1.5 settings, exact defaults, colors and persistence", ()
     expect(clamped.lighting.cityIntensity).toBe(2);
     expect(clamped.lighting.cityOpacity).toBe(2);
     expect(clamped.lighting.sceneBrightness).toBe(0);
+    expect(clamped.markers.aircraftScale).toBe(2.0);
+    expect(clamped.markers.satelliteScale).toBe(0.5);
+
+    const partialMarker = sanitizeSettings(
+      JSON.stringify({
+        markers: { aircraftScale: 1.6 },
+      }),
+    );
+    expect(partialMarker.markers.aircraftScale).toBe(1.6);
+    expect(partialMarker.markers.satelliteScale).toBe(1.0);
+
+    const legacyNoMarkers = sanitizeSettings(JSON.stringify({ language: "es" }));
+    expect(legacyNoMarkers.markers).toEqual(DEFAULT_MARKER_SIZE_SETTINGS);
     expect(clamped.colors.aircraft).toBe(DEFAULT_COLOR_SETTINGS.aircraft);
     expect(clamped.colors.rockets).toBe("#aa22ff");
     expect(isValidHexColor("#00c8ff")).toBe(true);

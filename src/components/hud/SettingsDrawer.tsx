@@ -15,6 +15,8 @@ import {
   MAX_DEMO_CABLES_SETTING,
   MAX_DEMO_ROCKETS_SETTING,
   MAX_DEMO_SATELLITES_SETTING,
+  MAX_MARKER_SCALE,
+  MIN_MARKER_SCALE,
 } from "@/lib/settings/config-store";
 import type {
   AppLanguage,
@@ -217,12 +219,14 @@ export function SettingsDrawer({
     toggleLayer,
     setDemoSetting,
     setLightingSetting,
+    setMarkerSizeSetting,
     setColorSetting,
     setHandTrackingPreference,
     setInterfacePreference,
     setPanelOffset,
     setDeveloperSetting,
     resetLighting,
+    resetMarkerSizes,
     resetColors,
     resetLayout,
     resetDefaults,
@@ -618,6 +622,44 @@ export function SettingsDrawer({
                     setLightingSetting("sceneBrightness", v);
                   }}
                 />
+
+                <div className="space-y-2 border-t border-hud/12 pt-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="hud-label text-[0.5rem]">{t.settings.markerSizesSection}</p>
+                    <button
+                      type="button"
+                      data-testid="reset-marker-sizes-btn"
+                      onClick={resetMarkerSizes}
+                      className="font-mono text-[0.5rem] text-muted-foreground transition-colors hover:text-hud"
+                    >
+                      {t.settings.resetMarkerSizes}
+                    </button>
+                  </div>
+                  <RangeRow
+                    label={t.settings.aircraftMarkerSize}
+                    valueText={`${String(Math.round(settings.markers.aircraftScale * 100))}%`}
+                    min={MIN_MARKER_SCALE}
+                    max={MAX_MARKER_SCALE}
+                    step={0.05}
+                    value={settings.markers.aircraftScale}
+                    testId="slider-aircraft-size"
+                    onChange={(v) => {
+                      setMarkerSizeSetting("aircraftScale", v);
+                    }}
+                  />
+                  <RangeRow
+                    label={t.settings.satelliteMarkerSize}
+                    valueText={`${String(Math.round(settings.markers.satelliteScale * 100))}%`}
+                    min={MIN_MARKER_SCALE}
+                    max={MAX_MARKER_SCALE}
+                    step={0.05}
+                    value={settings.markers.satelliteScale}
+                    testId="slider-satellite-size"
+                    onChange={(v) => {
+                      setMarkerSizeSetting("satelliteScale", v);
+                    }}
+                  />
+                </div>
 
                 <div className="space-y-1.5 border-t border-hud/12 pt-2.5">
                   <div className="flex items-center justify-between gap-2">

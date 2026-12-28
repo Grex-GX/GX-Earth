@@ -31,6 +31,8 @@ export type SceneDiagnostics = {
   instancedSatellites: number;
   instancedRockets: number;
   cableSegments: number;
+  aircraftMarkerScale: number;
+  satelliteMarkerScale: number;
   aircraftReceived: number;
   aircraftUnique: number;
   aircraftDupCoords: number;
@@ -67,6 +69,8 @@ export function createSceneDiagnostics(): SceneDiagnostics {
     instancedSatellites: 0,
     instancedRockets: 0,
     cableSegments: 0,
+    aircraftMarkerScale: 1,
+    satelliteMarkerScale: 1,
     aircraftReceived: 0,
     aircraftUnique: 0,
     aircraftDupCoords: 0,

@@ -420,6 +420,7 @@ function Index() {
         bordersVisible={settings.layers.borders}
         trajectoriesVisible={settings.layers.trajectories}
         lighting={settings.lighting}
+        markers={settings.markers}
         colors={settings.colors}
         diagnosticsRef={diagnosticsRef}
         selectedFlightIcao={selectedFlightIcao}

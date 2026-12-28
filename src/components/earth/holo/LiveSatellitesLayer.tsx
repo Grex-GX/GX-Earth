@@ -78,12 +78,25 @@ function buildSatelliteGlyph(): BufferGeometry {
   return geo;
 }
 
-export function computeSatelliteInstanceScale(distToCamera: number, isSelected: boolean): number {
-  if (distToCamera < 0.09) {
+export const SATELLITE_ANGULAR_BASE = 0.0068;
+
+export function computeSatelliteInstanceScale(
+  distToCamera: number,
+  isSelected: boolean,
+  sizeMultiplier = 1.0,
+): number {
+  if (distToCamera < 0.1) {
     return 0;
   }
-  const base = Math.max(0.00065, Math.min(0.0115, distToCamera * 0.0043));
-  return isSelected ? base * 1.65 : base;
+  const clampedMult = Number.isFinite(sizeMultiplier)
+    ? Math.max(0.5, Math.min(2.0, sizeMultiplier))
+    : 1.0;
+  const nearRamp = distToCamera < 0.28 ? 0.55 + 0.45 * ((distToCamera - 0.1) / 0.18) : 1.0;
+  const base = Math.max(
+    0.00065,
+    Math.min(0.024, distToCamera * SATELLITE_ANGULAR_BASE * clampedMult * nearRamp),
+  );
+  return isSelected ? base * 1.55 : base;
 }
 
 function buildOrbitGeometry(): BufferGeometry {
@@ -241,6 +254,7 @@ export function LiveSatellitesLayer({
   store,
   spinRef,
   selectedId,
+  markerScale = 1.0,
   onSelectSatellite,
 }: {
   enabled: boolean;
@@ -248,6 +262,7 @@ export function LiveSatellitesLayer({
   store: SatelliteBufferStore;
   spinRef: RefObject<Group | null>;
   selectedId: string | null;
+  markerScale?: number | undefined;
   onSelectSatellite: (noradId: string | null) => void;
 }): ReactElement | null {
   const meshRef = useRef<InstancedMesh>(null);
@@ -411,7 +426,7 @@ export function LiveSatellitesLayer({
       scratchFwd.crossVectors(scratchUp, scratchRight).normalize();
 
       const isSel = i === selectedIndex;
-      const scale = computeSatelliteInstanceScale(distToCam, isSel);
+      const scale = computeSatelliteInstanceScale(distToCam, isSel, markerScale);
       const o = i * 16;
 
       matArr[o] = scratchRight.x * scale;

@@ -42,7 +42,11 @@ import { localToLatLng } from "@/lib/geo/coordinates";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
-import type { ColorSettings, EarthLightingSettings } from "@/lib/settings/config-store";
+import type {
+  ColorSettings,
+  EarthLightingSettings,
+  MarkerSizeSettings,
+} from "@/lib/settings/config-store";
 import type { QualityTier } from "./useQualityTier";
 
 const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180);
@@ -101,6 +105,7 @@ export function HoloEarth({
   bordersVisible,
   trajectoriesVisible,
   lighting,
+  markers,
   colors,
   diagnosticsRef,
   gesture,
@@ -134,6 +139,7 @@ export function HoloEarth({
   bordersVisible: boolean;
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
+  markers: MarkerSizeSettings;
   colors: ColorSettings;
   diagnosticsRef?: SceneDiagnosticsRef | undefined;
   gesture: GestureInput;
@@ -270,6 +276,8 @@ export function HoloEarth({
         diag.instancedSatellites = satellitesEnabled ? satelliteStore.count : 0;
         diag.instancedRockets = rocketsEnabled ? launches.length : 0;
         diag.cableSegments = cablesEnabled ? countCableSegments(builtCables) : 0;
+        diag.aircraftMarkerScale = markers.aircraftScale;
+        diag.satelliteMarkerScale = markers.satelliteScale;
 
         diag.aircraftReceived = flightsEnabled ? flightStore.receivedCount : 0;
         diag.aircraftUnique = flightsEnabled ? flightStore.uniqueCount : 0;
@@ -377,6 +385,7 @@ export function HoloEarth({
           spinRef={spin}
           gesture={gesture}
           selectedIcao={selectedFlightIcao}
+          markerScale={markers.aircraftScale}
           onSelectFlight={onSelectFlight}
           onHoverFlight={onHoverFlight}
           onReticleLabel={onReticleLabel}
@@ -387,6 +396,7 @@ export function HoloEarth({
           store={satelliteStore}
           spinRef={spin}
           selectedId={selectedSatelliteId}
+          markerScale={markers.satelliteScale}
           onSelectSatellite={onSelectSatellite}
         />
         <LiveRocketsLayer
