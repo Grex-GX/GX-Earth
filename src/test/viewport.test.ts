@@ -4,9 +4,14 @@ import { describe, expect, it } from "vitest";
 import { createSharedUniforms, syncSharedUniforms } from "@/components/earth/holo/uniforms";
 
 import {
+  CAMERA_NEAR,
+  ENTITY_CAMERA_CLEARANCE,
   EXPLORE_FILL_PORTRAIT,
+  MIN_ZOOM_DISTANCE,
+  clampFocusDistance,
   effectiveMaxZoomDistance,
   fitDistance,
+  safeMinZoomDistance,
   surfaceToneForViewport,
   viewportKind,
 } from "@/lib/earth-config";
@@ -88,5 +93,25 @@ describe("viewportKind responsive classification", () => {
     expect(clonedMaterial.uniforms["uScale"]?.value).toBe(1019);
     expect(clonedMaterial.uniforms["uTone"]?.value).toBe(1);
     expect(clonedMaterial.uniforms["uCustom"]?.value).toBe(42);
+  });
+
+  it("enforces safe camera near-plane and dynamic Focus/Follow clearance for LEO, MEO, GEO, and aircraft", () => {
+    expect(CAMERA_NEAR).toBe(0.02);
+    expect(CAMERA_NEAR).toBeLessThan(0.05);
+    expect(CAMERA_NEAR).toBeLessThan(ENTITY_CAMERA_CLEARANCE);
+
+    expect(safeMinZoomDistance(null)).toBe(MIN_ZOOM_DISTANCE);
+    expect(safeMinZoomDistance(1.018)).toBe(MIN_ZOOM_DISTANCE);
+    expect(safeMinZoomDistance(1.096)).toBe(MIN_ZOOM_DISTANCE);
+    expect(safeMinZoomDistance(1.293)).toBeCloseTo(1.513, 4);
+    expect(safeMinZoomDistance(1.326)).toBeCloseTo(1.546, 4);
+
+    // Focus/Follow distance must always stay >= safeMinZoomDistance and <= maxZoom.
+    expect(clampFocusDistance(1.38, 1.326, 5.6)).toBeCloseTo(1.546, 4);
+    expect(clampFocusDistance(1.38, 1.293, 5.6)).toBeCloseTo(1.513, 4);
+    expect(clampFocusDistance(1.62, 1.018, 5.6)).toBeCloseTo(1.62, 4);
+    expect(clampFocusDistance(1.2, 1.096, 5.6)).toBeCloseTo(MIN_ZOOM_DISTANCE, 4);
+    expect(clampFocusDistance(9.0, 1.326, 5.6)).toBe(5.6);
+    expect(clampFocusDistance(Number.NaN, 1.326, 5.6)).toBeCloseTo(1.546, 4);
   });
 });

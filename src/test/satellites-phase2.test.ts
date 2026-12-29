@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { computeSatelliteInstanceScale } from "@/components/earth/holo/LiveSatellitesLayer";
+import {
+  computeSatelliteInstanceScale,
+  SATELLITE_SELECTED_MIN_DIST,
+} from "@/components/earth/holo/LiveSatellitesLayer";
+import { CAMERA_NEAR, safeMinZoomDistance } from "@/lib/earth-config";
 import {
   DEMO_SATELLITE_COUNT,
   generateDemoSatellitesSnapshot,
@@ -262,5 +266,51 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
       computeSatelliteInstanceScale(1.4, false, 1.0) * 2.0,
       6,
     );
+  });
+
+  it("never assigns zero scale to selected satellites across near, min, and safe max zoom", () => {
+    const pxPerRad900 = 900 / (2 * Math.tan((22.5 * Math.PI) / 180));
+    const nearDistances = [0, 0.02, 0.04, 0.05, 0.1, 0.12, 0.15, 0.22];
+    const multipliers = [0.5, 1.0, 2.0];
+
+    for (const mult of multipliers) {
+      for (const d of nearDistances) {
+        const s = computeSatelliteInstanceScale(d, true, mult);
+        expect(Number.isFinite(s)).toBe(true);
+        expect(s).toBeGreaterThan(0);
+      }
+      expect(computeSatelliteInstanceScale(Number.NaN, true, mult)).toBeGreaterThan(0);
+    }
+
+    // Selected close-range size stays bounded (no perspective explosion) and fits past CAMERA_NEAR.
+    for (const d of [0.05, 0.1, 0.22]) {
+      const s = computeSatelliteInstanceScale(d, true, 1.0);
+      const px = ((1.88 * s) / d) * pxPerRad900;
+      const halfWidthWorld = 0.94 * s;
+      expect(px).toBeLessThanOrEqual(85);
+      expect(halfWidthWorld).toBeLessThan(d - CAMERA_NEAR);
+    }
+
+    // Compare min-zoom and safe max-zoom clearance for LEO, MEO, and GEO shells.
+    const shells = [
+      { label: "LEO", radius: satelliteShellRadius(420) },
+      { label: "MEO", radius: satelliteShellRadius(20_200) },
+      { label: "GEO", radius: satelliteShellRadius(35_786) },
+    ];
+    for (const shell of shells) {
+      const minZoomDist = 5.6 - shell.radius;
+      const safeMaxZoom = safeMinZoomDistance(shell.radius);
+      const safeMaxDist = safeMaxZoom - shell.radius;
+      expect(safeMaxDist).toBeGreaterThanOrEqual(0.22 - 1e-6);
+      expect(safeMaxDist).toBeGreaterThan(CAMERA_NEAR);
+      expect(computeSatelliteInstanceScale(minZoomDist, true, 1.0)).toBeGreaterThan(0);
+      expect(computeSatelliteInstanceScale(safeMaxDist, true, 1.0)).toBeGreaterThan(0);
+    }
+
+    // Unselected satellites still clip cleanly at <= 0.10 and fade in smoothly across [0.10 .. 0.16].
+    expect(computeSatelliteInstanceScale(0.05, false, 1.0)).toBe(0);
+    expect(computeSatelliteInstanceScale(0.1, false, 1.0)).toBe(0);
+    expect(computeSatelliteInstanceScale(0.13, false, 1.0)).toBeGreaterThan(0);
+    expect(SATELLITE_SELECTED_MIN_DIST).toBeGreaterThan(CAMERA_NEAR);
   });
 });

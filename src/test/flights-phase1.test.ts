@@ -1,7 +1,10 @@
 import { Matrix4, PerspectiveCamera } from "three";
 import { describe, expect, it } from "vitest";
 
-import { computeAircraftInstanceScale } from "@/components/earth/holo/LiveAircraftLayer";
+import {
+  computeAircraftHorizonFactor,
+  computeAircraftInstanceScale,
+} from "@/components/earth/holo/LiveAircraftLayer";
 import {
   DEAD_RECKON_MAX_STALE_SEC,
   formatAltitude,
@@ -678,5 +681,34 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
     store.ingestSnapshot(snap0);
     expect(store.count).toBe(DEMO_AIRCRAFT_COUNT);
     expect(store.visibleCount).toBe(DEMO_AIRCRAFT_COUNT);
+  });
+
+  it("keeps selected aircraft visible across min/max zoom and near the planetary horizon", () => {
+    const pxPerRad900 = 900 / (2 * Math.tan((22.5 * Math.PI) / 180));
+    const distances = [4.58, 1.66, 0.83, 0.6, 0.36, 0.12, 0];
+    for (const d of distances) {
+      const s = computeAircraftInstanceScale(d, true, 1.0);
+      expect(Number.isFinite(s)).toBe(true);
+      expect(s).toBeGreaterThan(0);
+    }
+    expect(computeAircraftInstanceScale(Number.NaN, true, 1.0)).toBeGreaterThan(0);
+
+    const minPx = ((1.63 * computeAircraftInstanceScale(4.58, true, 1.0)) / 4.58) * pxPerRad900;
+    const focusPx = ((1.63 * computeAircraftInstanceScale(0.6, true, 1.0)) / 0.6) * pxPerRad900;
+    const maxPx = ((1.63 * computeAircraftInstanceScale(0.36, true, 1.0)) / 0.36) * pxPerRad900;
+    expect(minPx).toBeGreaterThan(8);
+    expect(focusPx).toBeGreaterThan(minPx);
+    expect(maxPx).toBeGreaterThan(focusPx);
+    expect(maxPx).toBeLessThan(55);
+
+    // Horizon visibility: selected aircraft stay prominent at limb and never vanish on far side.
+    expect(computeAircraftHorizonFactor(0.0, true)).toBeGreaterThanOrEqual(0.9);
+    expect(computeAircraftHorizonFactor(-0.1, true)).toBeGreaterThanOrEqual(0.6);
+    expect(computeAircraftHorizonFactor(-0.5, true)).toBeCloseTo(0.35, 6);
+    expect(computeAircraftHorizonFactor(0.5, true)).toBeCloseTo(1.0, 6);
+
+    // Unselected aircraft keep their v0.9.10 back-hemisphere attenuation.
+    expect(computeAircraftHorizonFactor(-0.5, false)).toBeCloseTo(0.05, 6);
+    expect(computeAircraftHorizonFactor(0.5, false)).toBeCloseTo(1.0, 6);
   });
 });

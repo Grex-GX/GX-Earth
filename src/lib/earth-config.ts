@@ -5,10 +5,11 @@ export type ViewportKind = "desktop" | "mobile-portrait" | "mobile-landscape";
 export type SpaceTheme = "galactic" | "classic";
 
 export const DEFAULT_SPACE_THEME: SpaceTheme = "galactic";
-export const APP_VERSION = "v0.9.10";
+export const APP_VERSION = "v0.9.11";
 
 export const EARTH_RADIUS = 1;
 export const CAMERA_FOV = 45;
+export const CAMERA_NEAR = 0.02;
 export const CAMERA_FAR = 500;
 
 // Fraction of the shorter screen side the Earth's diameter should cover.
@@ -29,6 +30,7 @@ export const EXPLORE_SHIFT_Y_PORTRAIT = 0;
 export const CAMERA_EASE = 2.6;
 export const MIN_ZOOM_DISTANCE = 1.38;
 export const MAX_ZOOM_DISTANCE = 5.6;
+export const ENTITY_CAMERA_CLEARANCE = 0.22;
 
 export const EARTH_SPIN = 0.05;
 export const SATELLITE_SPEED = 0.35;
@@ -58,6 +60,27 @@ export function fitDistance(fill: number, aspect: number): number {
 
 export function effectiveMaxZoomDistance(fitDist: number): number {
   return Math.max(MAX_ZOOM_DISTANCE, fitDist);
+}
+
+export function safeMinZoomDistance(
+  entityRadius: number | null,
+  baseMinZoom: number = MIN_ZOOM_DISTANCE,
+): number {
+  if (entityRadius === null || !Number.isFinite(entityRadius) || entityRadius <= 0) {
+    return baseMinZoom;
+  }
+  return Math.max(baseMinZoom, entityRadius + ENTITY_CAMERA_CLEARANCE);
+}
+
+export function clampFocusDistance(
+  requestedDistance: number,
+  entityRadius: number | null,
+  maxZoom: number,
+  baseMinZoom: number = MIN_ZOOM_DISTANCE,
+): number {
+  const minSafe = safeMinZoomDistance(entityRadius, baseMinZoom);
+  const safeRequested = Number.isFinite(requestedDistance) ? requestedDistance : minSafe;
+  return Math.min(maxZoom, Math.max(minSafe, safeRequested));
 }
 
 // Calms stacked additive bloom on short landscape phones where dense city lights saturate.

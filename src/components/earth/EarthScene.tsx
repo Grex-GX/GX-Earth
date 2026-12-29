@@ -1,6 +1,6 @@
 import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { Group } from "three";
 
@@ -96,6 +96,22 @@ export function EarthScene({
   // 0 = full, 1 = lower pixel ratio, 2 = also drop exploration extras.
   const [degrade, setDegrade] = useState(0);
   const maxDpr = degrade > 0 ? 1 : tier.maxDpr;
+  const getSelectedLocalPosition = useCallback((): readonly [number, number, number] | null => {
+    if (selectedSatelliteId !== null) {
+      return satelliteStore.getLocalPositionById(selectedSatelliteId);
+    }
+    if (selectedFlightIcao !== null) {
+      const idx = flightStore.getIndexByIcao(selectedFlightIcao);
+      if (idx >= 0 && idx < flightStore.visibleCount) {
+        return [
+          flightStore.posX[idx] ?? 0,
+          flightStore.posY[idx] ?? 0,
+          flightStore.posZ[idx] ?? 0,
+        ];
+      }
+    }
+    return null;
+  }, [selectedSatelliteId, satelliteStore, selectedFlightIcao, flightStore]);
 
   return (
     <Canvas
@@ -164,6 +180,7 @@ export function EarthScene({
         gesture={gesture}
         spinRef={spinRef}
         focusCommand={focusCommand}
+        getSelectedLocalPosition={getSelectedLocalPosition}
         onFocusRelease={onFocusRelease}
         cameraAnchorRef={cameraAnchorRef}
       />

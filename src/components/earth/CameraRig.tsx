@@ -9,6 +9,7 @@ import {
   CAMERA_EASE,
   CAMERA_FAR,
   CAMERA_FOV,
+  CAMERA_NEAR,
   EXPLORE_FILL_DESKTOP,
   EXPLORE_FILL_LANDSCAPE,
   EXPLORE_FILL_PORTRAIT,
@@ -20,8 +21,10 @@ import {
   LANDING_SHIFT_Y_DESKTOP,
   LANDING_SHIFT_Y_PORTRAIT,
   MIN_ZOOM_DISTANCE,
+  clampFocusDistance,
   effectiveMaxZoomDistance,
   fitDistance,
+  safeMinZoomDistance,
   viewportKind,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
@@ -57,6 +60,7 @@ export function CameraRig({
   gesture,
   spinRef,
   focusCommand,
+  getSelectedLocalPosition,
   onFocusRelease,
   cameraAnchorRef,
 }: {
@@ -66,6 +70,7 @@ export function CameraRig({
   gesture: GestureInput;
   spinRef: RefObject<Group | null>;
   focusCommand: CameraFocusCommand | null;
+  getSelectedLocalPosition?: (() => readonly [number, number, number] | null) | undefined;
   onFocusRelease: () => void;
   cameraAnchorRef: RefObject<{ lat: number; lng: number }>;
 }): ReactElement {
@@ -113,6 +118,13 @@ export function CameraRig({
           : 0;
 
   useEffect(() => {
+    const controls = controlsRef.current;
+    if (controls !== null) {
+      controls.minDistance = MIN_ZOOM_DISTANCE;
+    }
+  }, []);
+
+  useEffect(() => {
     easing.current = true;
     if (mode === "landing") {
       focusState.current = null;
@@ -132,11 +144,13 @@ export function CameraRig({
     const defaultDist =
       kind === "mobile-portrait" ? 1.82 : kind === "mobile-landscape" ? 1.72 : 1.62;
     const focusDist = focusCommand.distance ?? defaultDist;
+    const pos = focusCommand.getLocalPosition();
+    const entityRadius = pos === null ? null : Math.hypot(pos[0], pos[1], pos[2]);
     focusState.current = {
       entityId: focusCommand.entityId,
       getLocalPosition: focusCommand.getLocalPosition,
       mode: focusCommand.mode,
-      distance: Math.min(maxZoom, Math.max(MIN_ZOOM_DISTANCE, focusDist)),
+      distance: clampFocusDistance(focusDist, entityRadius, maxZoom, MIN_ZOOM_DISTANCE),
     };
     const controls = controlsRef.current;
     if (controls !== null) {
@@ -189,12 +203,26 @@ export function CameraRig({
 
     // Smooth spherical focus/follow on tracked entity (aircraft or satellite; respects root tilt & spin yaw).
     const activeFocus = focusState.current;
+    const trackedPos =
+      activeFocus === null
+        ? (getSelectedLocalPosition?.() ?? null)
+        : activeFocus.getLocalPosition();
+    const trackedRadius =
+      trackedPos === null ? null : Math.hypot(trackedPos[0], trackedPos[1], trackedPos[2]);
+    const effectiveMinZoom = safeMinZoomDistance(trackedRadius, MIN_ZOOM_DISTANCE);
+    const controls = controlsRef.current;
+    if (controls !== null && Math.abs(controls.minDistance - effectiveMinZoom) > 1e-4) {
+      controls.minDistance = effectiveMinZoom;
+    }
+
     if (activeFocus !== null && !physical.current && spinGroup !== null) {
-      const localPos = activeFocus.getLocalPosition();
+      const localPos = trackedPos;
       if (localPos === null) {
         focusState.current = null;
         onFocusRelease();
       } else {
+        const entityRadius = Math.hypot(localPos[0], localPos[1], localPos[2]);
+        const focusMinZoom = safeMinZoomDistance(entityRadius, MIN_ZOOM_DISTANCE);
         scratchWorldPos.set(localPos[0], localPos[1], localPos[2]);
         scratchWorldPos.applyMatrix4(spinGroup.matrixWorld);
         targetSpherical.setFromVector3(scratchWorldPos);
@@ -207,10 +235,16 @@ export function CameraRig({
             gesture.zoomRate,
             dt,
             GESTURE_CONFIG.cameraZoomSpeed,
-            MIN_ZOOM_DISTANCE,
+            focusMinZoom,
             maxZoom,
           );
         }
+        activeFocus.distance = clampFocusDistance(
+          activeFocus.distance,
+          entityRadius,
+          maxZoom,
+          MIN_ZOOM_DISTANCE,
+        );
 
         const lambda = activeFocus.mode === "follow" ? FOLLOW_EASE : FOCUS_EASE;
         const step = instant ? 1 : 1 - Math.exp(-lambda * dt);
@@ -263,7 +297,7 @@ export function CameraRig({
             gesture.zoomRate,
             dt,
             GESTURE_CONFIG.cameraZoomSpeed,
-            MIN_ZOOM_DISTANCE,
+            effectiveMinZoom,
             maxZoom,
           ),
         );
@@ -289,7 +323,7 @@ export function CameraRig({
         makeDefault
         fov={CAMERA_FOV}
         position={[0, 0.35, 5.2]}
-        near={0.1}
+        near={CAMERA_NEAR}
         far={CAMERA_FAR}
       />
       <OrbitControls
@@ -300,7 +334,6 @@ export function CameraRig({
         dampingFactor={0.075}
         rotateSpeed={0.55}
         zoomSpeed={0.72}
-        minDistance={MIN_ZOOM_DISTANCE}
         maxDistance={maxZoom}
         minPolarAngle={GESTURE_MIN_POLAR}
         maxPolarAngle={GESTURE_MAX_POLAR}

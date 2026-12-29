@@ -84,18 +84,31 @@ export const SATELLITE_ANGULAR_CAP = 0.026;
 export const SATELLITE_WORLD_CAP = 0.028;
 const SATELLITE_NEAR_CLIP_DIST = 0.1;
 const SATELLITE_NEAR_FADE_DIST = 0.16;
+export const SATELLITE_SELECTED_MIN_DIST = 0.04;
 
 export function computeSatelliteInstanceScale(
   distToCamera: number,
   isSelected: boolean,
   sizeMultiplier = 1.0,
 ): number {
-  if (distToCamera <= SATELLITE_NEAR_CLIP_DIST) {
-    return 0;
-  }
   const clampedMult = Number.isFinite(sizeMultiplier)
     ? Math.max(0.5, Math.min(2.0, sizeMultiplier))
     : 1.0;
+
+  if (isSelected) {
+    const safeDist = Math.max(
+      SATELLITE_SELECTED_MIN_DIST,
+      Number.isFinite(distToCamera) ? distToCamera : SATELLITE_SELECTED_MIN_DIST,
+    );
+    const raw = SATELLITE_POWER_BASE * safeDist ** SATELLITE_POWER_EXPONENT;
+    const angularCap = safeDist * SATELLITE_ANGULAR_CAP;
+    const base = Math.min(raw, angularCap, SATELLITE_WORLD_CAP) * clampedMult;
+    return base * 1.45;
+  }
+
+  if (!Number.isFinite(distToCamera) || distToCamera <= SATELLITE_NEAR_CLIP_DIST) {
+    return 0;
+  }
   let nearFade = 1.0;
   if (distToCamera < SATELLITE_NEAR_FADE_DIST) {
     const t =
@@ -105,8 +118,7 @@ export function computeSatelliteInstanceScale(
   }
   const raw = SATELLITE_POWER_BASE * distToCamera ** SATELLITE_POWER_EXPONENT;
   const angularCap = distToCamera * SATELLITE_ANGULAR_CAP;
-  const base = Math.min(raw, angularCap, SATELLITE_WORLD_CAP) * clampedMult * nearFade;
-  return isSelected ? base * 1.45 : base;
+  return Math.min(raw, angularCap, SATELLITE_WORLD_CAP) * clampedMult * nearFade;
 }
 
 function buildOrbitGeometry(): BufferGeometry {

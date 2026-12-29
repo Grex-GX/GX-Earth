@@ -198,7 +198,9 @@ const aircraftFragment = `
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
-    float hemi = mix(0.05, 1.0, smoothstep(-0.08, 0.22, vFacing));
+    float baseHemi = mix(0.05, 1.0, smoothstep(-0.08, 0.22, vFacing));
+    float selectedHemi = mix(0.35, 1.0, smoothstep(-0.22, 0.04, vFacing));
+    float hemi = mix(baseHemi, selectedHemi, vSelected);
     float noseFactor = smoothstep(-0.2, 0.92, vLocalPos.y);
     float edgeMask = smoothstep(0.28, 0.54, abs(vLocalPos.x));
     vec3 noseTint = mix(uAircraftColor, vec3(0.92, 0.99, 1.0), 0.72);
@@ -276,6 +278,19 @@ export const AIRCRAFT_POWER_EXPONENT = 0.42;
 export const AIRCRAFT_ANGULAR_CAP = 0.022;
 export const AIRCRAFT_WORLD_CAP = 0.024;
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+export function computeAircraftHorizonFactor(facing: number, isSelected: boolean): number {
+  const safeFacing = Number.isFinite(facing) ? facing : 0;
+  if (!isSelected) {
+    return 0.05 + 0.95 * smoothstep(-0.08, 0.22, safeFacing);
+  }
+  return 0.35 + 0.65 * smoothstep(-0.22, 0.04, safeFacing);
+}
+
 export function computeAircraftInstanceScale(
   distToCamera: number,
   isSelected: boolean,
@@ -284,7 +299,7 @@ export function computeAircraftInstanceScale(
   const clampedMult = Number.isFinite(sizeMultiplier)
     ? Math.max(0.5, Math.min(2.0, sizeMultiplier))
     : 1.0;
-  const safeDist = Math.max(0.12, distToCamera);
+  const safeDist = Math.max(0.12, Number.isFinite(distToCamera) ? distToCamera : 0.12);
   const raw = AIRCRAFT_POWER_BASE * safeDist ** AIRCRAFT_POWER_EXPONENT;
   const angularCap = safeDist * AIRCRAFT_ANGULAR_CAP;
   const base = Math.min(raw, angularCap, AIRCRAFT_WORLD_CAP) * clampedMult;
