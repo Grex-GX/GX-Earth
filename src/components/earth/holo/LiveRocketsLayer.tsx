@@ -117,6 +117,7 @@ const rocketFragment = `
     float roleAlpha = mix(0.62, 0.92, vUpcoming);
     roleAlpha = mix(roleAlpha, 1.0, max(vActive, vSelected));
     float alpha = roleAlpha * reveal * (0.55 + 0.45 * uTone);
+    if (alpha <= 0.08) discard;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -481,7 +482,7 @@ export function LiveRocketsLayer({
       <instancedMesh
         ref={meshRef}
         args={[glyphGeo, undefined, MAX_LAUNCHES]}
-        renderOrder={5.65}
+        renderOrder={5.46}
         frustumCulled={false}
       >
         <shaderMaterial
@@ -489,7 +490,8 @@ export function LiveRocketsLayer({
           fragmentShader={rocketFragment}
           uniforms={rocketUniforms}
           transparent
-          depthWrite={false}
+          depthTest
+          depthWrite
           side={DoubleSide}
           blending={NormalBlending}
         />
@@ -497,7 +499,7 @@ export function LiveRocketsLayer({
       <lineSegments
         ref={arcsRef}
         geometry={arcsGeo}
-        renderOrder={5.6}
+        renderOrder={5.57}
         frustumCulled={false}
       >
         <shaderMaterial
@@ -505,6 +507,7 @@ export function LiveRocketsLayer({
           fragmentShader={arcFragment}
           uniforms={arcUniforms}
           transparent
+          depthTest
           depthWrite={false}
           blending={AdditiveBlending}
         />

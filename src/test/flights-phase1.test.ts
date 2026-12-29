@@ -22,13 +22,19 @@ import {
   normalizeOpenSkyJson,
   sampleFlightsUniformly,
 } from "@/lib/flights/normalize";
-import { createFlightsGateway, parseRetryAfterMs } from "@/lib/flights/server-gateway";
+import {
+  createFlightsGateway,
+  DEFAULT_REAL_AIRCRAFT_CAP,
+  MAX_REAL_AIRCRAFT_CAP,
+  parseRetryAfterMs,
+} from "@/lib/flights/server-gateway";
 import type { AircraftTelemetry } from "@/lib/flights/types";
 import {
   AIRCRAFT_MAX_RADIUS,
   AIRCRAFT_MIN_RADIUS,
   aircraftShellRadius,
   ecefToLocalUnit,
+  isOccludedByEarthSphere,
   latLngToLocal,
   latLngToTangentFrame,
   localToLatLng,
@@ -52,12 +58,12 @@ describe("GX EARTH 2.0 coordinate transforms", () => {
     expect(dotUp).toBeCloseTo(1, 5);
   });
 
-  it("maps aircraft altitude strictly into [1.010, 1.024] above CityLights (1.008)", () => {
+  it("maps aircraft altitude strictly into [1.014, 1.038] above CityLights (1.008)", () => {
     expect(aircraftShellRadius(null)).toBe(AIRCRAFT_MIN_RADIUS);
     expect(aircraftShellRadius(0)).toBe(AIRCRAFT_MIN_RADIUS);
     expect(aircraftShellRadius(14_000)).toBe(AIRCRAFT_MAX_RADIUS);
     expect(aircraftShellRadius(25_000)).toBe(AIRCRAFT_MAX_RADIUS);
-    expect(aircraftShellRadius(7000)).toBeCloseTo(1.017, 5);
+    expect(aircraftShellRadius(7000)).toBeCloseTo(1.026, 5);
   });
 
   it("permutes standard WGS84 ECEF axes cleanly into GX EARTH spin-local basis", () => {
@@ -710,5 +716,123 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
     // Unselected aircraft keep their v0.9.10 back-hemisphere attenuation.
     expect(computeAircraftHorizonFactor(-0.5, false)).toBeCloseTo(0.05, 6);
     expect(computeAircraftHorizonFactor(0.5, false)).toBeCloseTo(1.0, 6);
+  });
+
+  it("supports analytical Earth occlusion, true_heading fallback, scalable limits up to 3,000, and time-rotated adsb.fi failover", async () => {
+    const cam: readonly [number, number, number] = [0, 0, 3.0];
+    // Front hemisphere aircraft is visible; far hemisphere aircraft behind Earth is occluded; limb target outside disk is visible.
+    expect(isOccludedByEarthSphere(cam, [0, 0, 1.02])).toBe(false);
+    expect(isOccludedByEarthSphere(cam, [0, 0, -1.02])).toBe(true);
+    expect(isOccludedByEarthSphere(cam, [1.3, 0, -0.5])).toBe(false);
+
+    // ADS-B true_heading fallback when track is absent.
+    const nowMs = 1_760_000_000_000;
+    const adsbHeading = normalizeAdsbLolJson(
+      JSON.stringify({
+        now: Math.floor(nowMs / 1000),
+        ac: [
+          {
+            hex: "a0b1c2",
+            flight: "THG123",
+            lat: 41.2,
+            lon: 2.1,
+            alt_baro: 32_000,
+            gs: 430,
+            true_heading: 215,
+          },
+        ],
+      }),
+      nowMs,
+    );
+    expect(adsbHeading?.flights[0]?.headingDeg).toBe(215);
+
+    // Verify dynamic ?limit= supports >1,000 up to MAX_REAL_AIRCRAFT_CAP (3,000) with default 1,500.
+    expect(DEFAULT_REAL_AIRCRAFT_CAP).toBe(1500);
+    expect(MAX_REAL_AIRCRAFT_CAP).toBe(3000);
+    const largeStates: Array<Array<string | number | boolean | null>> = [];
+    for (let i = 0; i < 3200; i += 1) {
+      const lat = -50 + ((i * 73) % 100);
+      const lng = -175 + ((i * 137) % 350);
+      const icao = (1_048_576 + i).toString(16);
+      largeStates.push([
+        icao,
+        `FLT${String(i)}`,
+        "Global",
+        Math.floor(nowMs / 1000),
+        Math.floor(nowMs / 1000),
+        lng + (i % 13) * 0.03,
+        lat + (i % 11) * 0.03,
+        10_000 + (i % 2000),
+        false,
+        235,
+        (i * 17) % 360,
+        0,
+        null,
+        10_200 + (i % 2000),
+        "1200",
+        false,
+        0,
+        4,
+      ]);
+    }
+    const openSkyPayload = JSON.stringify({ time: Math.floor(nowMs / 1000), states: largeStates });
+    const limitGateway = createFlightsGateway({
+      now: () => nowMs,
+      credentials: () => ({}),
+      fetchImpl: (input) => {
+        const url = extractFetchUrl(input);
+        if (url.includes("opensky-network.org")) {
+          return Promise.resolve(new Response(openSkyPayload, { status: 200 }));
+        }
+        return Promise.resolve(new Response("not found", { status: 404 }));
+      },
+    });
+    const res2500 = await limitGateway(
+      new Request("https://earth.gxspace.tech/api/flights?limit=2500"),
+    );
+    expect(res2500.status).toBe(200);
+    const decoded2500 = decodeFlightsPayload(await res2500.text());
+    expect(decoded2500?.flights.length).toBeGreaterThan(1500);
+    expect(decoded2500?.flights.length).toBeLessThanOrEqual(2500);
+
+    // Cold-isolate adsb.fi failover starts from a time-bucketed hub rather than always index 0.
+    const fiUrls: Array<string> = [];
+    const coldIsoGateway = createFlightsGateway({
+      now: () => nowMs + 7 * 25_000,
+      credentials: () => ({}),
+      fetchImpl: (input) => {
+        const url = extractFetchUrl(input);
+        if (url.includes("opensky-network.org") || url.includes("api.adsb.lol")) {
+          return Promise.resolve(new Response("rate limited", { status: 429 }));
+        }
+        if (url.includes("opendata.adsb.fi")) {
+          fiUrls.push(url);
+          return Promise.resolve(
+            Response.json({
+              now: Math.floor((nowMs + 7 * 25_000) / 1000),
+              aircraft: [
+                {
+                  hex: "7c9001",
+                  flight: "QFA901",
+                  lat: -33.9,
+                  lon: 151.2,
+                  alt_baro: 35_000,
+                  gs: 465,
+                  track: 180,
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(new Response("not found", { status: 404 }));
+      },
+    });
+    const fiRes = await coldIsoGateway(
+      new Request("https://earth.gxspace.tech/api/flights?stage=fast"),
+    );
+    expect(fiRes.status).toBe(200);
+    expect(fiUrls.length).toBeGreaterThanOrEqual(1);
+    expect(fiUrls[0]).not.toContain("/lat/40.7/lon/-74/");
+    expect(fiUrls[0]).not.toContain("/lat/50.5/lon/4/");
   });
 });

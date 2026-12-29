@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { ReactElement } from "react";
-import { AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry } from "three";
+import { AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, NormalBlending } from "three";
 
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -140,25 +140,27 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
     [line, sats],
   );
   return (
-    <group rotation={orbit.rot} renderOrder={5}>
-      <lineLoop geometry={line}>
+    <group rotation={orbit.rot}>
+      <lineLoop geometry={line} renderOrder={5.5}>
         <shaderMaterial
           vertexShader={orbitVertex}
           fragmentShader={orbitFragment}
           uniforms={lineUniforms}
           transparent
+          depthTest
           depthWrite={false}
           blending={AdditiveBlending}
         />
       </lineLoop>
-      <mesh geometry={sats} frustumCulled={false}>
+      <mesh geometry={sats} frustumCulled={false} renderOrder={5.47}>
         <shaderMaterial
           vertexShader={satelliteVertex}
           fragmentShader={satelliteFragment}
           uniforms={satUniforms}
           transparent
-          depthWrite={false}
-          blending={AdditiveBlending}
+          depthTest
+          depthWrite
+          blending={NormalBlending}
         />
       </mesh>
     </group>
@@ -186,12 +188,13 @@ export function OrbitalSystem({ shared }: { shared: SharedUniforms }): ReactElem
       {ORBITS.slice(0, HOLOGRAPHIC_SATELLITE_COUNT).map((o) => (
         <OrbitPath key={`${o.a}-${o.b}`} orbit={o} shared={shared} />
       ))}
-      <lineSegments geometry={tickGeo}>
+      <lineSegments geometry={tickGeo} renderOrder={5.5}>
         <shaderMaterial
           vertexShader={orbitVertex}
           fragmentShader={tickFragment}
           uniforms={tickUniforms}
           transparent
+          depthTest
           depthWrite={false}
           blending={AdditiveBlending}
         />

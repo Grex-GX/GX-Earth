@@ -17,7 +17,7 @@ const TWO_PI = Math.PI * 2;
 const SECONDS_PER_DAY = 86_400;
 
 export const SATELLITE_MIN_RADIUS = 1.055;
-export const SATELLITE_MAX_RADIUS = 1.34;
+export const SATELLITE_MAX_RADIUS = 1.72;
 
 export function classifyOrbitRegime(altitudeKm: number, eccentricity: number): SatelliteOrbitRegime {
   if (eccentricity >= 0.25) {
@@ -32,12 +32,20 @@ export function classifyOrbitRegime(altitudeKm: number, eccentricity: number): S
   return "GEO";
 }
 
-// Smooth logarithmic altitude mapping so LEO (~420 km), MEO (~20,200 km) and GEO (~35,786 km)
-// separate cleanly above aircraft [1.010..1.024] while staying inside GX EARTH's camera frustum.
+// Piecewise-continuous altitude mapping separating LEO [1.055..1.18], MEO [1.18..1.46],
+// and GEO/HEO [1.46..1.72] cleanly above aircraft [1.014..1.038] without distorting orbits.
 export function satelliteShellRadius(altitudeKm: number): number {
-  const clamped = Math.max(180, Math.min(45_000, altitudeKm));
-  const norm = Math.log1p(clamped / 400) / Math.log1p(45_000 / 400);
-  return SATELLITE_MIN_RADIUS + (SATELLITE_MAX_RADIUS - SATELLITE_MIN_RADIUS) * norm;
+  const alt = Math.max(180, Math.min(45_000, altitudeKm));
+  if (alt <= 2000) {
+    const t = Math.log1p((alt - 180) / 350) / Math.log1p((2000 - 180) / 350);
+    return SATELLITE_MIN_RADIUS + (1.18 - SATELLITE_MIN_RADIUS) * t;
+  }
+  if (alt <= 32_000) {
+    const t = (alt - 2000) / (32_000 - 2000);
+    return 1.18 + (1.46 - 1.18) * t ** 0.72;
+  }
+  const t = (alt - 32_000) / (45_000 - 32_000);
+  return 1.46 + (SATELLITE_MAX_RADIUS - 1.46) * t ** 0.65;
 }
 
 // Greenwich Mean Sidereal Time in radians (IAU 1982 approximation, <0.002 deg error for modern epochs).

@@ -122,7 +122,7 @@ function Index() {
       focusSeqRef.current += 1;
       const live = satellites.store.getLiveById(noradId);
       const targetDistance =
-        live === null ? 2.05 : Math.min(2.35, Math.max(1.76, live.shellRadius + 0.72));
+        live === null ? 2.15 : Math.min(2.75, Math.max(1.76, live.shellRadius + 0.72));
       return {
         entityId: `sat:${noradId}`,
         getLocalPosition: () => satellites.store.getLocalPositionById(noradId),

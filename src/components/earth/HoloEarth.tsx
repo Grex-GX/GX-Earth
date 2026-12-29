@@ -1,6 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactElement, RefObject } from "react";
+import { FrontSide } from "three";
 import type { Group } from "three";
 
 import {
@@ -38,7 +39,7 @@ import { useLandMask } from "./holo/useLandMask";
 import type { BuiltCablePolylines } from "@/lib/cables/geometry";
 import type { SceneDiagnosticsRef } from "@/lib/diagnostics/scene-diagnostics";
 import type { FlightBufferStore } from "@/lib/flights/flight-store";
-import { localToLatLng } from "@/lib/geo/coordinates";
+import { EARTH_OCCLUSION_RADIUS, localToLatLng } from "@/lib/geo/coordinates";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { RocketLaunchRecord } from "@/lib/rockets/types";
 import type { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
@@ -376,6 +377,11 @@ export function HoloEarth({
           selectedId={selectedCableId}
           onSelectCable={onSelectCable}
         />
+        {/* Invisible hardware depth occluder so satellites, orbits, aircraft, and arcs behind Earth are cleanly occluded */}
+        <mesh renderOrder={5.3} frustumCulled={false}>
+          <sphereGeometry args={[EARTH_OCCLUSION_RADIUS, tier.segments, tier.segments]} />
+          <meshBasicMaterial colorWrite={false} depthWrite depthTest side={FrontSide} />
+        </mesh>
         <LiveAircraftLayer
           enabled={mode === "exploring" && flightsEnabled}
           compact={tier.segments < 90}

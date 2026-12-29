@@ -67,6 +67,7 @@ async function fetchFlightsSnapshot(
   const startedMs = performance.now();
   const params = new URLSearchParams({
     stage,
+    limit: "1500",
     lat: String(Math.round(anchor.lat / 4) * 4),
     lng: String(Math.round(anchor.lng / 4) * 4),
   });

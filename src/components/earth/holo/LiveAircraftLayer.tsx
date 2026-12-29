@@ -25,7 +25,12 @@ import { HOLO_CYAN } from "@/lib/earth-config";
 import type { FlightBufferStore } from "@/lib/flights/flight-store";
 import { formatAltitude, projectAircraftPosition } from "@/lib/flights/dead-reckoning";
 import { MAX_WIRE_FLIGHTS } from "@/lib/flights/normalize";
-import { aircraftShellRadius, latLngToLocal } from "@/lib/geo/coordinates";
+import {
+  AIRCRAFT_MAX_RADIUS,
+  AIRCRAFT_MIN_RADIUS,
+  aircraftShellRadius,
+  latLngToLocal,
+} from "@/lib/geo/coordinates";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import { setSelectionTarget } from "@/lib/gestures/selection";
 import { pickFlightFromNdc } from "@/lib/spatial/spatial-picker";
@@ -166,13 +171,16 @@ export type HoveredFlight = {
 
 const aircraftVertex = `
   attribute float aSelected;
+  attribute float aAltNorm;
   varying vec2 vLocalPos;
   varying float vFacing;
   varying float vSelected;
+  varying float vAltNorm;
   varying float vShade;
   void main() {
     vLocalPos = position.xy;
     vSelected = aSelected;
+    vAltNorm = aAltNorm;
     vec4 instPos = instanceMatrix * vec4(position, 1.0);
     vec4 mvPos = modelViewMatrix * instPos;
     vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -181,7 +189,7 @@ const aircraftVertex = `
     vec3 facetView = normalize(normalMatrix * facetWorld);
     vec3 viewDir = normalize(-mvPos.xyz);
     vFacing = dot(radialNormal, viewDir);
-    vShade = 0.72 + 0.28 * max(0.0, dot(facetView, normalize(vec3(0.35, 0.55, 0.75))));
+    vShade = 0.56 + 0.44 * max(0.0, dot(facetView, normalize(vec3(0.35, 0.55, 0.75))));
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -194,6 +202,7 @@ const aircraftFragment = `
   varying vec2 vLocalPos;
   varying float vFacing;
   varying float vSelected;
+  varying float vAltNorm;
   varying float vShade;
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
@@ -202,13 +211,17 @@ const aircraftFragment = `
     float selectedHemi = mix(0.35, 1.0, smoothstep(-0.22, 0.04, vFacing));
     float hemi = mix(baseHemi, selectedHemi, vSelected);
     float noseFactor = smoothstep(-0.2, 0.92, vLocalPos.y);
-    float edgeMask = smoothstep(0.28, 0.54, abs(vLocalPos.x));
-    vec3 noseTint = mix(uAircraftColor, vec3(0.92, 0.99, 1.0), 0.72);
-    vec3 baseCol = mix(uAircraftColor, noseTint, noseFactor * 0.65) * vShade * (1.0 - edgeMask * 0.18);
+    float edgeMask = smoothstep(0.28, 0.62, abs(vLocalPos.x));
+    vec3 lowCol = uAircraftColor * 0.85;
+    vec3 highCol = mix(uAircraftColor, vec3(0.92, 0.99, 1.0), 0.55);
+    vec3 altTint = mix(lowCol, highCol, clamp(vAltNorm, 0.0, 1.0));
+    vec3 noseTint = mix(altTint, vec3(0.94, 0.99, 1.0), 0.55);
+    vec3 baseCol = mix(altTint, noseTint, noseFactor * 0.55) * vShade * (1.0 - edgeMask * 0.16);
     float pulse = 0.88 + 0.12 * sin(uTime * 5.0);
-    vec3 col = mix(baseCol, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
-    float toneScale = 0.55 + 0.45 * uTone;
-    float alpha = mix(0.86, 1.0, vSelected) * hemi * reveal * toneScale;
+    vec3 col = mix(baseCol, vec3(0.96, 1.0, 1.0) * pulse, vSelected);
+    float toneScale = 0.62 + 0.38 * uTone;
+    float alpha = mix(0.95, 1.0, vSelected) * hemi * reveal * toneScale;
+    if (alpha <= 0.08) discard;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -240,32 +253,43 @@ const trailFragment = `
   }
 `;
 
-// Volumetric 3D swept delta dart (dorsal spine + ventral keel + crisp swept wings), pointing +Y, radial +Z.
+// Sculpted 3D volumetric aircraft (fuselage spine, dihedral wings, tailplane, vertical fin),
+// pointing +Y along heading and radial +Z away from Earth. Overall length matches 1.63 units.
 function buildChevronGeometry(): BufferGeometry {
   const nose = [0, 0.95, 0.04] as const;
-  const ridge = [0, -0.18, 0.24] as const;
-  const keel = [0, -0.24, -0.07] as const;
-  const tail = [0, -0.36, 0.02] as const;
-  const wingL = [-0.54, -0.68, -0.02] as const;
-  const wingR = [0.54, -0.68, -0.02] as const;
+  const spine = [0, -0.1, 0.28] as const;
+  const keel = [0, -0.18, -0.1] as const;
+  const tail = [0, -0.68, 0.04] as const;
+  const rootL = [-0.16, 0.14, 0.06] as const;
+  const rootR = [0.16, 0.14, 0.06] as const;
+  const wingL = [-0.62, -0.28, 0.06] as const;
+  const wingR = [0.62, -0.28, 0.06] as const;
+  const htailL = [-0.28, -0.68, 0.05] as const;
+  const htailR = [0.28, -0.68, 0.05] as const;
+  const finBase = [0, -0.34, 0.18] as const;
+  const finTip = [0, -0.68, 0.44] as const;
+  const finRear = [0, -0.66, 0.06] as const;
 
   const vertices = new Float32Array([
-    // Upper left wing facet
-    ...nose, ...wingL, ...ridge,
-    // Upper right wing facet
-    ...nose, ...ridge, ...wingR,
-    // Upper rear left taper
-    ...ridge, ...wingL, ...tail,
-    // Upper rear right taper
-    ...ridge, ...tail, ...wingR,
-    // Lower left hull facet
-    ...nose, ...keel, ...wingL,
-    // Lower right hull facet
-    ...nose, ...wingR, ...keel,
-    // Lower rear left facet
-    ...keel, ...tail, ...wingL,
-    // Lower rear right facet
-    ...keel, ...wingR, ...tail,
+    // Upper fuselage (4 facets)
+    ...nose, ...rootL, ...spine,
+    ...nose, ...spine, ...rootR,
+    ...spine, ...rootL, ...tail,
+    ...spine, ...tail, ...rootR,
+    // Lower fuselage keel (4 facets)
+    ...nose, ...keel, ...rootL,
+    ...nose, ...rootR, ...keel,
+    ...keel, ...tail, ...rootL,
+    ...keel, ...rootR, ...tail,
+    // Swept main wings (left & right, upper + lower thickness via dihedral)
+    ...rootL, ...wingL, ...tail,
+    ...rootR, ...tail, ...wingR,
+    // Horizontal tailplane stabilizers
+    ...spine, ...htailL, ...tail,
+    ...spine, ...tail, ...htailR,
+    // Vertical dorsal tail fin (both sides visible)
+    ...finBase, ...finRear, ...finTip,
+    ...finBase, ...finTip, ...finRear,
   ]);
   const geo = new BufferGeometry();
   geo.setAttribute("position", new BufferAttribute(vertices, 3));
@@ -355,12 +379,15 @@ export function LiveAircraftLayer({
   const lastHoveredIdRef = useRef<string | null>(null);
   const { camera, gl, size } = useThree();
 
-  const { chevronGeo, selectedAttr } = useMemo(() => {
+  const { chevronGeo, selectedAttr, altAttr } = useMemo(() => {
     const geo = buildChevronGeometry();
     const attr = new InstancedBufferAttribute(new Float32Array(MAX_WIRE_FLIGHTS), 1);
     attr.setUsage(DynamicDrawUsage);
+    const alt = new InstancedBufferAttribute(new Float32Array(MAX_WIRE_FLIGHTS), 1);
+    alt.setUsage(DynamicDrawUsage);
     geo.setAttribute("aSelected", attr);
-    return { chevronGeo: geo, selectedAttr: attr };
+    geo.setAttribute("aAltNorm", alt);
+    return { chevronGeo: geo, selectedAttr: attr, altAttr: alt };
   }, []);
   const trailGeo = useMemo(buildTrailGeometry, []);
 
@@ -589,6 +616,8 @@ export function LiveAircraftLayer({
 
     const matrixArray = mesh.instanceMatrix.array;
     const selectedArray = selectedAttr.array;
+    const altArray = altAttr.array;
+    const altSpan = AIRCRAFT_MAX_RADIUS - AIRCRAFT_MIN_RADIUS;
 
     for (let i = 0; i < visible; i += 1) {
       const px = store.posX[i] ?? 0;
@@ -603,13 +632,24 @@ export function LiveAircraftLayer({
       const ry = (store.rightY[i] ?? 0) * scale;
       const rz = (store.rightZ[i] ?? 0) * scale;
 
-      const fx = (store.fwdX[i] ?? 0) * scale;
-      const fy = (store.fwdY[i] ?? 1) * scale;
-      const fz = (store.fwdZ[i] ?? 0) * scale;
+      const bfx = store.fwdX[i] ?? 0;
+      const bfy = store.fwdY[i] ?? 1;
+      const bfz = store.fwdZ[i] ?? 0;
+      const bux = store.upX[i] ?? 0;
+      const buy = store.upY[i] ?? 0;
+      const buz = store.upZ[i] ?? 1;
 
-      const ux = (store.upX[i] ?? 0) * scale;
-      const uy = (store.upY[i] ?? 0) * scale;
-      const uz = (store.upZ[i] ?? 1) * scale;
+      const pitch = store.livePitchRad[i] ?? 0;
+      const cosP = Math.cos(pitch);
+      const sinP = Math.sin(pitch);
+
+      const fx = (bfx * cosP + bux * sinP) * scale;
+      const fy = (bfy * cosP + buy * sinP) * scale;
+      const fz = (bfz * cosP + buz * sinP) * scale;
+
+      const ux = (bux * cosP - bfx * sinP) * scale;
+      const uy = (buy * cosP - bfy * sinP) * scale;
+      const uz = (buz * cosP - bfz * sinP) * scale;
 
       matrixArray[baseOffset] = rx;
       matrixArray[baseOffset + 1] = ry;
@@ -632,10 +672,13 @@ export function LiveAircraftLayer({
       matrixArray[baseOffset + 15] = 1;
 
       selectedArray[i] = isSelected ? 1 : 0;
+      const radius = store.liveRadius[i] ?? AIRCRAFT_MIN_RADIUS;
+      altArray[i] = Math.max(0, Math.min(1, (radius - AIRCRAFT_MIN_RADIUS) / altSpan));
     }
 
     mesh.instanceMatrix.needsUpdate = true;
     selectedAttr.needsUpdate = true;
+    altAttr.needsUpdate = true;
 
     // Update selected flight trail + vertical ground-drop stalk (1 draw call total).
     const trailObj = trailRef.current;
@@ -700,7 +743,8 @@ export function LiveAircraftLayer({
           fragmentShader={aircraftFragment}
           uniforms={aircraftUniforms}
           transparent
-          depthWrite={false}
+          depthTest
+          depthWrite
           side={DoubleSide}
           blending={NormalBlending}
         />
@@ -708,7 +752,7 @@ export function LiveAircraftLayer({
       <lineSegments
         ref={trailRef}
         geometry={trailGeo}
-        renderOrder={5.5}
+        renderOrder={5.56}
         frustumCulled={false}
         visible={false}
       >
@@ -717,6 +761,7 @@ export function LiveAircraftLayer({
           fragmentShader={trailFragment}
           uniforms={trailUniforms}
           transparent
+          depthTest
           depthWrite={false}
           blending={AdditiveBlending}
         />

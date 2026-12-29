@@ -15,6 +15,7 @@ import {
   surfaceToneForViewport,
   viewportKind,
 } from "@/lib/earth-config";
+import { satelliteShellRadius } from "@/lib/satellites/orbital-math";
 
 describe("viewportKind responsive classification", () => {
   it("classifies standard desktop viewports", () => {
@@ -113,5 +114,14 @@ describe("viewportKind responsive classification", () => {
     expect(clampFocusDistance(1.2, 1.096, 5.6)).toBeCloseTo(MIN_ZOOM_DISTANCE, 4);
     expect(clampFocusDistance(9.0, 1.326, 5.6)).toBe(5.6);
     expect(clampFocusDistance(Number.NaN, 1.326, 5.6)).toBeCloseTo(1.546, 4);
+
+    // Expanded v0.9.12 orbital shells keep safe clearance >= 0.22 >> CAMERA_NEAR.
+    const geoR = satelliteShellRadius(35_786);
+    const meoR = satelliteShellRadius(20_200);
+    const leoR = satelliteShellRadius(420);
+    expect(safeMinZoomDistance(geoR) - geoR).toBeGreaterThanOrEqual(ENTITY_CAMERA_CLEARANCE - 1e-6);
+    expect(safeMinZoomDistance(meoR) - meoR).toBeGreaterThanOrEqual(ENTITY_CAMERA_CLEARANCE - 1e-6);
+    expect(safeMinZoomDistance(leoR) - leoR).toBeGreaterThanOrEqual(ENTITY_CAMERA_CLEARANCE - 1e-6);
+    expect(clampFocusDistance(1.5, geoR, 5.6) - geoR).toBeGreaterThanOrEqual(ENTITY_CAMERA_CLEARANCE - 1e-6);
   });
 });

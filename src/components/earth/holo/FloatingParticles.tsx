@@ -50,12 +50,13 @@ export function FloatingParticles({
     [geometry],
   );
   return (
-    <points geometry={geometry} frustumCulled={false}>
+    <points geometry={geometry} renderOrder={5.58} frustumCulled={false}>
       <shaderMaterial
         vertexShader={floatVertex}
         fragmentShader={floatFragment}
         uniforms={uniforms}
         transparent
+        depthTest
         depthWrite={false}
         blending={AdditiveBlending}
       />

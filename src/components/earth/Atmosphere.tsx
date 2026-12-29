@@ -105,7 +105,7 @@ export function Atmosphere({
   return (
     <group>
       {compact ? null : (
-        <mesh renderOrder={6} scale={1.022}>
+        <mesh renderOrder={5.2} scale={1.022}>
           <sphereGeometry args={[1, segments, segments]} />
           <shaderMaterial
             vertexShader={vertexShader}
@@ -118,7 +118,7 @@ export function Atmosphere({
           />
         </mesh>
       )}
-      <mesh renderOrder={6} scale={compact ? 1.075 : 1.085}>
+      <mesh renderOrder={5.2} scale={compact ? 1.075 : 1.085}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}
@@ -130,7 +130,7 @@ export function Atmosphere({
           depthWrite={false}
         />
       </mesh>
-      <mesh renderOrder={6} scale={1.007}>
+      <mesh renderOrder={5.2} scale={1.007}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={vertexShader}

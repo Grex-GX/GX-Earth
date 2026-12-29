@@ -10,10 +10,10 @@ export const RAD_TO_DEG = 180 / Math.PI;
 export const VESSEL_SHELL_RADIUS = 1.0045;
 export const CITY_SHELL_RADIUS = 1.008;
 export const EVENT_SHELL_RADIUS = 1.0082;
-export const AIRCRAFT_MIN_RADIUS = 1.01;
-export const AIRCRAFT_MAX_RADIUS = 1.024;
+export const AIRCRAFT_MIN_RADIUS = 1.014;
+export const AIRCRAFT_MAX_RADIUS = 1.038;
 export const AIRCRAFT_CEILING_M = 14_000;
-export const EARTH_OCCLUSION_RADIUS = 0.998;
+export const EARTH_OCCLUSION_RADIUS = 0.997;
 
 export type Vec3Tuple = [number, number, number];
 
@@ -86,4 +86,28 @@ export function ecefToLocalUnit(xEcef: number, yEcef: number, zEcef: number): Ve
     return [0, 0, 1];
   }
   return [yEcef / len, zEcef / len, xEcef / len];
+}
+
+// Returns true when the line segment from camLocal to targetLocal intersects
+// the origin-centered Earth sphere of radius `earthRadius`.
+export function isOccludedByEarthSphere(
+  camLocal: readonly [number, number, number],
+  targetLocal: readonly [number, number, number],
+  earthRadius: number = EARTH_OCCLUSION_RADIUS,
+): boolean {
+  const cx = camLocal[0];
+  const cy = camLocal[1];
+  const cz = camLocal[2];
+  const dx = targetLocal[0] - cx;
+  const dy = targetLocal[1] - cy;
+  const dz = targetLocal[2] - cz;
+  const lenSq = dx * dx + dy * dy + dz * dz;
+  if (lenSq <= 1e-12) {
+    return false;
+  }
+  const t = Math.max(0, Math.min(1, -(cx * dx + cy * dy + cz * dz) / lenSq));
+  const px = cx + dx * t;
+  const py = cy + dy * t;
+  const pz = cz + dz * t;
+  return px * px + py * py + pz * pz < earthRadius * earthRadius;
 }

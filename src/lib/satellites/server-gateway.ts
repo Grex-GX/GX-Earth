@@ -18,10 +18,11 @@ import type {
 const CELESTRAK_BASE = "https://celestrak.org/NORAD/elements/gp.php";
 const CACHE_TTL_MS = 6 * 3_600_000;
 const COOLDOWN_MS = 10 * 60_000;
-const UPSTREAM_TIMEOUT_MS = 9500;
-const MAX_SATELLITES = 480;
-const COLOCATED_MIN_DIST_3D = 0.008;
-const USER_AGENT = "GX-EARTH/0.9.7 (+https://earth.gxspace.tech)";
+const UPSTREAM_TIMEOUT_MS = 6500;
+const GROUP_FETCH_BATCH_SIZE = 4;
+const MAX_SATELLITES = 960;
+const COLOCATED_MIN_DIST_3D = 0.012;
+const USER_AGENT = "GX-EARTH/0.9.12 (+https://earth.gxspace.tech)";
 
 const PRIMARY_STATION_IDS = new Set(["25544", "48274"]);
 const DOCKED_OR_DEBRIS_PATTERN =
@@ -103,13 +104,18 @@ type GroupSpec = {
 const GROUPS: ReadonlyArray<GroupSpec> = [
   { group: "stations", satClass: "station", limit: 30 },
   { group: "gps-ops", satClass: "navigation", limit: 32 },
-  { group: "galileo", satClass: "navigation", limit: 30 },
-  { group: "glonass-ops", satClass: "navigation", limit: 28 },
-  { group: "weather", satClass: "weather", limit: 50 },
-  { group: "resource", satClass: "earth-obs", limit: 80 },
-  { group: "science", satClass: "science", limit: 60 },
-  { group: "geo", satClass: "comms", limit: 80 },
-  { group: "visual", satClass: "earth-obs", limit: 90 },
+  { group: "galileo", satClass: "navigation", limit: 32 },
+  { group: "glo-ops", satClass: "navigation", limit: 32 },
+  { group: "beidou", satClass: "navigation", limit: 40 },
+  { group: "weather", satClass: "weather", limit: 65 },
+  { group: "resource", satClass: "earth-obs", limit: 110 },
+  { group: "science", satClass: "science", limit: 50 },
+  { group: "visual", satClass: "earth-obs", limit: 110 },
+  { group: "planet", satClass: "earth-obs", limit: 80 },
+  { group: "spire", satClass: "weather", limit: 60 },
+  { group: "iridium-NEXT", satClass: "comms", limit: 75 },
+  { group: "oneweb", satClass: "comms", limit: 160 },
+  { group: "geo", satClass: "comms", limit: 140 },
 ];
 
 type CachedEntry = {
@@ -170,11 +176,20 @@ function parseCelesTrakGroupJson(
     eligible.push(rec);
   }
 
+  const orderedEligible =
+    eligible.length > limit && limit > 0
+      ? eligible.toSorted((a, b) => {
+          const phaseA = (((a.RA_OF_ASC_NODE + a.ARG_OF_PERICENTER + a.MEAN_ANOMALY) % 360) + 360) % 360;
+          const phaseB = (((b.RA_OF_ASC_NODE + b.ARG_OF_PERICENTER + b.MEAN_ANOMALY) % 360) + 360) % 360;
+          return phaseA - phaseB;
+        })
+      : eligible;
+
   const out: Array<SatelliteElement> = [];
-  const targetCount = Math.min(eligible.length, Math.max(0, limit));
-  const step = eligible.length > limit && limit > 0 ? eligible.length / limit : 1;
+  const targetCount = Math.min(orderedEligible.length, Math.max(0, limit));
+  const step = orderedEligible.length > limit && limit > 0 ? orderedEligible.length / limit : 1;
   for (let k = 0; k < targetCount; k += 1) {
-    const rec = eligible[Math.floor(k * step)];
+    const rec = orderedEligible[Math.floor(k * step)];
     if (rec === undefined) {
       break;
     }
@@ -326,6 +341,27 @@ async function fetchGroup(
   }
 }
 
+async function fetchGroupsInBatches(
+  fetchImpl: typeof fetch,
+  groups: ReadonlyArray<GroupSpec>,
+  batchSize: number,
+  start = 0,
+  acc: Array<PromiseSettledResult<FetchGroupResult>> = [],
+): Promise<Array<PromiseSettledResult<FetchGroupResult>>> {
+  if (start >= groups.length) {
+    return acc;
+  }
+  const batch = groups.slice(start, start + batchSize);
+  const batchResults = await Promise.allSettled(batch.map((g) => fetchGroup(fetchImpl, g)));
+  for (let b = 0; b < batchResults.length; b += 1) {
+    const item = batchResults[b];
+    if (item !== undefined) {
+      acc.push(item);
+    }
+  }
+  return fetchGroupsInBatches(fetchImpl, groups, batchSize, start + batchSize, acc);
+}
+
 export type SatellitesGatewayDeps = {
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -428,7 +464,8 @@ export function createSatellitesGateway(
 
     if (state.inFlight === null) {
       state.inFlight = (async (): Promise<CachedEntry | null> => {
-        const results = await Promise.allSettled(GROUPS.map((g) => fetchGroup(fetchImpl, g)));
+        // Fetch in bounded batches of 4 to stay safely under Cloudflare Workers' 6-socket cap.
+        const results = await fetchGroupsInBatches(fetchImpl, GROUPS, GROUP_FETCH_BATCH_SIZE);
         const byNorad = new Map<string, SatelliteElement>();
         let throttled = false;
         let receivedCount = 0;

@@ -135,15 +135,18 @@ function buildOrbitGeometry(): BufferGeometry {
 
 const satVertex = `
   attribute float aSelected;
+  attribute float aRegime;
   varying float vSelected;
+  varying float vRegime;
   varying float vShade;
   varying float vBusMask;
   void main() {
     vSelected = aSelected;
+    vRegime = aRegime;
     vBusMask = 1.0 - smoothstep(0.24, 0.36, abs(position.x));
     vec3 facetWorld = normalize(mat3(instanceMatrix) * normal);
     vec3 facetView = normalize(normalMatrix * facetWorld);
-    vShade = 0.68 + 0.32 * max(0.0, dot(facetView, normalize(vec3(0.4, 0.6, 0.7))));
+    vShade = 0.62 + 0.38 * max(0.0, dot(facetView, normalize(vec3(0.4, 0.6, 0.7))));
     vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
   }
@@ -155,15 +158,24 @@ const satFragment = `
   uniform float uTone;
   uniform float uTime;
   varying float vSelected;
+  varying float vRegime;
   varying float vShade;
   varying float vBusMask;
   void main() {
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
+    float isMeo = 1.0 - smoothstep(0.2, 0.6, abs(vRegime - 1.0));
+    float isGeo = 1.0 - smoothstep(0.2, 0.6, abs(vRegime - 2.0));
+    float isHeo = smoothstep(2.4, 2.8, vRegime);
+    vec3 regimeTint = uSatelliteColor;
+    regimeTint = mix(regimeTint, mix(uSatelliteColor, vec3(0.38, 0.72, 1.0), 0.42), isMeo);
+    regimeTint = mix(regimeTint, mix(uSatelliteColor, vec3(0.78, 0.96, 1.0), 0.38), isGeo);
+    regimeTint = mix(regimeTint, mix(uSatelliteColor, vec3(0.62, 0.74, 1.0), 0.45), isHeo);
     float pulse = 0.88 + 0.12 * sin(uTime * 4.0);
-    vec3 busCol = mix(uSatelliteColor * 0.82, mix(uSatelliteColor, vec3(0.94, 0.99, 1.0), 0.45), vBusMask);
+    vec3 busCol = mix(regimeTint * 0.82, mix(regimeTint, vec3(0.94, 0.99, 1.0), 0.45), vBusMask);
     vec3 col = mix(busCol * vShade, vec3(0.95, 1.0, 1.0) * pulse, vSelected);
-    float alpha = mix(0.88, 1.0, vSelected) * reveal * (0.55 + 0.45 * uTone);
+    float alpha = mix(0.96, 1.0, vSelected) * reveal * (0.65 + 0.35 * uTone);
+    if (alpha <= 0.08) discard;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -296,12 +308,15 @@ export function LiveSatellitesLayer({
   });
   const { camera, gl } = useThree();
 
-  const { glyphGeo, selectedAttr } = useMemo(() => {
+  const { glyphGeo, selectedAttr, regimeAttr } = useMemo(() => {
     const geo = buildSatelliteGlyph();
     const attr = new InstancedBufferAttribute(new Float32Array(store.maxCapacity), 1);
     attr.setUsage(DynamicDrawUsage);
+    const regime = new InstancedBufferAttribute(new Float32Array(store.maxCapacity), 1);
+    regime.setUsage(DynamicDrawUsage);
     geo.setAttribute("aSelected", attr);
-    return { glyphGeo: geo, selectedAttr: attr };
+    geo.setAttribute("aRegime", regime);
+    return { glyphGeo: geo, selectedAttr: attr, regimeAttr: regime };
   }, [store.maxCapacity]);
   const orbitGeo = useMemo(buildOrbitGeometry, []);
 
@@ -426,6 +441,7 @@ export function LiveSatellitesLayer({
     const selectedIndex = selectedId === null ? -1 : store.getIndexById(selectedId);
     const matArr = mesh.instanceMatrix.array;
     const selArr = selectedAttr.array;
+    const regimeArr = regimeAttr.array;
 
     for (let i = 0; i < count; i += 1) {
       const px = store.posX[i] ?? 0;
@@ -471,10 +487,15 @@ export function LiveSatellitesLayer({
       matArr[o + 14] = pz;
       matArr[o + 15] = 1;
       selArr[i] = isSel ? 1 : 0;
+      const el = store.getElementAt(i);
+      const regime = el?.orbitRegime;
+      regimeArr[i] =
+        regime === "MEO" ? 1 : regime === "GEO" ? 2 : regime === "HEO" ? 3 : 0;
     }
 
     mesh.instanceMatrix.needsUpdate = true;
     selectedAttr.needsUpdate = true;
+    regimeAttr.needsUpdate = true;
 
     const orbitObj = orbitRef.current;
     if (orbitObj === null) {
@@ -553,7 +574,7 @@ export function LiveSatellitesLayer({
       <instancedMesh
         ref={meshRef}
         args={[glyphGeo, undefined, store.maxCapacity]}
-        renderOrder={5.6}
+        renderOrder={5.45}
         frustumCulled={false}
       >
         <shaderMaterial
@@ -561,7 +582,8 @@ export function LiveSatellitesLayer({
           fragmentShader={satFragment}
           uniforms={satUniforms}
           transparent
-          depthWrite={false}
+          depthTest
+          depthWrite
           side={DoubleSide}
           blending={NormalBlending}
         />
@@ -578,6 +600,7 @@ export function LiveSatellitesLayer({
           fragmentShader={orbitFragment}
           uniforms={orbitUniforms}
           transparent
+          depthTest
           depthWrite={false}
           blending={AdditiveBlending}
         />

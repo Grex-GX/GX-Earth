@@ -9,6 +9,7 @@ import {
   DEMO_SATELLITE_COUNT,
   generateDemoSatellitesSnapshot,
 } from "@/lib/satellites/demo-satellites";
+import { isOccludedByEarthSphere } from "@/lib/geo/coordinates";
 import {
   propagateSatellite,
   sampleSatelliteOrbitPoints,
@@ -34,6 +35,22 @@ function getRequestUrl(input: RequestInfo | URL): string {
     return input;
   }
   return "url" in input ? input.url : input.href;
+}
+
+function makeGroupOmm(prefix: number, count: number, meanMotion: number): string {
+  return JSON.stringify(
+    Array.from({ length: count }, (_, i) => ({
+      OBJECT_NAME: `SAT-${String(prefix)}-${String(i)}`,
+      NORAD_CAT_ID: prefix * 1000 + i,
+      EPOCH: "2026-12-28T00:00:00.000000",
+      MEAN_MOTION: meanMotion,
+      ECCENTRICITY: 0.0005,
+      INCLINATION: meanMotion < 2 ? 0.1 : 53.0,
+      RA_OF_ASC_NODE: (i * 360) / Math.max(1, count),
+      ARG_OF_PERICENTER: 0,
+      MEAN_ANOMALY: (i * 47) % 360,
+    })),
+  );
 }
 
 describe("Phase B satellite orbital propagation and DEMO catalog", () => {
@@ -312,5 +329,113 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
     expect(computeSatelliteInstanceScale(0.1, false, 1.0)).toBe(0);
     expect(computeSatelliteInstanceScale(0.13, false, 1.0)).toBeGreaterThan(0);
     expect(SATELLITE_SELECTED_MIN_DIST).toBeGreaterThan(CAMERA_NEAR);
+  });
+
+  it("separates LEO/MEO/GEO shells monotonically, occludes behind Earth, batches CelesTrak <=4 sockets with glo-ops, and scales to 1,500 satellites", async () => {
+    const rLeo = satelliteShellRadius(420);
+    const rBoundaryLeoMeo = satelliteShellRadius(2000);
+    const rMeo = satelliteShellRadius(20_200);
+    const rBoundaryMeoGeo = satelliteShellRadius(32_000);
+    const rGeo = satelliteShellRadius(35_786);
+    const rHeo = satelliteShellRadius(42_000);
+
+    expect(rLeo).toBeGreaterThan(SATELLITE_MIN_RADIUS);
+    expect(rLeo).toBeLessThan(1.18);
+    expect(rBoundaryLeoMeo).toBeCloseTo(1.18, 5);
+    expect(rMeo).toBeGreaterThanOrEqual(1.34);
+    expect(rMeo).toBeLessThanOrEqual(1.44);
+    expect(rBoundaryMeoGeo).toBeCloseTo(1.46, 5);
+    expect(rGeo).toBeGreaterThanOrEqual(1.52);
+    expect(rGeo).toBeLessThanOrEqual(1.64);
+    expect(rHeo).toBeGreaterThan(rGeo);
+    expect(rHeo).toBeLessThanOrEqual(SATELLITE_MAX_RADIUS);
+    expect(rMeo - rLeo).toBeGreaterThanOrEqual(0.25);
+    expect(rGeo - rMeo).toBeGreaterThanOrEqual(0.14);
+
+    // Analytical occlusion on LEO/GEO rings: front & limb visible, far-side occluded.
+    const cam: readonly [number, number, number] = [0, 0, 4.2];
+    expect(isOccludedByEarthSphere(cam, [0, 0, rGeo])).toBe(false);
+    expect(isOccludedByEarthSphere(cam, [rGeo, 0, -0.4])).toBe(false);
+    expect(isOccludedByEarthSphere(cam, [0, 0, -rGeo])).toBe(true);
+    expect(isOccludedByEarthSphere(cam, [0, 0, -rLeo])).toBe(true);
+
+    // Gateway uses glo-ops (not broken glonass-ops), includes beidou & iridium-NEXT, and stays <=4 sockets/batch.
+    const requestedUrls: Array<string> = [];
+    let active = 0;
+    let peak = 0;
+    const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
+
+    const gateway = createSatellitesGateway({
+      now: () => nowMs,
+      fetchImpl: (input) => {
+        const url = getRequestUrl(input);
+        requestedUrls.push(url);
+        active += 1;
+        peak = Math.max(peak, active);
+        return Promise.resolve().then(() => {
+          active -= 1;
+          if (url.includes("GROUP=geo")) {
+            return new Response(makeGroupOmm(90, 220, 1.0027), { status: 200 });
+          }
+          if (url.includes("GROUP=oneweb")) {
+            return new Response(makeGroupOmm(70, 200, 13.1), { status: 200 });
+          }
+          if (url.includes("GROUP=resource")) {
+            return new Response(makeGroupOmm(50, 140, 14.5), { status: 200 });
+          }
+          if (url.includes("GROUP=visual")) {
+            return new Response(makeGroupOmm(60, 140, 14.9), { status: 200 });
+          }
+          if (url.includes("GROUP=glo-ops")) {
+            return new Response(makeGroupOmm(40, 29, 2.13), { status: 200 });
+          }
+          return new Response("[]", { status: 200 });
+        });
+      },
+    });
+    const res = await gateway(new Request("https://earth.gxspace.tech/api/satellites"));
+    expect(res.status).toBe(200);
+    expect(requestedUrls.some((u) => u.includes("GROUP=glo-ops"))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes("GROUP=glonass-ops"))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes("GROUP=beidou"))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes("GROUP=iridium-NEXT"))).toBe(true);
+    expect(peak).toBeLessThanOrEqual(4);
+
+    const decoded = decodeSatellitesPayload(await res.text());
+    expect(decoded).not.toBeNull();
+    expect(decoded?.satellites.length ?? 0).toBeGreaterThan(500);
+    expect(decoded?.satellites.length ?? 0).toBeLessThanOrEqual(960);
+
+    // SatelliteBufferStore supports 1,500 satellites and detects co-located pairs via O(N) spatial hash.
+    const store = new SatelliteBufferStore();
+    expect(store.maxCapacity).toBe(1536);
+    const twinA = {
+      noradId: "TWIN-1",
+      name: "TWIN-1",
+      satClass: "comms" as const,
+      epochMs: nowMs,
+      meanMotionRevPerDay: 1.0027,
+      eccentricity: 0.0002,
+      inclinationDeg: 0.05,
+      raanDeg: 10,
+      argPerigeeDeg: 0,
+      meanAnomalyDeg: 45,
+      periodMin: 1436,
+      orbitRegime: "GEO" as const,
+    };
+    const twinB = { ...twinA, noradId: "TWIN-2", name: "TWIN-2" };
+    store.ingestSnapshot(
+      {
+        provider: "demo",
+        freshness: "demo",
+        observedAtMs: nowMs,
+        totalTracked: 2,
+        staleReason: null,
+        satellites: [twinA, twinB],
+      },
+      nowMs,
+    );
+    expect(store.duplicatePosCount).toBe(1);
+    expect(store.overlapPairCount).toBe(1);
   });
 });

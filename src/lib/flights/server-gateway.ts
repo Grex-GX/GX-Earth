@@ -17,11 +17,13 @@ const ADSB_LOL_MIL_URL = "https://api.adsb.lol/v2/mil";
 const ADSB_FI_POINT_BASE = "https://opendata.adsb.fi/api/v2/lat";
 const ADSB_FI_MIL_URL = "https://opendata.adsb.fi/api/v2/mil";
 
-const REAL_AIRCRAFT_CAP = 1000;
+export const DEFAULT_REAL_AIRCRAFT_CAP = 1500;
+export const MIN_REAL_AIRCRAFT_CAP = 250;
+export const MAX_REAL_AIRCRAFT_CAP = 3000;
 const FRESH_TTL_MS = 15_000;
-const FALLBACK_TTL_MS = 35_000;
+const FALLBACK_TTL_MS = 45_000;
 const STALE_SWR_TTL_MS = 180_000;
-const ROLLING_POOL_TTL_MS = 240_000;
+const ROLLING_POOL_TTL_MS = 360_000;
 const REGIONAL_RADIUS_NM = 250;
 const OPENSKY_TIMEOUT_MS = 4800;
 const ADSB_TIMEOUT_MS = 3800;
@@ -31,7 +33,7 @@ const ADSB_LOL_429_COOLDOWN_MS = 10 * 60_000;
 const MIN_COOLDOWN_MS = 30_000;
 const MAX_COOLDOWN_MS = 30 * 60_000;
 const FAILURE_COOLDOWN_MS = 45_000;
-const USER_AGENT = "GX-EARTH/0.9.7 (+https://earth.gxspace.tech)";
+const USER_AGENT = "GX-EARTH/0.9.12 (+https://earth.gxspace.tech)";
 
 type HubSpec = {
   lat: number;
@@ -55,12 +57,12 @@ function buildHubUrl(hub: HubSpec): string {
 // Africa, Middle East, India, East/SE Asia, Oceania, Pacific & Global Military).
 // Strictly <= 5 concurrent outbound sockets per wave (max 1 adsb.fi call per wave to respect its 1 req/s rule).
 const GLOBAL_HUB_WAVES: ReadonlyArray<ReadonlyArray<HubSpec>> = [
-  // Wave 0: W.Europe (London), US Northeast (NYC), Middle East (Dubai), East Asia (Tokyo)
+  // Wave 0: W.Europe (London), US Northeast (NYC), East Asia (Tokyo), Middle East (Dubai via adsb.fi)
   [
     { lat: 51.5, lng: -0.1, provider: "adsb-lol", isMilitaryFeed: false },
     { lat: 40.7, lng: -74.0, provider: "adsb-lol", isMilitaryFeed: false },
-    { lat: 25.2, lng: 55.3, provider: "adsb-lol", isMilitaryFeed: false },
     { lat: 35.7, lng: 139.7, provider: "adsb-lol", isMilitaryFeed: false },
+    { lat: 25.2, lng: 55.3, provider: "adsb-fi", isMilitaryFeed: false },
   ],
   // Wave 1: US West (LAX), South America (Sao Paulo), SE Asia (Singapore), Oceania (Sydney via adsb.fi), Military
   [
@@ -102,13 +104,15 @@ const GLOBAL_HUB_WAVES: ReadonlyArray<ReadonlyArray<HubSpec>> = [
 
 // Single-socket adsb.fi global rotation hubs used when adsb.lol hits its 500/day POP IP quota.
 const ADSB_FI_FAILOVER_HUBS: ReadonlyArray<HubSpec> = [
-  { lat: 50.5, lng: 4.0, provider: "adsb-fi", isMilitaryFeed: false },
   { lat: 40.7, lng: -74.0, provider: "adsb-fi", isMilitaryFeed: false },
-  { lat: 35.5, lng: -118.5, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 50.5, lng: 4.0, provider: "adsb-fi", isMilitaryFeed: false },
   { lat: 35.7, lng: 139.7, provider: "adsb-fi", isMilitaryFeed: false },
-  { lat: 1.3, lng: 103.9, provider: "adsb-fi", isMilitaryFeed: false },
-  { lat: -23.5, lng: -46.6, provider: "adsb-fi", isMilitaryFeed: false },
   { lat: 25.2, lng: 55.3, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 34.0, lng: -118.2, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: -23.5, lng: -46.6, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: 1.3, lng: 103.9, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: -33.9, lng: 151.2, provider: "adsb-fi", isMilitaryFeed: false },
+  { lat: -26.1, lng: 28.2, provider: "adsb-fi", isMilitaryFeed: false },
   { lat: 0, lng: 0, provider: "adsb-fi", isMilitaryFeed: true },
 ];
 
@@ -153,6 +157,7 @@ type GatewayState = {
   contributingRegions: Set<string>;
   waveCursor: number;
   fiFailoverCursor: number;
+  fiCursorInitialized: boolean;
   inFlight: Map<string, Promise<CachedEntry | null>>;
   openSkyCooldownUntilMs: number;
   adsbLolCooldownUntilMs: number;
@@ -173,6 +178,7 @@ function createGatewayState(): GatewayState {
     contributingRegions: new Set(),
     waveCursor: 0,
     fiFailoverCursor: 0,
+    fiCursorInitialized: false,
     inFlight: new Map(),
     openSkyCooldownUntilMs: 0,
     adsbLolCooldownUntilMs: 0,
@@ -245,6 +251,18 @@ function snapAnchor(lat: number, lng: number): SnappedAnchor {
     lng: snappedLng,
     key: `${String(snappedLat)},${String(snappedLng)}`,
   };
+}
+
+function parseRequestedLimit(url: URL): number {
+  const raw = url.searchParams.get("limit");
+  if (raw === null || raw.trim().length === 0) {
+    return DEFAULT_REAL_AIRCRAFT_CAP;
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num)) {
+    return DEFAULT_REAL_AIRCRAFT_CAP;
+  }
+  return Math.max(MIN_REAL_AIRCRAFT_CAP, Math.min(MAX_REAL_AIRCRAFT_CAP, Math.trunc(num)));
 }
 
 function parseAnchorFromUrl(url: URL): AnchorPoint {
@@ -331,6 +349,7 @@ async function fetchOpenSkySnapshot(
   fetchImpl: typeof fetch,
   nowMs: number,
   creds: FlightsEnvCredentials,
+  aircraftCap: number,
 ): Promise<{ entry: CachedEntry | null; reason: string | null }> {
   if (nowMs < state.openSkyCooldownUntilMs) {
     return { entry: null, reason: "opensky_cooldown" };
@@ -365,7 +384,7 @@ async function fetchOpenSkySnapshot(
       state.openSkyCooldownUntilMs = nowMs + FAILURE_COOLDOWN_MS;
       return { entry: null, reason: "opensky_body_oversize" };
     }
-    const normalized = normalizeOpenSkyJson(text, nowMs, REAL_AIRCRAFT_CAP);
+    const normalized = normalizeOpenSkyJson(text, nowMs, aircraftCap);
     if (normalized === null) {
       state.openSkyCooldownUntilMs = nowMs + FAILURE_COOLDOWN_MS;
       return { entry: null, reason: "opensky_invalid_payload" };
@@ -535,6 +554,7 @@ function buildFallbackEntry(
   nowMs: number,
   fallbackReason: string,
   stage: "fast" | "full",
+  aircraftCap: number,
 ): CachedEntry | null {
   if (state.rollingPool.size === 0) {
     return null;
@@ -544,7 +564,7 @@ function buildFallbackEntry(
     combined.push(item.flight);
   }
   const rawCount = Math.max(combined.length, stats.rawReceived);
-  const sampled = dedupeAndSampleFlights(combined, REAL_AIRCRAFT_CAP, rawCount);
+  const sampled = dedupeAndSampleFlights(combined, aircraftCap, rawCount);
   const totalRegions = Math.max(stats.contributingHubs, state.contributingRegions.size);
   const coverage = totalRegions >= 2 || stats.milContributed ? "global" : "regional";
   const reasonTag =
@@ -594,7 +614,11 @@ function buildJsonResponse(
 ): Response {
   const isStale = payload.freshness === "stale";
   const headers = new Headers({
-    "cache-control": isStale ? "no-store" : "public, max-age=15, s-maxage=30",
+    "cache-control": isStale
+      ? "no-store"
+      : payload.provider === "adsb-lol"
+        ? "public, max-age=20, s-maxage=45"
+        : "public, max-age=15, s-maxage=30",
     "x-flights-provider": payload.provider,
     "x-flights-coverage": payload.coverage,
     "x-flights-cache": cacheHeader,
@@ -620,6 +644,12 @@ function storeRegionalCache(state: GatewayState, key: string, entry: CachedEntry
 
 function selectWaveHubs(state: GatewayState, waveIdx: number, nowMs: number): ReadonlyArray<HubSpec> {
   if (nowMs < state.adsbLolCooldownUntilMs) {
+    if (!state.fiCursorInitialized) {
+      // Seed cold isolates from a time bucket so restarts rotate across all continents
+      // instead of permanently locking onto index 0.
+      state.fiFailoverCursor = Math.floor(nowMs / 25_000) % ADSB_FI_FAILOVER_HUBS.length;
+      state.fiCursorInitialized = true;
+    }
     const fiHub = ADSB_FI_FAILOVER_HUBS[state.fiFailoverCursor % ADSB_FI_FAILOVER_HUBS.length];
     state.fiFailoverCursor = (state.fiFailoverCursor + 1) % ADSB_FI_FAILOVER_HUBS.length;
     return fiHub === undefined ? [] : [fiHub];
@@ -690,6 +720,7 @@ export function createFlightsGateway(
     const anchor = snapAnchor(rawAnchor.lat, rawAnchor.lng);
     const requestedStage: "fast" | "full" =
       url.searchParams.get("stage") === "fast" ? "fast" : "full";
+    const requestedLimit = parseRequestedLimit(url);
     const nowMs = now();
 
     // 1. Fresh memory cache hits return immediately (< 5 ms).
@@ -718,10 +749,10 @@ export function createFlightsGateway(
     // 2. Canonical global Cloudflare Edge Cache lookup (never fragmented by camera rotation).
     const edgeCache = isCustomTest ? null : getEdgeCache();
     const edgeCacheKey = new Request(
-      `${url.origin}/api/flights?stage=${requestedStage}&v=2`,
+      `${url.origin}/api/flights?stage=${requestedStage}&limit=${String(requestedLimit)}&v=3`,
       { method: "GET" },
     );
-    const edgeBackupKey = new Request(`${url.origin}/api/flights?stage=backup&v=2`, {
+    const edgeBackupKey = new Request(`${url.origin}/api/flights?stage=backup&v=3`, {
       method: "GET",
     });
     if (edgeCache !== null) {
@@ -758,7 +789,7 @@ export function createFlightsGateway(
     }
 
     // 4. Single-flight coalescing per stage key.
-    const flightKey = `global:${requestedStage}`;
+    const flightKey = `global:${requestedStage}:${String(requestedLimit)}`;
     let refreshPromise = state.inFlight.get(flightKey);
     if (refreshPromise === undefined) {
       refreshPromise = (async (): Promise<CachedEntry | null> => {
@@ -776,7 +807,7 @@ export function createFlightsGateway(
                   entry: null,
                   reason: "opensky_cooldown",
                 })
-              : fetchOpenSkySnapshot(state, fetchImpl, nowMs, credentials());
+              : fetchOpenSkySnapshot(state, fetchImpl, nowMs, credentials(), requestedLimit);
 
           const wave1SettledPromise = Promise.allSettled(
             wave1Hubs.map((h) => fetchAdsbHub(fetchImpl, nowMs, h)),
@@ -828,6 +859,7 @@ export function createFlightsGateway(
               nowMs,
               openSky.reason ?? "opensky_unavailable",
               "fast",
+              requestedLimit,
             );
             if (fastEntry !== null) {
               state.lastGoodCache = fastEntry;
@@ -842,7 +874,7 @@ export function createFlightsGateway(
           // If in adsb.fi-only failover mode on live runtime, space by 1.15s to respect 1 req/s.
           if (!isCustomTest && nowMs < state.adsbLolCooldownUntilMs) {
             await new Promise<void>((resolve) => {
-              setTimeout(resolve, 1150);
+              setTimeout(resolve, 1050);
             });
           }
           const wave2Idx = (startWave + 1) % GLOBAL_HUB_WAVES.length;
@@ -870,6 +902,7 @@ export function createFlightsGateway(
             nowMs,
             openSky.reason ?? "opensky_unavailable",
             "full",
+            requestedLimit,
           );
           if (fullEntry !== null) {
             if (fullEntry.payload.coverage === "global") {

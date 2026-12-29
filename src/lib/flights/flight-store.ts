@@ -110,6 +110,7 @@ export class FlightBufferStore {
   public readonly liveLat: Float32Array;
   public readonly liveLng: Float32Array;
   public readonly liveRadius: Float32Array;
+  public readonly livePitchRad: Float32Array;
 
   // Preallocated 2 deg x 2 deg spherical hash linked list (zero GC allocations).
   public readonly hashHead: Int32Array;
@@ -138,6 +139,7 @@ export class FlightBufferStore {
     this.liveLat = new Float32Array(maxCapacity);
     this.liveLng = new Float32Array(maxCapacity);
     this.liveRadius = new Float32Array(maxCapacity);
+    this.livePitchRad = new Float32Array(maxCapacity);
     this.hashHead = new Int32Array(HASH_CELL_COUNT);
     this.hashHead.fill(-1);
     this.hashNext = new Int32Array(maxCapacity);
@@ -189,6 +191,10 @@ export class FlightBufferStore {
       }
       this.byIcao.set(flight.icao24, i);
       activeIds.add(flight.icao24);
+      const rawVRate = flight.verticalRateMps ?? 0;
+      this.livePitchRad[i] = flight.onGround
+        ? 0
+        : Math.max(-0.22, Math.min(0.22, rawVRate / 18));
       this.appendTrailSample(flight);
     }
 

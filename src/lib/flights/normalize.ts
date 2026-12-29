@@ -38,6 +38,7 @@ const adsbLolAircraftSchema = z.object({
   alt_geom: z.union([z.number().finite(), z.string()]).nullable().optional(),
   gs: z.number().finite().nullable().optional(),
   track: z.number().finite().nullable().optional(),
+  true_heading: z.number().finite().nullable().optional(),
   baro_rate: z.number().finite().nullable().optional(),
   geom_rate: z.number().finite().nullable().optional(),
   squawk: z
@@ -147,8 +148,7 @@ function isValidLatLng(lat: number, lng: number): boolean {
 // 3. Distribute macro quotas across 10 deg x 10 deg cells via sqrt(count) weighting so dense EU/US
 //    corridors stay naturally dense while sparse regions (SA, AF, OC, ATL, PAC) remain visible.
 const MICRO_CELL_DEG = 0.22;
-const MICRO_LAT_BINS = Math.ceil(180 / MICRO_CELL_DEG) + 1;
-const MICRO_MAX_LNG_BINS = Math.ceil(360 / MICRO_CELL_DEG) + 1;
+const MICRO_CELL_DEG_DENSE = 0.15;
 const DUP_COORD_SCALE = 100;
 const MACRO_CELL_DEG = 10;
 const MACRO_LAT_BINS = Math.round(180 / MACRO_CELL_DEG);
@@ -160,13 +160,15 @@ function pickAltitudeScore(item: AircraftTelemetry): number {
   return movingBonus + alt;
 }
 
-function sphericalMicroCellKey(lat: number, lng: number): number {
-  const latBin = Math.max(0, Math.min(MICRO_LAT_BINS - 1, Math.floor((lat + 90) / MICRO_CELL_DEG)));
+function sphericalMicroCellKey(lat: number, lng: number, cellDeg: number = MICRO_CELL_DEG): number {
+  const latBins = Math.ceil(180 / cellDeg) + 1;
+  const maxLngBins = Math.ceil(360 / cellDeg) + 1;
+  const latBin = Math.max(0, Math.min(latBins - 1, Math.floor((lat + 90) / cellDeg)));
   const cosLat = Math.max(0.22, Math.cos((lat * Math.PI) / 180));
-  const lngStep = MICRO_CELL_DEG / cosLat;
+  const lngStep = cellDeg / cosLat;
   const normLng = (((lng + 180) % 360) + 360) % 360;
-  const lngBin = Math.max(0, Math.min(MICRO_MAX_LNG_BINS - 1, Math.floor(normLng / lngStep)));
-  return latBin * MICRO_MAX_LNG_BINS + lngBin;
+  const lngBin = Math.max(0, Math.min(maxLngBins - 1, Math.floor(normLng / lngStep)));
+  return latBin * maxLngBins + lngBin;
 }
 
 function exactCoordKey(lat: number, lng: number): number {
@@ -194,6 +196,7 @@ export type NormalizedFlightsBatch = {
 
 function selectBestPerMicroCell(
   list: ReadonlyArray<AircraftTelemetry>,
+  cellDeg: number,
   excludedCells?: ReadonlySet<number>,
 ): MicroCellSelection {
   const bestByCell = new Map<number, AircraftTelemetry>();
@@ -202,7 +205,7 @@ function selectBestPerMicroCell(
     if (item === undefined) {
       continue;
     }
-    const key = sphericalMicroCellKey(item.lat, item.lng);
+    const key = sphericalMicroCellKey(item.lat, item.lng, cellDeg);
     if (excludedCells !== undefined && excludedCells.has(key)) {
       continue;
     }
@@ -380,10 +383,15 @@ export function dedupeAndSampleFlights(
     }
   }
 
-  const airDeoverlapped = selectBestPerMicroCell(airborne);
+  const cellDeg = maxCount > 1200 ? MICRO_CELL_DEG_DENSE : MICRO_CELL_DEG;
+  const airDeoverlapped = selectBestPerMicroCell(airborne, cellDeg);
   let candidates = airDeoverlapped.selected;
   if (candidates.length < maxCount && grounded.length > 0) {
-    const groundDeoverlapped = selectBestPerMicroCell(grounded, airDeoverlapped.occupiedCells);
+    const groundDeoverlapped = selectBestPerMicroCell(
+      grounded,
+      cellDeg,
+      airDeoverlapped.occupiedCells,
+    );
     candidates = [...candidates, ...groundDeoverlapped.selected];
   }
 
@@ -570,7 +578,7 @@ export function normalizeAdsbLolJson(
       gsKnots === null
         ? null
         : Math.max(0, Math.min(1200, Math.round(gsKnots * KNOTS_TO_MPS * 10) / 10));
-    const headingDeg = normalizeHeading(item.track ?? null);
+    const headingDeg = normalizeHeading(item.track ?? item.true_heading ?? null);
     const rawRateFpm = item.geom_rate ?? item.baro_rate ?? null;
     const verticalRateMps = rawRateFpm === null ? null : round1(rawRateFpm * FPM_TO_MPS);
     const seenAgeSec = Math.max(0, Math.min(300, item.seen_pos ?? item.seen ?? 0));

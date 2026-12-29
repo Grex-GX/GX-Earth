@@ -1,12 +1,15 @@
 import { propagateSatellite } from "./orbital-math";
 import type { PropagatedSatellite, SatelliteElement, SatellitesSnapshot } from "./types";
 
-const MAX_SATELLITE_CAPACITY = 1024;
+const MAX_SATELLITE_CAPACITY = 1536;
 const VELOCITY_STEP_MS = 2000;
 const VELOCITY_REFRESH_MS = 500;
 const OVERLAP_CHECK_INTERVAL_MS = 1000;
 const DUPLICATE_POS_SQ = 0.006 * 0.006;
 const OVERLAP_PAIR_SQ = 0.018 * 0.018;
+const SPATIAL_CELL_SIZE = 0.02;
+const SPATIAL_HASH_STRIDE_Y = 2048;
+const SPATIAL_HASH_STRIDE_Z = 2048 * 2048;
 
 export type SatelliteRegimeBreakdown = {
   leo: number;
@@ -50,6 +53,8 @@ export class SatelliteBufferStore {
 
   private elements: Array<SatelliteElement> = [];
   private readonly byId = new Map<string, number>();
+  private readonly spatialBuckets = new Map<number, Array<number>>();
+  private readonly bucketPool: Array<Array<number>> = [];
   private lastVelocityMs = -Infinity;
   private lastOverlapCheckMs = -Infinity;
 
@@ -123,27 +128,78 @@ export class SatelliteBufferStore {
     this.stepFrame(nowMs);
   }
 
+  private countBucketOverlaps(
+    ax: number,
+    ay: number,
+    az: number,
+    neighborKey: number,
+  ): readonly [number, number] {
+    const bucket = this.spatialBuckets.get(neighborKey);
+    if (bucket === undefined) {
+      return [0, 0];
+    }
+    let dup = 0;
+    let ov = 0;
+    for (let k = 0; k < bucket.length; k += 1) {
+      const j = bucket[k];
+      if (j === undefined) {
+        continue;
+      }
+      const rx = ax - (this.posX[j] ?? 0);
+      const ry = ay - (this.posY[j] ?? 0);
+      const rz = az - (this.posZ[j] ?? 0);
+      const dSq = rx * rx + ry * ry + rz * rz;
+      if (dSq < DUPLICATE_POS_SQ) {
+        dup += 1;
+      }
+      if (dSq < OVERLAP_PAIR_SQ) {
+        ov += 1;
+      }
+    }
+    return [dup, ov];
+  }
+
   private updateSpatialOverlapMetrics(): void {
+    // Reclaim previous bucket arrays to avoid per-second GC churn at 1,500 satellites.
+    for (const bucket of this.spatialBuckets.values()) {
+      bucket.length = 0;
+      this.bucketPool.push(bucket);
+    }
+    this.spatialBuckets.clear();
+
     let dupPos = 0;
     let overlaps = 0;
     const n = this.count;
+
     for (let i = 0; i < n; i += 1) {
       const ax = this.posX[i] ?? 0;
       const ay = this.posY[i] ?? 0;
       const az = this.posZ[i] ?? 0;
-      for (let j = i + 1; j < n; j += 1) {
-        const dx = ax - (this.posX[j] ?? 0);
-        const dy = ay - (this.posY[j] ?? 0);
-        const dz = az - (this.posZ[j] ?? 0);
-        const dSq = dx * dx + dy * dy + dz * dz;
-        if (dSq < DUPLICATE_POS_SQ) {
-          dupPos += 1;
-        }
-        if (dSq < OVERLAP_PAIR_SQ) {
-          overlaps += 1;
+      const cx = Math.floor((ax + 4) / SPATIAL_CELL_SIZE);
+      const cy = Math.floor((ay + 4) / SPATIAL_CELL_SIZE);
+      const cz = Math.floor((az + 4) / SPATIAL_CELL_SIZE);
+
+      for (let dz = -1; dz <= 1; dz += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const neighborKey =
+              cx + dx + (cy + dy) * SPATIAL_HASH_STRIDE_Y + (cz + dz) * SPATIAL_HASH_STRIDE_Z;
+            const [d, o] = this.countBucketOverlaps(ax, ay, az, neighborKey);
+            dupPos += d;
+            overlaps += o;
+          }
         }
       }
+
+      const selfKey = cx + cy * SPATIAL_HASH_STRIDE_Y + cz * SPATIAL_HASH_STRIDE_Z;
+      let selfBucket = this.spatialBuckets.get(selfKey);
+      if (selfBucket === undefined) {
+        selfBucket = this.bucketPool.pop() ?? [];
+        this.spatialBuckets.set(selfKey, selfBucket);
+      }
+      selfBucket.push(i);
     }
+
     this.duplicatePosCount = dupPos;
     this.overlapPairCount = overlaps;
   }
