@@ -217,8 +217,8 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
       expect(afterProp.localZ).toBe(beforeProp.localZ);
     }
 
-    // Per-satellite camera-distance scaling keeps GEO, MEO, and LEO consistent in apparent size
-    // and clamps foreground GEO near the lens so markers never explode when zooming in.
+    // Sub-linear perspective scaling restores natural GEO > MEO > LEO depth parallax
+    // and strong Focus growth while capping foreground GEO and fading smoothly at the near plane.
     const pxPerRad900 = 900 / (2 * Math.tan((22.5 * Math.PI) / 180));
     const geoGlobal = computeSatelliteInstanceScale(1.355, false, 1.0);
     const meoGlobal = computeSatelliteInstanceScale(1.405, false, 1.0);
@@ -226,16 +226,33 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
     const geoPx = ((1.88 * geoGlobal) / 1.355) * pxPerRad900;
     const meoPx = ((1.88 * meoGlobal) / 1.405) * pxPerRad900;
     const leoPx = ((1.88 * leoGlobal) / 1.61) * pxPerRad900;
-    expect(geoPx).toBeGreaterThan(12);
-    expect(geoPx).toBeLessThan(16);
-    expect(Math.abs(geoPx - meoPx)).toBeLessThan(0.5);
-    expect(Math.abs(geoPx - leoPx)).toBeLessThan(0.5);
+    expect(geoPx).toBeGreaterThan(meoPx);
+    expect(meoPx).toBeGreaterThan(leoPx);
+    expect(geoPx).toBeGreaterThanOrEqual(19);
+    expect(geoPx).toBeLessThanOrEqual(26);
+    expect(leoPx).toBeGreaterThanOrEqual(19);
+    expect(leoPx).toBeLessThanOrEqual(26);
 
-    const fgGeoScale = computeSatelliteInstanceScale(0.125, false, 1.0);
-    const fgGeoPx = ((1.88 * fgGeoScale) / 0.125) * pxPerRad900;
-    expect(fgGeoScale).toBeLessThan(leoGlobal * 0.15);
-    expect(fgGeoPx).toBeLessThan(geoPx);
+    const focusGeoScale = computeSatelliteInstanceScale(0.725, false, 1.0);
+    const focusGeoPx = ((1.88 * focusGeoScale) / 0.725) * pxPerRad900;
+    const focusGeoSelPx = ((1.88 * computeSatelliteInstanceScale(0.725, true, 1.0)) / 0.725) * pxPerRad900;
+    expect(focusGeoPx).toBeGreaterThanOrEqual(30);
+    expect(focusGeoPx).toBeLessThanOrEqual(38);
+    expect(focusGeoSelPx).toBeGreaterThanOrEqual(44);
+    expect(focusGeoSelPx).toBeLessThanOrEqual(56);
+
+    const fgGeoScale = computeSatelliteInstanceScale(0.16, false, 1.0);
+    const fgGeoPx = ((1.88 * fgGeoScale) / 0.16) * pxPerRad900;
+    expect(fgGeoPx).toBeLessThanOrEqual(55);
     expect(computeSatelliteInstanceScale(0.05, false, 1.0)).toBe(0);
+    expect(computeSatelliteInstanceScale(0.1, false, 1.0)).toBe(0);
+    const fadeLow = computeSatelliteInstanceScale(0.115, false, 1.0);
+    const fadeMid = computeSatelliteInstanceScale(0.13, false, 1.0);
+    const fadeHigh = computeSatelliteInstanceScale(0.145, false, 1.0);
+    expect(fadeLow).toBeGreaterThan(0);
+    expect(fadeMid).toBeGreaterThan(fadeLow);
+    expect(fadeHigh).toBeGreaterThan(fadeMid);
+    expect(fgGeoScale).toBeGreaterThan(fadeHigh);
 
     expect(computeSatelliteInstanceScale(1.4, false, 0.5)).toBeCloseTo(
       computeSatelliteInstanceScale(1.4, false, 1.0) * 0.5,

@@ -581,22 +581,34 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
     expect(result.flights.length).toBeLessThanOrEqual(2);
     expect(result.flights.every((f) => !f.onGround)).toBe(true);
 
-    // Per-instance perspective scaling shrinks world scale as camera approaches aircraft
-    // while maintaining calibrated readable screen size (close to pre-v0.9.7 ~12.8px at 900p global).
+    // Sub-linear perspective scaling recovers natural 3D growth when zooming in
+    // while keeping min, global, medium, and max zoom bounded and crisp.
     const pxPerRad900 = 900 / (2 * Math.tan((22.5 * Math.PI) / 180));
-    const farScale = computeAircraftInstanceScale(1.66, false, 1.0);
-    const closeScale = computeAircraftInstanceScale(0.36, false, 1.0);
-    const farPx = ((1.63 * farScale) / 1.66) * pxPerRad900;
-    const closePx = ((1.63 * closeScale) / 0.36) * pxPerRad900;
-    expect(farPx).toBeGreaterThan(11);
-    expect(farPx).toBeLessThan(15);
-    expect(closePx).toBeLessThan(farPx);
-    expect(closeScale).toBeLessThan(farScale * 0.25);
+    const minZoomScale = computeAircraftInstanceScale(4.58, false, 1.0);
+    const globalScale = computeAircraftInstanceScale(1.66, false, 1.0);
+    const mediumScale = computeAircraftInstanceScale(0.83, false, 1.0);
+    const maxZoomScale = computeAircraftInstanceScale(0.36, false, 1.0);
+    const minZoomPx = ((1.63 * minZoomScale) / 4.58) * pxPerRad900;
+    const globalPx = ((1.63 * globalScale) / 1.66) * pxPerRad900;
+    const mediumPx = ((1.63 * mediumScale) / 0.83) * pxPerRad900;
+    const maxZoomPx = ((1.63 * maxZoomScale) / 0.36) * pxPerRad900;
+    expect(minZoomPx).toBeLessThan(globalPx);
+    expect(globalPx).toBeLessThan(mediumPx);
+    expect(mediumPx).toBeLessThan(maxZoomPx);
+    expect(globalPx).toBeGreaterThanOrEqual(12);
+    expect(globalPx).toBeLessThanOrEqual(16);
+    expect(maxZoomPx).toBeGreaterThanOrEqual(28);
+    expect(maxZoomPx).toBeLessThanOrEqual(38);
+
+    const selectedMaxScale = computeAircraftInstanceScale(0.36, true, 1.0);
+    const selectedMaxPx = ((1.63 * selectedMaxScale) / 0.36) * pxPerRad900;
+    expect(selectedMaxScale).toBeCloseTo(maxZoomScale * 1.45, 6);
+    expect(selectedMaxPx).toBeLessThan(55);
 
     const halfScale = computeAircraftInstanceScale(1.66, false, 0.5);
     const doubleScale = computeAircraftInstanceScale(1.66, false, 2.0);
-    expect(halfScale).toBeCloseTo(farScale * 0.5, 6);
-    expect(doubleScale).toBeCloseTo(farScale * 2.0, 6);
+    expect(halfScale).toBeCloseTo(globalScale * 0.5, 6);
+    expect(doubleScale).toBeCloseTo(globalScale * 2.0, 6);
     expect(computeAircraftInstanceScale(1.66, false, 99)).toBeCloseTo(doubleScale, 6);
     expect(computeAircraftInstanceScale(1.66, false, 0.01)).toBeCloseTo(halfScale, 6);
 

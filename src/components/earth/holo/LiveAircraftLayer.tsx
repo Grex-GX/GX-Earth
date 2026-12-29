@@ -271,7 +271,10 @@ function buildChevronGeometry(): BufferGeometry {
   return geo;
 }
 
-export const AIRCRAFT_ANGULAR_BASE = 0.0072;
+export const AIRCRAFT_POWER_BASE = 0.0102;
+export const AIRCRAFT_POWER_EXPONENT = 0.42;
+export const AIRCRAFT_ANGULAR_CAP = 0.022;
+export const AIRCRAFT_WORLD_CAP = 0.024;
 
 export function computeAircraftInstanceScale(
   distToCamera: number,
@@ -282,12 +285,10 @@ export function computeAircraftInstanceScale(
     ? Math.max(0.5, Math.min(2.0, sizeMultiplier))
     : 1.0;
   const safeDist = Math.max(0.12, distToCamera);
-  const closeDamp = safeDist < 0.55 ? 0.78 + 0.22 * ((safeDist - 0.12) / 0.43) : 1.0;
-  const base = Math.max(
-    0.0007,
-    Math.min(0.024, safeDist * AIRCRAFT_ANGULAR_BASE * clampedMult * closeDamp),
-  );
-  return isSelected ? base * 1.55 : base;
+  const raw = AIRCRAFT_POWER_BASE * safeDist ** AIRCRAFT_POWER_EXPONENT;
+  const angularCap = safeDist * AIRCRAFT_ANGULAR_CAP;
+  const base = Math.min(raw, angularCap, AIRCRAFT_WORLD_CAP) * clampedMult;
+  return isSelected ? base * 1.45 : base;
 }
 
 function buildTrailGeometry(): BufferGeometry {
