@@ -39,6 +39,7 @@ import {
   DEFAULT_MARKER_SIZE_SETTINGS,
   isValidHexColor,
   loadPersistedSettings,
+  loadSavedUserDefaults,
   MAX_DEMO_AIRCRAFT_SETTING,
   MAX_DEMO_CABLES_SETTING,
   MAX_DEMO_ROCKETS_SETTING,
@@ -46,8 +47,11 @@ import {
   MAX_MARKER_SCALE,
   MIN_MARKER_SCALE,
   normalizeHexColor,
+  resolveResetSettings,
   sanitizeSettings,
+  SAVED_DEFAULT_SETTINGS_STORAGE_KEY,
   savePersistedSettings,
+  saveUserDefaultsToStorage,
   SETTINGS_STORAGE_KEY,
 } from "@/lib/settings/config-store";
 import type { StorageLike } from "@/lib/settings/config-store";
@@ -170,6 +174,70 @@ describe("Centralized v1.5 settings, exact defaults, colors and persistence", ()
 
     storage.setItem(SETTINGS_STORAGE_KEY, "{not-valid-json");
     expect(loadPersistedSettings(storage)).toEqual(DEFAULT_APP_SETTINGS);
+  });
+
+  it("saves user-defined defaults independently, preserves language on RESET, and falls back safely when missing or corrupted", () => {
+    const freshStorage = createMemoryStorage();
+    expect(loadSavedUserDefaults(freshStorage)).toBeNull();
+    expect(resolveResetSettings(freshStorage)).toEqual(DEFAULT_APP_SETTINGS);
+
+    // 1. User selects Spanish + custom appearance/markers/colors/preferences and clicks SAVE.
+    const spanishSaved = {
+      ...DEFAULT_APP_SETTINGS,
+      language: "es" as const,
+      lighting: {
+        cityIntensity: 1.4,
+        cityOpacity: 1.75,
+        borderOpacity: 0.9,
+        atmosphereGlow: 1.8,
+        trajectoryOpacity: 1.2,
+        sceneBrightness: 0.65,
+      },
+      markers: { aircraftScale: 1.45, satelliteScale: 0.85 },
+      colors: { ...DEFAULT_COLOR_SETTINGS, aircraft: "#ff8800", atmosphere: "#5566ff" },
+      preferences: {
+        handTracking: { autoExpandPanel: true, showReticle: false },
+        interface: { showHoverTooltips: false, enableShortcuts: true },
+      },
+    };
+    saveUserDefaultsToStorage(spanishSaved, freshStorage);
+    savePersistedSettings(spanishSaved, freshStorage);
+
+    // 2. Temporary changes mutate only active session storage, never the saved defaults.
+    const temporaryEdits = {
+      ...spanishSaved,
+      language: "en" as const,
+      lighting: { ...spanishSaved.lighting, sceneBrightness: 1.9, cityIntensity: 0.2 },
+      markers: { aircraftScale: 2.0, satelliteScale: 0.5 },
+      colors: { ...spanishSaved.colors, aircraft: "#00ff00" },
+    };
+    savePersistedSettings(temporaryEdits, freshStorage);
+    expect(loadPersistedSettings(freshStorage).language).toBe("en");
+    expect(loadSavedUserDefaults(freshStorage)?.language).toBe("es");
+
+    // 3. RESET restores the saved Spanish configuration immediately and persists across reloads.
+    const restored = resolveResetSettings(freshStorage);
+    expect(restored).toEqual(spanishSaved);
+    savePersistedSettings(restored, freshStorage);
+    expect(loadPersistedSettings(freshStorage)).toEqual(spanishSaved);
+
+    // Clearing active session storage still boots from user-saved defaults instead of factory.
+    freshStorage.removeItem(SETTINGS_STORAGE_KEY);
+    expect(loadPersistedSettings(freshStorage)).toEqual(spanishSaved);
+
+    // 4. Language preservation also holds for English and Chinese saved defaults.
+    const enSaved = { ...DEFAULT_APP_SETTINGS, language: "en" as const };
+    saveUserDefaultsToStorage(enSaved, freshStorage);
+    expect(resolveResetSettings(freshStorage).language).toBe("en");
+
+    const zhSaved = { ...DEFAULT_APP_SETTINGS, language: "zh" as const };
+    saveUserDefaultsToStorage(zhSaved, freshStorage);
+    expect(resolveResetSettings(freshStorage).language).toBe("zh");
+
+    // 5. Corrupted saved-defaults JSON is handled safely and falls back to factory defaults.
+    freshStorage.setItem(SAVED_DEFAULT_SETTINGS_STORAGE_KEY, "{broken-json");
+    expect(loadSavedUserDefaults(freshStorage)).toBeNull();
+    expect(resolveResetSettings(freshStorage)).toEqual(DEFAULT_APP_SETTINGS);
   });
 });
 

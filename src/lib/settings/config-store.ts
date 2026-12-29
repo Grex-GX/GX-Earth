@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import type { DataMode } from "@/lib/data-mode";
 
 export const SETTINGS_STORAGE_KEY = "gx-earth-settings-v2";
+export const SAVED_DEFAULT_SETTINGS_STORAGE_KEY = "gx-earth-saved-defaults-v1";
 
 export const MAX_DEMO_AIRCRAFT_SETTING = 3000;
 export const MAX_DEMO_SATELLITES_SETTING = 1000;
@@ -329,23 +330,54 @@ const partialSettingsSchema = z.object({
     .optional(),
 });
 
-export function cloneDefaultSettings(): AppSettings {
+function clonePanelOffset(offset: PanelOffset | null): PanelOffset | null {
+  return offset === null ? null : { x: offset.x, y: offset.y };
+}
+
+export function cloneAppSettings(source: AppSettings): AppSettings {
   return {
-    dataMode: DEFAULT_APP_SETTINGS.dataMode,
-    defaultDataMode: DEFAULT_APP_SETTINGS.defaultDataMode,
-    language: DEFAULT_APP_SETTINGS.language,
-    layers: { ...DEFAULT_APP_SETTINGS.layers },
-    demo: { ...DEFAULT_DEMO_SETTINGS },
-    lighting: { ...DEFAULT_LIGHTING_SETTINGS },
-    markers: { ...DEFAULT_MARKER_SIZE_SETTINGS },
-    colors: { ...DEFAULT_COLOR_SETTINGS },
+    dataMode: source.dataMode,
+    defaultDataMode: source.defaultDataMode,
+    language: source.language,
+    layers: { ...source.layers },
+    demo: { ...source.demo },
+    lighting: { ...source.lighting },
+    markers: { ...source.markers },
+    colors: { ...source.colors },
     preferences: {
-      handTracking: { ...DEFAULT_PREFERENCES.handTracking },
-      interface: { ...DEFAULT_PREFERENCES.interface },
+      handTracking: { ...source.preferences.handTracking },
+      interface: { ...source.preferences.interface },
     },
-    panelLayout: { ...DEFAULT_PANEL_LAYOUT },
-    developer: { ...DEFAULT_DEVELOPER_SETTINGS },
+    panelLayout: {
+      layers: clonePanelOffset(source.panelLayout.layers),
+      settings: clonePanelOffset(source.panelLayout.settings),
+      gesture: clonePanelOffset(source.panelLayout.gesture),
+      entity: clonePanelOffset(source.panelLayout.entity),
+      developer: clonePanelOffset(source.panelLayout.developer),
+    },
+    developer: { ...source.developer },
   };
+}
+
+export function cloneDefaultSettings(): AppSettings {
+  return cloneAppSettings(DEFAULT_APP_SETTINGS);
+}
+
+export function parseSavedSettings(rawJson: string | null): AppSettings | null {
+  if (rawJson === null || rawJson.trim().length === 0) {
+    return null;
+  }
+  let decoded: ReturnType<typeof JSON.parse>;
+  try {
+    decoded = JSON.parse(rawJson);
+  } catch {
+    return null;
+  }
+  const parsed = partialSettingsSchema.safeParse(decoded);
+  if (!parsed.success) {
+    return null;
+  }
+  return sanitizeSettings(rawJson);
 }
 
 export function sanitizeSettings(rawJson: string | null): AppSettings {
@@ -518,13 +550,49 @@ function getBrowserStorage(): StorageLike | null {
   }
 }
 
+export function loadSavedUserDefaults(storage?: StorageLike | null): AppSettings | null {
+  const target = storage === undefined ? getBrowserStorage() : storage;
+  if (target === null) {
+    return null;
+  }
+  try {
+    return parseSavedSettings(target.getItem(SAVED_DEFAULT_SETTINGS_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function saveUserDefaultsToStorage(
+  settings: AppSettings,
+  storage?: StorageLike | null,
+): void {
+  const target = storage === undefined ? getBrowserStorage() : storage;
+  if (target === null) {
+    return;
+  }
+  try {
+    target.setItem(SAVED_DEFAULT_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Storage quota or private browsing restrictions should never interrupt interaction.
+  }
+}
+
+export function resolveResetSettings(storage?: StorageLike | null): AppSettings {
+  const saved = loadSavedUserDefaults(storage);
+  return saved === null ? cloneDefaultSettings() : cloneAppSettings(saved);
+}
+
 export function loadPersistedSettings(storage?: StorageLike | null): AppSettings {
   const target = storage === undefined ? getBrowserStorage() : storage;
   if (target === null) {
     return cloneDefaultSettings();
   }
   try {
-    return sanitizeSettings(target.getItem(SETTINGS_STORAGE_KEY));
+    const active = parseSavedSettings(target.getItem(SETTINGS_STORAGE_KEY));
+    if (active !== null) {
+      return active;
+    }
+    return resolveResetSettings(target);
   } catch {
     return cloneDefaultSettings();
   }
@@ -544,6 +612,7 @@ export function savePersistedSettings(settings: AppSettings, storage?: StorageLi
 
 export type AppSettingsController = {
   settings: AppSettings;
+  hasSavedDefaults: boolean;
   setDataMode: (mode: DataMode) => void;
   setDefaultDataMode: (mode: DataMode) => void;
   setLanguage: (lang: AppLanguage) => void;
@@ -557,6 +626,7 @@ export type AppSettingsController = {
   setInterfacePreference: (key: keyof InterfacePreferences, value: boolean) => void;
   setPanelOffset: (panelId: PanelId, offset: PanelOffset | null) => void;
   setDeveloperSetting: (key: keyof DeveloperSettings, value: boolean) => void;
+  saveUserDefaults: () => void;
   resetLighting: () => void;
   resetMarkerSizes: () => void;
   resetColors: () => void;
@@ -567,6 +637,11 @@ export type AppSettingsController = {
 
 export function useAppSettings(): AppSettingsController {
   const [settings, setSettings] = useState<AppSettings>(() => loadPersistedSettings());
+  const [savedDefaults, setSavedDefaults] = useState<AppSettings | null>(() =>
+    loadSavedUserDefaults(),
+  );
+  const settingsRef = useRef<AppSettings>(settings);
+  settingsRef.current = settings;
 
   useEffect(() => {
     savePersistedSettings(settings);
@@ -695,48 +770,74 @@ export function useAppSettings(): AppSettingsController {
     }));
   }, []);
 
+  const saveUserDefaults = useCallback((): void => {
+    const snapshot = cloneAppSettings(settingsRef.current);
+    saveUserDefaultsToStorage(snapshot);
+    savePersistedSettings(snapshot);
+    setSavedDefaults(snapshot);
+  }, []);
+
   const resetLighting = useCallback((): void => {
+    const base = savedDefaults === null ? DEFAULT_APP_SETTINGS : savedDefaults;
     setSettings((prev) => ({
       ...prev,
-      lighting: { ...DEFAULT_LIGHTING_SETTINGS },
-      layers: { ...prev.layers, cityLights: true, borders: true, trajectories: true },
+      lighting: { ...base.lighting },
+      layers: {
+        ...prev.layers,
+        cityLights: base.layers.cityLights,
+        borders: base.layers.borders,
+        trajectories: base.layers.trajectories,
+      },
     }));
-  }, []);
+  }, [savedDefaults]);
 
   const resetMarkerSizes = useCallback((): void => {
+    const base = savedDefaults === null ? DEFAULT_MARKER_SIZE_SETTINGS : savedDefaults.markers;
     setSettings((prev) => ({
       ...prev,
-      markers: { ...DEFAULT_MARKER_SIZE_SETTINGS },
+      markers: { ...base },
     }));
-  }, []);
+  }, [savedDefaults]);
 
   const resetColors = useCallback((): void => {
+    const base = savedDefaults === null ? DEFAULT_COLOR_SETTINGS : savedDefaults.colors;
     setSettings((prev) => ({
       ...prev,
-      colors: { ...DEFAULT_COLOR_SETTINGS },
+      colors: { ...base },
     }));
-  }, []);
+  }, [savedDefaults]);
 
   const resetLayout = useCallback((): void => {
+    const base = savedDefaults === null ? DEFAULT_PANEL_LAYOUT : savedDefaults.panelLayout;
     setSettings((prev) => ({
       ...prev,
-      panelLayout: { ...DEFAULT_PANEL_LAYOUT },
+      panelLayout: {
+        layers: clonePanelOffset(base.layers),
+        settings: clonePanelOffset(base.settings),
+        gesture: clonePanelOffset(base.gesture),
+        entity: clonePanelOffset(base.entity),
+        developer: clonePanelOffset(base.developer),
+      },
     }));
-  }, []);
+  }, [savedDefaults]);
 
   const resetDeveloper = useCallback((): void => {
+    const base = savedDefaults === null ? DEFAULT_DEVELOPER_SETTINGS : savedDefaults.developer;
     setSettings((prev) => ({
       ...prev,
-      developer: { ...DEFAULT_DEVELOPER_SETTINGS },
+      developer: { ...base },
     }));
-  }, []);
+  }, [savedDefaults]);
 
   const resetDefaults = useCallback((): void => {
-    setSettings(cloneDefaultSettings());
-  }, []);
+    setSettings(
+      savedDefaults === null ? cloneDefaultSettings() : cloneAppSettings(savedDefaults),
+    );
+  }, [savedDefaults]);
 
   return {
     settings,
+    hasSavedDefaults: savedDefaults !== null,
     setDataMode,
     setDefaultDataMode,
     setLanguage,
@@ -750,6 +851,7 @@ export function useAppSettings(): AppSettingsController {
     setInterfacePreference,
     setPanelOffset,
     setDeveloperSetting,
+    saveUserDefaults,
     resetLighting,
     resetMarkerSizes,
     resetColors,

@@ -1,11 +1,13 @@
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   GripHorizontal,
   RotateCcw,
+  Save,
   SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { getTranslations } from "@/lib/i18n/translations";
@@ -212,6 +214,8 @@ export function SettingsDrawer({
   direction?: "up" | "down";
 }): ReactElement {
   const [tab, setTab] = useState<SettingsTab>("appearance");
+  const [justSaved, setJustSaved] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
   const {
     settings,
     setLanguage,
@@ -225,6 +229,7 @@ export function SettingsDrawer({
     setInterfacePreference,
     setPanelOffset,
     setDeveloperSetting,
+    saveUserDefaults,
     resetLighting,
     resetMarkerSizes,
     resetColors,
@@ -233,6 +238,36 @@ export function SettingsDrawer({
   } = controller;
   const t = getTranslations(settings.language);
   const isDemo = settings.dataMode === "demo";
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleSave = (): void => {
+    saveUserDefaults();
+    setJustSaved(true);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => {
+      setJustSaved(false);
+      savedTimerRef.current = null;
+    }, 2200);
+  };
+
+  const handleResetAll = (): void => {
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+    setJustSaved(false);
+    resetDefaults();
+  };
 
   const colorEntries: ReadonlyArray<{ key: keyof ColorSettings; label: string; testId: string }> = [
     { key: "aircraft", label: t.settings.colorAircraft, testId: "color-aircraft" },
@@ -291,15 +326,35 @@ export function SettingsDrawer({
                 <GripHorizontal className="size-3.5 text-hud/60" />
                 <p className="hud-label text-hud">{t.settings.title}</p>
               </div>
-              <button
-                type="button"
-                data-testid="settings-reset-btn"
-                onClick={resetDefaults}
-                className="inline-flex items-center gap-1 rounded-full border border-hud/25 bg-space/50 px-2 py-0.5 font-mono text-[0.52rem] text-muted-foreground transition-colors hover:border-hud/60 hover:text-hud"
-              >
-                <RotateCcw className="size-2.5" />
-                {t.nav.reset}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="settings-save-btn"
+                  aria-live="polite"
+                  onClick={handleSave}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[0.52rem] transition-colors ${
+                    justSaved
+                      ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-300"
+                      : "border-hud/45 bg-hud/15 text-hud hover:border-hud hover:bg-hud/25"
+                  }`}
+                >
+                  {justSaved ? (
+                    <Check className="size-2.5" />
+                  ) : (
+                    <Save className="size-2.5" />
+                  )}
+                  {justSaved ? t.nav.saved : t.nav.save}
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-reset-btn"
+                  onClick={handleResetAll}
+                  className="inline-flex items-center gap-1 rounded-full border border-hud/25 bg-space/50 px-2 py-0.5 font-mono text-[0.52rem] text-muted-foreground transition-colors hover:border-hud/60 hover:text-hud"
+                >
+                  <RotateCcw className="size-2.5" />
+                  {t.nav.reset}
+                </button>
+              </div>
             </div>
 
             <div
@@ -500,7 +555,7 @@ export function SettingsDrawer({
                   <button
                     type="button"
                     data-testid="reset-all-btn"
-                    onClick={resetDefaults}
+                    onClick={handleResetAll}
                     className="flex-1 rounded-full border border-hud/25 bg-space/55 px-2.5 py-1.5 font-mono text-[0.54rem] text-foreground/85 transition-colors hover:border-hud/60 hover:text-hud"
                   >
                     {t.settings.resetAll}

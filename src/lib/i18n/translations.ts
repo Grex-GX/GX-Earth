@@ -18,6 +18,8 @@ export type TranslationDictionary = {
     handTracking: string;
     dragPanel: string;
     close: string;
+    save: string;
+    saved: string;
     reset: string;
   };
   layers: {
@@ -195,6 +197,8 @@ const EN: TranslationDictionary = {
     handTracking: "Hand tracking",
     dragPanel: "Drag panel",
     close: "Close",
+    save: "Save",
+    saved: "Saved",
     reset: "Reset",
   },
   layers: {
@@ -372,6 +376,8 @@ const ES: TranslationDictionary = {
     handTracking: "Manos",
     dragPanel: "Arrastrar panel",
     close: "Cerrar",
+    save: "Guardar",
+    saved: "Guardado",
     reset: "Restablecer",
   },
   layers: {
@@ -549,6 +555,8 @@ const ZH: TranslationDictionary = {
     handTracking: "手势追踪",
     dragPanel: "拖动面板",
     close: "关闭",
+    save: "保存",
+    saved: "已保存",
     reset: "重置",
   },
   layers: {
