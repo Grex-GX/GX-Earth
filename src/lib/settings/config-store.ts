@@ -49,6 +49,73 @@ export type EarthLightingSettings = {
   sceneBrightness: number;
 };
 
+export type TransparencyPresetId = "depth" | "holographic" | "xray";
+export type TransparencyProfile = TransparencyPresetId | "custom";
+
+export type TransparencySettings = {
+  profile: TransparencyProfile;
+  earthOceanOpacity: number;
+  earthContinentOpacity: number;
+  rearAircraftOpacity: number;
+  rearSatelliteOpacity: number;
+  rearOrbitOpacity: number;
+};
+
+export const TRANSPARENCY_PRESETS: Record<
+  TransparencyPresetId,
+  Omit<TransparencySettings, "profile">
+> = {
+  depth: {
+    earthOceanOpacity: 1.0,
+    earthContinentOpacity: 1.0,
+    rearAircraftOpacity: 0.0,
+    rearSatelliteOpacity: 0.0,
+    rearOrbitOpacity: 0.08,
+  },
+  holographic: {
+    earthOceanOpacity: 0.55,
+    earthContinentOpacity: 0.82,
+    rearAircraftOpacity: 0.35,
+    rearSatelliteOpacity: 0.3,
+    rearOrbitOpacity: 0.38,
+  },
+  xray: {
+    earthOceanOpacity: 0.22,
+    earthContinentOpacity: 0.52,
+    rearAircraftOpacity: 0.68,
+    rearSatelliteOpacity: 0.62,
+    rearOrbitOpacity: 0.72,
+  },
+};
+
+export const DEFAULT_TRANSPARENCY_SETTINGS: TransparencySettings = {
+  profile: "holographic",
+  ...TRANSPARENCY_PRESETS.holographic,
+};
+
+export function applyTransparencyPreset(preset: TransparencyPresetId): TransparencySettings {
+  return { profile: preset, ...TRANSPARENCY_PRESETS[preset] };
+}
+
+function matchTransparencyProfile(
+  values: Omit<TransparencySettings, "profile">,
+): TransparencyProfile {
+  const presets: ReadonlyArray<TransparencyPresetId> = ["depth", "holographic", "xray"];
+  for (const id of presets) {
+    const p = TRANSPARENCY_PRESETS[id];
+    if (
+      Math.abs(values.earthOceanOpacity - p.earthOceanOpacity) < 0.005 &&
+      Math.abs(values.earthContinentOpacity - p.earthContinentOpacity) < 0.005 &&
+      Math.abs(values.rearAircraftOpacity - p.rearAircraftOpacity) < 0.005 &&
+      Math.abs(values.rearSatelliteOpacity - p.rearSatelliteOpacity) < 0.005 &&
+      Math.abs(values.rearOrbitOpacity - p.rearOrbitOpacity) < 0.005
+    ) {
+      return id;
+    }
+  }
+  return "custom";
+}
+
 export type ColorSettings = {
   aircraft: string;
   satellites: string;
@@ -108,6 +175,7 @@ export type AppSettings = {
   layers: LayerVisibilitySettings;
   demo: DemoSimulationSettings;
   lighting: EarthLightingSettings;
+  transparency: TransparencySettings;
   markers: MarkerSizeSettings;
   colors: ColorSettings;
   preferences: AppPreferences;
@@ -187,6 +255,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   demo: { ...DEFAULT_DEMO_SETTINGS },
   lighting: { ...DEFAULT_LIGHTING_SETTINGS },
+  transparency: { ...DEFAULT_TRANSPARENCY_SETTINGS },
   markers: { ...DEFAULT_MARKER_SIZE_SETTINGS },
   colors: { ...DEFAULT_COLOR_SETTINGS },
   preferences: {
@@ -278,6 +347,16 @@ const partialSettingsSchema = z.object({
       sceneBrightness: z.number().finite().optional(),
     })
     .optional(),
+  transparency: z
+    .object({
+      profile: z.enum(["depth", "holographic", "xray", "custom"]).optional(),
+      earthOceanOpacity: z.number().finite().optional(),
+      earthContinentOpacity: z.number().finite().optional(),
+      rearAircraftOpacity: z.number().finite().optional(),
+      rearSatelliteOpacity: z.number().finite().optional(),
+      rearOrbitOpacity: z.number().finite().optional(),
+    })
+    .optional(),
   markers: z
     .object({
       aircraftScale: z.number().finite().optional(),
@@ -342,6 +421,7 @@ export function cloneAppSettings(source: AppSettings): AppSettings {
     layers: { ...source.layers },
     demo: { ...source.demo },
     lighting: { ...source.lighting },
+    transparency: { ...source.transparency },
     markers: { ...source.markers },
     colors: { ...source.colors },
     preferences: {
@@ -468,6 +548,51 @@ export function sanitizeSettings(rawJson: string | null): AppSettings {
         0,
         2,
       ),
+    },
+    transparency: {
+      profile: d.transparency?.profile ?? DEFAULT_TRANSPARENCY_SETTINGS.profile,
+      earthOceanOpacity:
+        Math.round(
+          clampNum(
+            d.transparency?.earthOceanOpacity ?? DEFAULT_TRANSPARENCY_SETTINGS.earthOceanOpacity,
+            0,
+            1,
+          ) * 100,
+        ) / 100,
+      earthContinentOpacity:
+        Math.round(
+          clampNum(
+            d.transparency?.earthContinentOpacity ??
+              DEFAULT_TRANSPARENCY_SETTINGS.earthContinentOpacity,
+            0,
+            1,
+          ) * 100,
+        ) / 100,
+      rearAircraftOpacity:
+        Math.round(
+          clampNum(
+            d.transparency?.rearAircraftOpacity ?? DEFAULT_TRANSPARENCY_SETTINGS.rearAircraftOpacity,
+            0,
+            1,
+          ) * 100,
+        ) / 100,
+      rearSatelliteOpacity:
+        Math.round(
+          clampNum(
+            d.transparency?.rearSatelliteOpacity ??
+              DEFAULT_TRANSPARENCY_SETTINGS.rearSatelliteOpacity,
+            0,
+            1,
+          ) * 100,
+        ) / 100,
+      rearOrbitOpacity:
+        Math.round(
+          clampNum(
+            d.transparency?.rearOrbitOpacity ?? DEFAULT_TRANSPARENCY_SETTINGS.rearOrbitOpacity,
+            0,
+            1,
+          ) * 100,
+        ) / 100,
     },
     markers: {
       aircraftScale:
@@ -620,6 +745,11 @@ export type AppSettingsController = {
   toggleLayer: (key: keyof LayerVisibilitySettings) => void;
   setDemoSetting: (key: keyof DemoSimulationSettings, value: number) => void;
   setLightingSetting: (key: keyof EarthLightingSettings, value: number) => void;
+  setTransparencyProfile: (preset: TransparencyPresetId) => void;
+  setTransparencySetting: (
+    key: keyof Omit<TransparencySettings, "profile">,
+    value: number,
+  ) => void;
   setMarkerSizeSetting: (key: keyof MarkerSizeSettings, value: number) => void;
   setColorSetting: (key: keyof ColorSettings, hex: string) => void;
   setHandTrackingPreference: (key: keyof HandTrackingPreferences, value: boolean) => void;
@@ -628,6 +758,7 @@ export type AppSettingsController = {
   setDeveloperSetting: (key: keyof DeveloperSettings, value: boolean) => void;
   saveUserDefaults: () => void;
   resetLighting: () => void;
+  resetTransparency: () => void;
   resetMarkerSizes: () => void;
   resetColors: () => void;
   resetLayout: () => void;
@@ -701,6 +832,37 @@ export function useAppSettings(): AppSettingsController {
         ...prev,
         lighting: { ...prev.lighting, [key]: clamped },
       }));
+    },
+    [],
+  );
+
+  const setTransparencyProfile = useCallback((preset: TransparencyPresetId): void => {
+    setSettings((prev) => ({
+      ...prev,
+      transparency: applyTransparencyPreset(preset),
+    }));
+  }, []);
+
+  const setTransparencySetting = useCallback(
+    (key: keyof Omit<TransparencySettings, "profile">, value: number): void => {
+      const clamped = Math.round(clampNum(value, 0, 1) * 100) / 100;
+      setSettings((prev) => {
+        const nextValues: Omit<TransparencySettings, "profile"> = {
+          earthOceanOpacity: prev.transparency.earthOceanOpacity,
+          earthContinentOpacity: prev.transparency.earthContinentOpacity,
+          rearAircraftOpacity: prev.transparency.rearAircraftOpacity,
+          rearSatelliteOpacity: prev.transparency.rearSatelliteOpacity,
+          rearOrbitOpacity: prev.transparency.rearOrbitOpacity,
+          [key]: clamped,
+        };
+        return {
+          ...prev,
+          transparency: {
+            profile: matchTransparencyProfile(nextValues),
+            ...nextValues,
+          },
+        };
+      });
     },
     [],
   );
@@ -791,6 +953,15 @@ export function useAppSettings(): AppSettingsController {
     }));
   }, [savedDefaults]);
 
+  const resetTransparency = useCallback((): void => {
+    const base =
+      savedDefaults === null ? DEFAULT_TRANSPARENCY_SETTINGS : savedDefaults.transparency;
+    setSettings((prev) => ({
+      ...prev,
+      transparency: { ...base },
+    }));
+  }, [savedDefaults]);
+
   const resetMarkerSizes = useCallback((): void => {
     const base = savedDefaults === null ? DEFAULT_MARKER_SIZE_SETTINGS : savedDefaults.markers;
     setSettings((prev) => ({
@@ -845,6 +1016,8 @@ export function useAppSettings(): AppSettingsController {
     toggleLayer,
     setDemoSetting,
     setLightingSetting,
+    setTransparencyProfile,
+    setTransparencySetting,
     setMarkerSizeSetting,
     setColorSetting,
     setHandTrackingPreference,
@@ -853,6 +1026,7 @@ export function useAppSettings(): AppSettingsController {
     setDeveloperSetting,
     saveUserDefaults,
     resetLighting,
+    resetTransparency,
     resetMarkerSizes,
     resetColors,
     resetLayout,

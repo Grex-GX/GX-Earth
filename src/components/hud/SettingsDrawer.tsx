@@ -24,6 +24,7 @@ import type {
   AppLanguage,
   AppSettingsController,
   ColorSettings,
+  TransparencyPresetId,
 } from "@/lib/settings/config-store";
 import { DraggablePanel } from "./DraggablePanel";
 
@@ -223,6 +224,8 @@ export function SettingsDrawer({
     toggleLayer,
     setDemoSetting,
     setLightingSetting,
+    setTransparencyProfile,
+    setTransparencySetting,
     setMarkerSizeSetting,
     setColorSetting,
     setHandTrackingPreference,
@@ -231,6 +234,7 @@ export function SettingsDrawer({
     setDeveloperSetting,
     saveUserDefaults,
     resetLighting,
+    resetTransparency,
     resetMarkerSizes,
     resetColors,
     resetLayout,
@@ -268,6 +272,12 @@ export function SettingsDrawer({
     setJustSaved(false);
     resetDefaults();
   };
+
+  const transparencyProfiles: ReadonlyArray<{ id: TransparencyPresetId; label: string }> = [
+    { id: "depth", label: t.settings.profileDepth },
+    { id: "holographic", label: t.settings.profileHolographic },
+    { id: "xray", label: t.settings.profileXray },
+  ];
 
   const colorEntries: ReadonlyArray<{ key: keyof ColorSettings; label: string; testId: string }> = [
     { key: "aircraft", label: t.settings.colorAircraft, testId: "color-aircraft" },
@@ -566,7 +576,114 @@ export function SettingsDrawer({
 
             {tab === "appearance" ? (
               <div className="mt-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <p className="hud-label text-[0.5rem]">{t.settings.transparencySection}</p>
+                      {settings.transparency.profile === "custom" ? (
+                        <span className="rounded-full border border-hud/25 bg-hud/10 px-1.5 py-0.5 font-mono text-[0.46rem] uppercase text-hud">
+                          {t.settings.profileCustom}
+                        </span>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="reset-transparency-btn"
+                      onClick={resetTransparency}
+                      className="font-mono text-[0.5rem] text-muted-foreground transition-colors hover:text-hud"
+                    >
+                      {t.settings.resetTransparency}
+                    </button>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label={t.settings.transparencySection}
+                    className="grid grid-cols-3 gap-1 rounded-full border border-hud/20 bg-space/60 p-0.5 font-mono text-[0.48rem]"
+                  >
+                    {transparencyProfiles.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`transparency-profile-${preset.id}`}
+                        aria-pressed={settings.transparency.profile === preset.id}
+                        onClick={() => {
+                          setTransparencyProfile(preset.id);
+                        }}
+                        className={`rounded-full px-1 py-1 tracking-wider transition-colors ${
+                          settings.transparency.profile === preset.id
+                            ? "bg-hud/25 text-hud"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <RangeRow
+                    label={t.settings.earthOceanOpacity}
+                    valueText={`${String(Math.round(settings.transparency.earthOceanOpacity * 100))}%`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.transparency.earthOceanOpacity}
+                    testId="slider-earth-ocean-opacity"
+                    onChange={(v) => {
+                      setTransparencySetting("earthOceanOpacity", v);
+                    }}
+                  />
+                  <RangeRow
+                    label={t.settings.earthContinentOpacity}
+                    valueText={`${String(Math.round(settings.transparency.earthContinentOpacity * 100))}%`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.transparency.earthContinentOpacity}
+                    testId="slider-earth-continent-opacity"
+                    onChange={(v) => {
+                      setTransparencySetting("earthContinentOpacity", v);
+                    }}
+                  />
+                  <RangeRow
+                    label={t.settings.rearAircraftOpacity}
+                    valueText={`${String(Math.round(settings.transparency.rearAircraftOpacity * 100))}%`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.transparency.rearAircraftOpacity}
+                    testId="slider-rear-aircraft-opacity"
+                    onChange={(v) => {
+                      setTransparencySetting("rearAircraftOpacity", v);
+                    }}
+                  />
+                  <RangeRow
+                    label={t.settings.rearSatelliteOpacity}
+                    valueText={`${String(Math.round(settings.transparency.rearSatelliteOpacity * 100))}%`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.transparency.rearSatelliteOpacity}
+                    testId="slider-rear-satellite-opacity"
+                    onChange={(v) => {
+                      setTransparencySetting("rearSatelliteOpacity", v);
+                    }}
+                  />
+                  <RangeRow
+                    label={t.settings.rearOrbitOpacity}
+                    valueText={`${String(Math.round(settings.transparency.rearOrbitOpacity * 100))}%`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.transparency.rearOrbitOpacity}
+                    testId="slider-rear-orbit-opacity"
+                    onChange={(v) => {
+                      setTransparencySetting("rearOrbitOpacity", v);
+                    }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-hud/12 pt-2.5">
                   <p className="hud-label text-[0.5rem]">{t.settings.lightingSection}</p>
                   <button
                     type="button"

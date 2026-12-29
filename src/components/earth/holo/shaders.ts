@@ -20,6 +20,8 @@ export const geographicFragment = `
   uniform float uTime;
   uniform float uDetail;
   uniform float uSceneBrightness;
+  uniform float uEarthOceanOpacity;
+  uniform float uEarthContinentOpacity;
   varying vec3 vPosition;
   varying vec3 vNormal;
   varying vec3 vView;
@@ -44,15 +46,18 @@ export const geographicFragment = `
     float detail = 0.65 + 0.35 * uDetail;
     float rear = mix(0.2, 1.0, front);
     float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
-    vec3 ocean = vec3(0.004, 0.008, 0.014) + uBorderColor * rim * 0.06;
+    float oceanOp = clamp(uEarthOceanOpacity, 0.0, 1.5);
+    float contOp = clamp(uEarthContinentOpacity, 0.0, 1.5);
+    vec3 ocean = (vec3(0.004, 0.008, 0.014) + uBorderColor * rim * 0.06) * mix(0.35, 1.0, oceanOp);
     vec3 surface = mix(vec3(0.045, 0.1, 0.17), uBorderColor, 0.1) * land *
-                   (0.75 + textile * 0.3 * detail + scan * 0.01);
+                   (0.75 + textile * 0.3 * detail + scan * 0.01) * mix(0.45, 1.0, contOp);
     // The atlas supplies soft edge light; high-resolution vector lines supply the sharp core.
-    vec3 lines = uBorderColor * (coast * 0.16 + border * 0.018);
-    float alpha = mix(0.34, 0.42, land) + coast * 0.06;
-    alpha *= mix(0.4, 1.0, front);
+    vec3 lines = uBorderColor * (coast * 0.16 + border * 0.018) * mix(0.45, 1.0, contOp);
+    float oceanAlpha = 0.34 * oceanOp;
+    float landAlpha = 0.44 * contOp;
+    float alpha = (mix(oceanAlpha, landAlpha, land) + coast * 0.06 * contOp) * mix(0.42, 1.0, front);
     // City emission lives in CityLights, keeping populated places sharp at close zoom.
-    gl_FragColor = vec4((ocean + surface + lines) * rear * sceneGain, alpha);
+    gl_FragColor = vec4((ocean + surface + lines) * rear * sceneGain, clamp(alpha, 0.0, 1.0));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -379,6 +384,47 @@ export const orbitFragment = `
     float modeBoost = 0.36 + 0.64 * uDetail;
     float a = (uBase + trail * 0.42) * modeBoost * (0.65 + 0.35 * uTone);
     gl_FragColor = vec4(uColor * (1.0 + trail * 0.85), clamp(a, 0.0, 1.0));
+  }
+`;
+
+// Rear-of-Earth pass for decorative orbital rings: softly visible through the translucent globe.
+export const orbitRearVertex = `
+  attribute float aT;
+  varying float vT;
+  varying vec3 vWorldPos;
+  void main() {
+    vT = aT;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+export const orbitRearFragment = `
+  uniform vec3 uColor;
+  uniform float uTime;
+  uniform float uDetail;
+  uniform float uSpeed;
+  uniform float uBase;
+  uniform float uPhase;
+  uniform float uTone;
+  uniform float uRearOrbitOpacity;
+  varying float vT;
+  varying vec3 vWorldPos;
+  void main() {
+    if (uRearOrbitOpacity <= 0.01) discard;
+    vec3 segD = vWorldPos - cameraPosition;
+    float segLenSq = max(dot(segD, segD), 1e-8);
+    float tClose = clamp(-dot(cameraPosition, segD) / segLenSq, 0.0, 1.0);
+    float closestR = length(cameraPosition + segD * tClose);
+    float behindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
+    if (behindEarth <= 0.01) discard;
+    float p = fract(vT - (uPhase - uTime * uSpeed));
+    float trail = pow(1.0 - p, 12.0);
+    float modeBoost = 0.36 + 0.64 * uDetail;
+    vec3 col = mix(uColor, vec3(0.08, 0.56, 0.82), 0.32) * (0.85 + trail * 0.45);
+    float a = (uBase + trail * 0.35) * modeBoost * (0.55 + 0.45 * uTone) * behindEarth * clamp(uRearOrbitOpacity, 0.0, 1.0) * 0.85;
+    gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   }
 `;
 

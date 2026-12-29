@@ -1,7 +1,11 @@
 import { Color } from "three";
 import type { Object3D, ShaderMaterial } from "three";
 
-import { DEFAULT_COLOR_SETTINGS, DEFAULT_LIGHTING_SETTINGS } from "@/lib/settings/config-store";
+import {
+  DEFAULT_COLOR_SETTINGS,
+  DEFAULT_LIGHTING_SETTINGS,
+  DEFAULT_TRANSPARENCY_SETTINGS,
+} from "@/lib/settings/config-store";
 
 // Uniform objects shared by every holographic material; HoloEarth writes them once per frame.
 export type SharedUniforms = {
@@ -16,6 +20,11 @@ export type SharedUniforms = {
   uAtmosphereGlow: { value: number };
   uTrajectoryOpacity: { value: number };
   uSceneBrightness: { value: number };
+  uEarthOceanOpacity: { value: number };
+  uEarthContinentOpacity: { value: number };
+  uRearAircraftOpacity: { value: number };
+  uRearSatelliteOpacity: { value: number };
+  uRearOrbitOpacity: { value: number };
   uAircraftColor: { value: Color };
   uSatelliteColor: { value: Color };
   uRocketColor: { value: Color };
@@ -37,7 +46,12 @@ type NumericUniformKey =
   | "uBorderOpacity"
   | "uAtmosphereGlow"
   | "uTrajectoryOpacity"
-  | "uSceneBrightness";
+  | "uSceneBrightness"
+  | "uEarthOceanOpacity"
+  | "uEarthContinentOpacity"
+  | "uRearAircraftOpacity"
+  | "uRearSatelliteOpacity"
+  | "uRearOrbitOpacity";
 
 type ColorUniformKey =
   | "uAircraftColor"
@@ -61,6 +75,11 @@ const NUMERIC_UNIFORM_KEYS: ReadonlyArray<NumericUniformKey> = [
   "uAtmosphereGlow",
   "uTrajectoryOpacity",
   "uSceneBrightness",
+  "uEarthOceanOpacity",
+  "uEarthContinentOpacity",
+  "uRearAircraftOpacity",
+  "uRearSatelliteOpacity",
+  "uRearOrbitOpacity",
 ];
 
 const COLOR_UNIFORM_KEYS: ReadonlyArray<ColorUniformKey> = [
@@ -152,6 +171,11 @@ export function createSharedUniforms(): SharedUniforms {
     uAtmosphereGlow: { value: DEFAULT_LIGHTING_SETTINGS.atmosphereGlow },
     uTrajectoryOpacity: { value: DEFAULT_LIGHTING_SETTINGS.trajectoryOpacity },
     uSceneBrightness: { value: DEFAULT_LIGHTING_SETTINGS.sceneBrightness },
+    uEarthOceanOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.earthOceanOpacity },
+    uEarthContinentOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.earthContinentOpacity },
+    uRearAircraftOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.rearAircraftOpacity },
+    uRearSatelliteOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.rearSatelliteOpacity },
+    uRearOrbitOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.rearOrbitOpacity },
     uAircraftColor: { value: new Color(DEFAULT_COLOR_SETTINGS.aircraft) },
     uSatelliteColor: { value: new Color(DEFAULT_COLOR_SETTINGS.satellites) },
     uRocketColor: { value: new Color(DEFAULT_COLOR_SETTINGS.rockets) },

@@ -181,6 +181,79 @@ const satFragment = `
   }
 `;
 
+const satRearVertex = `
+  attribute float aSelected;
+  varying float vSelected;
+  varying float vBehindEarth;
+  void main() {
+    vSelected = aSelected;
+    vec3 centerWorld = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 segD = centerWorld - cameraPosition;
+    float segLenSq = max(dot(segD, segD), 1e-8);
+    float tClose = clamp(-dot(cameraPosition, segD) / segLenSq, 0.0, 1.0);
+    float closestR = length(cameraPosition + segD * tClose);
+    vBehindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
+    vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const satRearFragment = `
+  uniform vec3 uSatelliteColor;
+  uniform float uDetail;
+  uniform float uTone;
+  uniform float uRearSatelliteOpacity;
+  varying float vSelected;
+  varying float vBehindEarth;
+  void main() {
+    if (uRearSatelliteOpacity <= 0.01 || vBehindEarth <= 0.01) discard;
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    if (reveal <= 0.01) discard;
+    vec3 col = mix(uSatelliteColor, vec3(0.2, 0.68, 0.92), 0.38);
+    col = mix(col, vec3(0.76, 0.96, 1.0), vSelected * 0.65);
+    float alpha = mix(0.85, 1.0, vSelected) * vBehindEarth * clamp(uRearSatelliteOpacity, 0.0, 1.0) * reveal * (0.55 + 0.45 * uTone);
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
+const orbitRearVertex = `
+  attribute float aAlpha;
+  varying float vAlpha;
+  varying vec3 vWorldPos;
+  void main() {
+    vAlpha = aAlpha;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const orbitRearFragment = `
+  uniform vec3 uTrajectoryColor;
+  uniform float uDetail;
+  uniform float uTone;
+  uniform float uTrajectoryOpacity;
+  uniform float uRearOrbitOpacity;
+  varying float vAlpha;
+  varying vec3 vWorldPos;
+  void main() {
+    if (uTrajectoryOpacity <= 0.01 || uRearOrbitOpacity <= 0.01) discard;
+    vec3 segD = vWorldPos - cameraPosition;
+    float segLenSq = max(dot(segD, segD), 1e-8);
+    float tClose = clamp(-dot(cameraPosition, segD) / segLenSq, 0.0, 1.0);
+    float closestR = length(cameraPosition + segD * tClose);
+    float behindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
+    if (behindEarth <= 0.01) discard;
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    vec3 col = mix(uTrajectoryColor * 0.55, vec3(0.14, 0.62, 0.88), 0.35);
+    float op = clamp(uTrajectoryOpacity, 0.0, 2.0) * clamp(uRearOrbitOpacity, 0.0, 1.0);
+    float alpha = vAlpha * reveal * 0.55 * (0.45 + 0.55 * uTone) * op * behindEarth;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
 const orbitVertex = `
   attribute float aAlpha;
   varying float vAlpha;
@@ -289,6 +362,8 @@ export function LiveSatellitesLayer({
   spinRef,
   selectedId,
   markerScale = 1.0,
+  rearSatelliteOpacity = 0.3,
+  rearOrbitOpacity = 0.38,
   onSelectSatellite,
 }: {
   enabled: boolean;
@@ -297,10 +372,14 @@ export function LiveSatellitesLayer({
   spinRef: RefObject<Group | null>;
   selectedId: string | null;
   markerScale?: number | undefined;
+  rearSatelliteOpacity?: number | undefined;
+  rearOrbitOpacity?: number | undefined;
   onSelectSatellite: (noradId: string | null) => void;
 }): ReactElement | null {
   const meshRef = useRef<InstancedMesh>(null);
+  const rearMeshRef = useRef<InstancedMesh>(null);
   const orbitRef = useRef<ThreeLineSegments>(null);
+  const rearOrbitRef = useRef<ThreeLineSegments>(null);
   const lastOrbitTargetRef = useRef<{ id: string | null; atMs: number; ringVertices: number }>({
     id: null,
     atMs: 0,
@@ -326,6 +405,27 @@ export function LiveSatellitesLayer({
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTime: shared.uTime,
+    }),
+    [shared],
+  );
+
+  const rearSatUniforms = useMemo(
+    () => ({
+      uSatelliteColor: colorUniform("#7de8ff"),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uRearSatelliteOpacity: shared.uRearSatelliteOpacity,
+    }),
+    [shared],
+  );
+
+  const rearOrbitUniforms = useMemo(
+    () => ({
+      uTrajectoryColor: colorUniform(HOLO_CYAN),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uTrajectoryOpacity: shared.uTrajectoryOpacity,
+      uRearOrbitOpacity: shared.uRearOrbitOpacity,
     }),
     [shared],
   );
@@ -497,12 +597,26 @@ export function LiveSatellitesLayer({
     selectedAttr.needsUpdate = true;
     regimeAttr.needsUpdate = true;
 
+    const rearMesh = rearMeshRef.current;
+    if (rearMesh !== null) {
+      const showRear = rearSatelliteOpacity > 0.01 && count > 0;
+      rearMesh.visible = showRear;
+      if (showRear) {
+        rearMesh.count = count;
+        rearMesh.instanceMatrix = mesh.instanceMatrix;
+      }
+    }
+
     const orbitObj = orbitRef.current;
+    const rearOrbitObj = rearOrbitRef.current;
     if (orbitObj === null) {
       return;
     }
     if (selectedId === null || selectedIndex < 0) {
       orbitObj.visible = false;
+      if (rearOrbitObj !== null) {
+        rearOrbitObj.visible = false;
+      }
       lastOrbitTargetRef.current = { id: null, atMs: 0, ringVertices: 0 };
       return;
     }
@@ -563,6 +677,9 @@ export function LiveSatellitesLayer({
     alphaAttr.needsUpdate = true;
     orbitGeo.setDrawRange(0, totalCursor);
     orbitObj.visible = totalCursor >= 2;
+    if (rearOrbitObj !== null) {
+      rearOrbitObj.visible = orbitObj.visible && rearOrbitOpacity > 0.01;
+    }
   });
 
   if (!enabled) {
@@ -571,6 +688,41 @@ export function LiveSatellitesLayer({
 
   return (
     <group>
+      <instancedMesh
+        ref={rearMeshRef}
+        args={[glyphGeo, undefined, store.maxCapacity]}
+        renderOrder={0.55}
+        frustumCulled={false}
+        visible={false}
+      >
+        <shaderMaterial
+          vertexShader={satRearVertex}
+          fragmentShader={satRearFragment}
+          uniforms={rearSatUniforms}
+          transparent
+          depthTest
+          depthWrite={false}
+          side={DoubleSide}
+          blending={NormalBlending}
+        />
+      </instancedMesh>
+      <lineSegments
+        ref={rearOrbitRef}
+        geometry={orbitGeo}
+        renderOrder={0.46}
+        frustumCulled={false}
+        visible={false}
+      >
+        <shaderMaterial
+          vertexShader={orbitRearVertex}
+          fragmentShader={orbitRearFragment}
+          uniforms={rearOrbitUniforms}
+          transparent
+          depthTest
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </lineSegments>
       <instancedMesh
         ref={meshRef}
         args={[glyphGeo, undefined, store.maxCapacity]}

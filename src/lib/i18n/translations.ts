@@ -75,6 +75,17 @@ export type TranslationDictionary = {
     aircraftMarkerSize: string;
     satelliteMarkerSize: string;
     resetMarkerSizes: string;
+    transparencySection: string;
+    resetTransparency: string;
+    profileDepth: string;
+    profileHolographic: string;
+    profileXray: string;
+    profileCustom: string;
+    earthOceanOpacity: string;
+    earthContinentOpacity: string;
+    rearAircraftOpacity: string;
+    rearSatelliteOpacity: string;
+    rearOrbitOpacity: string;
     colorsSection: string;
     colorAircraft: string;
     colorSatellites: string;
@@ -254,6 +265,17 @@ const EN: TranslationDictionary = {
     aircraftMarkerSize: "Aircraft marker size",
     satelliteMarkerSize: "Satellite marker size",
     resetMarkerSizes: "Reset sizes",
+    transparencySection: "Holographic transparency",
+    resetTransparency: "Reset",
+    profileDepth: "DEPTH",
+    profileHolographic: "HOLOGRAPHIC",
+    profileXray: "X-RAY",
+    profileCustom: "Custom",
+    earthOceanOpacity: "Earth surface & oceans",
+    earthContinentOpacity: "Continents & geography",
+    rearAircraftOpacity: "Aircraft behind Earth",
+    rearSatelliteOpacity: "Satellites behind Earth",
+    rearOrbitOpacity: "Orbits behind Earth",
     colorsSection: "Color customization",
     colorAircraft: "Aircraft",
     colorSatellites: "Satellites",
@@ -433,6 +455,17 @@ const ES: TranslationDictionary = {
     aircraftMarkerSize: "Tamaño de aviones",
     satelliteMarkerSize: "Tamaño de satélites",
     resetMarkerSizes: "Restablecer tamaños",
+    transparencySection: "Transparencia holográfica",
+    resetTransparency: "Restablecer",
+    profileDepth: "DEPTH",
+    profileHolographic: "HOLOGRAPHIC",
+    profileXray: "X-RAY",
+    profileCustom: "Personalizado",
+    earthOceanOpacity: "Superficie y océanos",
+    earthContinentOpacity: "Continentes y geografía",
+    rearAircraftOpacity: "Aviones tras la Tierra",
+    rearSatelliteOpacity: "Satélites tras la Tierra",
+    rearOrbitOpacity: "Órbitas tras la Tierra",
     colorsSection: "Personalización de colores",
     colorAircraft: "Aviones",
     colorSatellites: "Satélites",
@@ -612,6 +645,17 @@ const ZH: TranslationDictionary = {
     aircraftMarkerSize: "航班标记尺寸",
     satelliteMarkerSize: "卫星标记尺寸",
     resetMarkerSizes: "重置尺寸",
+    transparencySection: "全息透明度",
+    resetTransparency: "重置",
+    profileDepth: "深度",
+    profileHolographic: "全息",
+    profileXray: "透视",
+    profileCustom: "自定义",
+    earthOceanOpacity: "地表与海洋透明度",
+    earthContinentOpacity: "大陆与地理透明度",
+    rearAircraftOpacity: "地球背面航班",
+    rearSatelliteOpacity: "地球背面卫星",
+    rearOrbitOpacity: "地球背面轨道",
     colorsSection: "颜色自定义",
     colorAircraft: "航班",
     colorSatellites: "卫星",

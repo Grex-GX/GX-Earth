@@ -16,6 +16,7 @@ import type {
   ColorSettings,
   EarthLightingSettings,
   MarkerSizeSettings,
+  TransparencySettings,
 } from "@/lib/settings/config-store";
 import { CameraRig } from "./CameraRig";
 import type { CameraFocusCommand } from "./CameraRig";
@@ -40,6 +41,7 @@ export function EarthScene({
   bordersVisible,
   trajectoriesVisible,
   lighting,
+  transparency,
   markers,
   colors,
   diagnosticsRef,
@@ -72,6 +74,7 @@ export function EarthScene({
   bordersVisible: boolean;
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
+  transparency: TransparencySettings;
   markers: MarkerSizeSettings;
   colors: ColorSettings;
   diagnosticsRef?: SceneDiagnosticsRef | undefined;
@@ -156,6 +159,7 @@ export function EarthScene({
         bordersVisible={bordersVisible}
         trajectoriesVisible={trajectoriesVisible}
         lighting={lighting}
+        transparency={transparency}
         markers={markers}
         colors={colors}
         diagnosticsRef={diagnosticsRef}

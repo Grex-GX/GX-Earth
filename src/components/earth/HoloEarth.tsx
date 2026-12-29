@@ -47,6 +47,7 @@ import type {
   ColorSettings,
   EarthLightingSettings,
   MarkerSizeSettings,
+  TransparencySettings,
 } from "@/lib/settings/config-store";
 import type { QualityTier } from "./useQualityTier";
 
@@ -106,6 +107,7 @@ export function HoloEarth({
   bordersVisible,
   trajectoriesVisible,
   lighting,
+  transparency,
   markers,
   colors,
   diagnosticsRef,
@@ -140,6 +142,7 @@ export function HoloEarth({
   bordersVisible: boolean;
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
+  transparency: TransparencySettings;
   markers: MarkerSizeSettings;
   colors: ColorSettings;
   diagnosticsRef?: SceneDiagnosticsRef | undefined;
@@ -251,6 +254,11 @@ export function HoloEarth({
     shared.uAtmosphereGlow.value = lighting.atmosphereGlow;
     shared.uTrajectoryOpacity.value = trajectoriesVisible ? lighting.trajectoryOpacity : 0;
     shared.uSceneBrightness.value = lighting.sceneBrightness;
+    shared.uEarthOceanOpacity.value = transparency.earthOceanOpacity;
+    shared.uEarthContinentOpacity.value = transparency.earthContinentOpacity;
+    shared.uRearAircraftOpacity.value = transparency.rearAircraftOpacity;
+    shared.uRearSatelliteOpacity.value = transparency.rearSatelliteOpacity;
+    shared.uRearOrbitOpacity.value = transparency.rearOrbitOpacity;
     if (root.current !== null) {
       syncSharedUniforms(root.current, shared);
     }
@@ -392,6 +400,8 @@ export function HoloEarth({
           gesture={gesture}
           selectedIcao={selectedFlightIcao}
           markerScale={markers.aircraftScale}
+          rearAircraftOpacity={transparency.rearAircraftOpacity}
+          rearOrbitOpacity={transparency.rearOrbitOpacity}
           onSelectFlight={onSelectFlight}
           onHoverFlight={onHoverFlight}
           onReticleLabel={onReticleLabel}
@@ -403,6 +413,8 @@ export function HoloEarth({
           spinRef={spin}
           selectedId={selectedSatelliteId}
           markerScale={markers.satelliteScale}
+          rearSatelliteOpacity={transparency.rearSatelliteOpacity}
+          rearOrbitOpacity={transparency.rearOrbitOpacity}
           onSelectSatellite={onSelectSatellite}
         />
         <LiveRocketsLayer
@@ -415,7 +427,7 @@ export function HoloEarth({
         />
       </group>
       <Atmosphere segments={tier.segments} compact={tier.segments < 90} shared={shared} />
-      <OrbitalSystem shared={shared} />
+      <OrbitalSystem shared={shared} rearOrbitVisible={transparency.rearOrbitOpacity > 0.01} />
       {extras ? (
         <>
           <FloatingParticles count={tier.particles} shared={shared} />

@@ -227,6 +227,80 @@ const aircraftFragment = `
   }
 `;
 
+const aircraftRearVertex = `
+  attribute float aSelected;
+  varying float vSelected;
+  varying float vBehindEarth;
+  void main() {
+    vSelected = aSelected;
+    vec3 centerWorld = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 segD = centerWorld - cameraPosition;
+    float segLenSq = max(dot(segD, segD), 1e-8);
+    float tClose = clamp(-dot(cameraPosition, segD) / segLenSq, 0.0, 1.0);
+    float closestR = length(cameraPosition + segD * tClose);
+    vBehindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
+    vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const aircraftRearFragment = `
+  uniform vec3 uAircraftColor;
+  uniform float uDetail;
+  uniform float uTone;
+  uniform float uRearAircraftOpacity;
+  varying float vSelected;
+  varying float vBehindEarth;
+  void main() {
+    if (uRearAircraftOpacity <= 0.01 || vBehindEarth <= 0.01) discard;
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    if (reveal <= 0.01) discard;
+    vec3 col = mix(uAircraftColor, vec3(0.18, 0.72, 0.95), 0.35);
+    col = mix(col, vec3(0.75, 0.96, 1.0), vSelected * 0.65);
+    float toneScale = 0.55 + 0.45 * uTone;
+    float alpha = mix(0.85, 1.0, vSelected) * vBehindEarth * clamp(uRearAircraftOpacity, 0.0, 1.0) * reveal * toneScale;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
+const trailRearVertex = `
+  attribute float aAlpha;
+  varying float vAlpha;
+  varying vec3 vWorldPos;
+  void main() {
+    vAlpha = aAlpha;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const trailRearFragment = `
+  uniform vec3 uTrajectoryColor;
+  uniform float uDetail;
+  uniform float uTone;
+  uniform float uTrajectoryOpacity;
+  uniform float uRearOrbitOpacity;
+  varying float vAlpha;
+  varying vec3 vWorldPos;
+  void main() {
+    if (uTrajectoryOpacity <= 0.01 || uRearOrbitOpacity <= 0.01) discard;
+    vec3 segD = vWorldPos - cameraPosition;
+    float segLenSq = max(dot(segD, segD), 1e-8);
+    float tClose = clamp(-dot(cameraPosition, segD) / segLenSq, 0.0, 1.0);
+    float closestR = length(cameraPosition + segD * tClose);
+    float behindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
+    if (behindEarth <= 0.01) discard;
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    vec3 col = mix(uTrajectoryColor * 0.55, vec3(0.14, 0.62, 0.88), 0.35);
+    float op = clamp(uTrajectoryOpacity, 0.0, 2.0) * clamp(uRearOrbitOpacity, 0.0, 1.0);
+    float alpha = vAlpha * reveal * 0.62 * (0.45 + 0.55 * uTone) * op * behindEarth;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
 const trailVertex = `
   attribute float aAlpha;
   varying float vAlpha;
@@ -355,6 +429,8 @@ export function LiveAircraftLayer({
   gesture,
   selectedIcao,
   markerScale = 1.0,
+  rearAircraftOpacity = 0.35,
+  rearOrbitOpacity = 0.38,
   onSelectFlight,
   onHoverFlight,
   onReticleLabel,
@@ -368,12 +444,16 @@ export function LiveAircraftLayer({
   gesture: GestureInput;
   selectedIcao: string | null;
   markerScale?: number | undefined;
+  rearAircraftOpacity?: number | undefined;
+  rearOrbitOpacity?: number | undefined;
   onSelectFlight: (icao24: string | null) => void;
   onHoverFlight: (hovered: HoveredFlight | null) => void;
   onReticleLabel: (label: string | null) => void;
 }): ReactElement | null {
   const meshRef = useRef<InstancedMesh>(null);
+  const rearMeshRef = useRef<InstancedMesh>(null);
   const trailRef = useRef<ThreeLineSegments>(null);
+  const rearTrailRef = useRef<ThreeLineSegments>(null);
   const reticleLastSampleRef = useRef(0);
   const lastReticleIdRef = useRef<string | null>(null);
   const lastHoveredIdRef = useRef<string | null>(null);
@@ -407,6 +487,27 @@ export function LiveAircraftLayer({
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTrajectoryOpacity: shared.uTrajectoryOpacity,
+    }),
+    [shared],
+  );
+
+  const rearAircraftUniforms = useMemo(
+    () => ({
+      uAircraftColor: colorUniform(HOLO_CYAN),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uRearAircraftOpacity: shared.uRearAircraftOpacity,
+    }),
+    [shared],
+  );
+
+  const rearTrailUniforms = useMemo(
+    () => ({
+      uTrajectoryColor: colorUniform(HOLO_CYAN),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uTrajectoryOpacity: shared.uTrajectoryOpacity,
+      uRearOrbitOpacity: shared.uRearOrbitOpacity,
     }),
     [shared],
   );
@@ -686,6 +787,21 @@ export function LiveAircraftLayer({
       updateSelectedTrail(trailObj, trailGeo, store, selectedIcao, selectedIndex, visible);
     }
 
+    // Sync rear holographic pass by sharing instanceMatrix pointer (zero extra CPU matrix math).
+    const rearMesh = rearMeshRef.current;
+    if (rearMesh !== null) {
+      const showRear = rearAircraftOpacity > 0.01 && visible > 0;
+      rearMesh.visible = showRear;
+      if (showRear) {
+        rearMesh.count = visible;
+        rearMesh.instanceMatrix = mesh.instanceMatrix;
+      }
+    }
+    const rearTrail = rearTrailRef.current;
+    if (rearTrail !== null && trailObj !== null) {
+      rearTrail.visible = trailObj.visible && rearOrbitOpacity > 0.01;
+    }
+
     // Hand-tracking center reticle targeting at 15 Hz (wired to existing doublePinch hook).
     const nowPerf = performance.now();
     if (gesture.enabled && nowPerf - reticleLastSampleRef.current >= RETICLE_SAMPLE_MS) {
@@ -732,6 +848,41 @@ export function LiveAircraftLayer({
 
   return (
     <group>
+      <instancedMesh
+        ref={rearMeshRef}
+        args={[chevronGeo, undefined, MAX_WIRE_FLIGHTS]}
+        renderOrder={0.5}
+        frustumCulled={false}
+        visible={false}
+      >
+        <shaderMaterial
+          vertexShader={aircraftRearVertex}
+          fragmentShader={aircraftRearFragment}
+          uniforms={rearAircraftUniforms}
+          transparent
+          depthTest
+          depthWrite={false}
+          side={DoubleSide}
+          blending={NormalBlending}
+        />
+      </instancedMesh>
+      <lineSegments
+        ref={rearTrailRef}
+        geometry={trailGeo}
+        renderOrder={0.47}
+        frustumCulled={false}
+        visible={false}
+      >
+        <shaderMaterial
+          vertexShader={trailRearVertex}
+          fragmentShader={trailRearFragment}
+          uniforms={rearTrailUniforms}
+          transparent
+          depthTest
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </lineSegments>
       <instancedMesh
         ref={meshRef}
         args={[chevronGeo, undefined, MAX_WIRE_FLIGHTS]}

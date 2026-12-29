@@ -111,3 +111,32 @@ export function isOccludedByEarthSphere(
   const pz = cz + dz * t;
   return px * px + py * py + pz * pz < earthRadius * earthRadius;
 }
+
+// Smooth 0..1 rear-of-Earth visibility factor matching the GLSL rear-pass shader:
+// 0 for front-of-Earth or outside-limb space targets, 1 behind Earth's silhouette.
+export function computeRearEarthBlend(
+  camLocal: readonly [number, number, number],
+  targetLocal: readonly [number, number, number],
+  earthRadius: number = EARTH_OCCLUSION_RADIUS,
+): number {
+  const cx = camLocal[0];
+  const cy = camLocal[1];
+  const cz = camLocal[2];
+  const dx = targetLocal[0] - cx;
+  const dy = targetLocal[1] - cy;
+  const dz = targetLocal[2] - cz;
+  const lenSq = dx * dx + dy * dy + dz * dz;
+  if (lenSq <= 1e-12) {
+    return 0;
+  }
+  const t = Math.max(0, Math.min(1, -(cx * dx + cy * dy + cz * dz) / lenSq));
+  const px = cx + dx * t;
+  const py = cy + dy * t;
+  const pz = cz + dz * t;
+  const closestR = Math.hypot(px, py, pz);
+  const edge0 = earthRadius - 0.013;
+  const edge1 = earthRadius;
+  const u = Math.max(0, Math.min(1, (closestR - edge0) / (edge1 - edge0)));
+  const smooth = u * u * (3 - 2 * u);
+  return 1 - smooth;
+}

@@ -12,6 +12,8 @@ import {
 } from "@/lib/earth-config";
 import {
   orbitFragment,
+  orbitRearFragment,
+  orbitRearVertex,
   orbitVertex,
   satelliteFragment,
   satelliteVertex,
@@ -103,7 +105,15 @@ function ticks(radius: number): BufferGeometry {
   return g;
 }
 
-function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }): ReactElement {
+function OrbitPath({
+  orbit,
+  shared,
+  rearOrbitVisible,
+}: {
+  orbit: Orbit;
+  shared: SharedUniforms;
+  rearOrbitVisible: boolean;
+}): ReactElement {
   const line = useMemo(() => ellipse(orbit.a, orbit.b), [orbit]);
   const sats = useMemo(() => buildSatelliteGeometry(orbit.phase), [orbit.phase]);
   const lineUniforms = useMemo(
@@ -111,6 +121,19 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
       uTime: shared.uTime,
       uDetail: shared.uDetail,
       uTone: shared.uTone,
+      uSpeed: { value: orbit.speed },
+      uBase: { value: 0.085 },
+      uPhase: { value: orbit.phase },
+      uColor: colorUniform(orbit.color),
+    }),
+    [shared, orbit],
+  );
+  const rearLineUniforms = useMemo(
+    () => ({
+      uTime: shared.uTime,
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uRearOrbitOpacity: shared.uRearOrbitOpacity,
       uSpeed: { value: orbit.speed },
       uBase: { value: 0.085 },
       uPhase: { value: orbit.phase },
@@ -141,6 +164,17 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
   );
   return (
     <group rotation={orbit.rot}>
+      <lineLoop geometry={line} renderOrder={0.45} visible={rearOrbitVisible}>
+        <shaderMaterial
+          vertexShader={orbitRearVertex}
+          fragmentShader={orbitRearFragment}
+          uniforms={rearLineUniforms}
+          transparent
+          depthTest
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </lineLoop>
       <lineLoop geometry={line} renderOrder={5.5}>
         <shaderMaterial
           vertexShader={orbitVertex}
@@ -167,7 +201,13 @@ function OrbitPath({ orbit, shared }: { orbit: Orbit; shared: SharedUniforms }):
   );
 }
 
-export function OrbitalSystem({ shared }: { shared: SharedUniforms }): ReactElement {
+export function OrbitalSystem({
+  shared,
+  rearOrbitVisible = true,
+}: {
+  shared: SharedUniforms;
+  rearOrbitVisible?: boolean | undefined;
+}): ReactElement {
   const tickGeo = useMemo(() => ticks(1.24), []);
   const tickUniforms = useMemo(
     () => ({
@@ -186,7 +226,12 @@ export function OrbitalSystem({ shared }: { shared: SharedUniforms }): ReactElem
   return (
     <group>
       {ORBITS.slice(0, HOLOGRAPHIC_SATELLITE_COUNT).map((o) => (
-        <OrbitPath key={`${o.a}-${o.b}`} orbit={o} shared={shared} />
+        <OrbitPath
+          key={`${o.a}-${o.b}`}
+          orbit={o}
+          shared={shared}
+          rearOrbitVisible={rearOrbitVisible}
+        />
       ))}
       <lineSegments geometry={tickGeo} renderOrder={5.5}>
         <shaderMaterial

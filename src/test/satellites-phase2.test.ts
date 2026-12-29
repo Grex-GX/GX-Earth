@@ -9,7 +9,7 @@ import {
   DEMO_SATELLITE_COUNT,
   generateDemoSatellitesSnapshot,
 } from "@/lib/satellites/demo-satellites";
-import { isOccludedByEarthSphere } from "@/lib/geo/coordinates";
+import { computeRearEarthBlend, isOccludedByEarthSphere } from "@/lib/geo/coordinates";
 import {
   propagateSatellite,
   sampleSatelliteOrbitPoints,
@@ -358,6 +358,15 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
     expect(isOccludedByEarthSphere(cam, [rGeo, 0, -0.4])).toBe(false);
     expect(isOccludedByEarthSphere(cam, [0, 0, -rGeo])).toBe(true);
     expect(isOccludedByEarthSphere(cam, [0, 0, -rLeo])).toBe(true);
+
+    // Rear holographic blend activates only behind Earth's silhouette across LEO/MEO/GEO & zoom levels.
+    expect(computeRearEarthBlend(cam, [0, 0, rGeo])).toBe(0);
+    expect(computeRearEarthBlend(cam, [rGeo, 0, -0.4])).toBe(0);
+    expect(computeRearEarthBlend(cam, [0, 0, -rGeo])).toBe(1);
+    expect(computeRearEarthBlend(cam, [0, 0, -rMeo])).toBe(1);
+    expect(computeRearEarthBlend(cam, [0, 0, -rLeo])).toBe(1);
+    expect(computeRearEarthBlend([0, 0, 1.797], [0, 0, -rGeo])).toBe(1);
+    expect(computeRearEarthBlend([0, 0, 5.6], [0, 0, -rGeo])).toBe(1);
 
     // Gateway uses glo-ops (not broken glonass-ops), includes beidou & iridium-NEXT, and stays <=4 sockets/batch.
     const requestedUrls: Array<string> = [];

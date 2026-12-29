@@ -420,6 +420,7 @@ function Index() {
         bordersVisible={settings.layers.borders}
         trajectoriesVisible={settings.layers.trajectories}
         lighting={settings.lighting}
+        transparency={settings.transparency}
         markers={settings.markers}
         colors={settings.colors}
         diagnosticsRef={diagnosticsRef}

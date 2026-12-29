@@ -32,11 +32,13 @@ import {
 } from "@/lib/satellites/demo-satellites";
 import { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
 import {
+  applyTransparencyPreset,
   DEFAULT_APP_SETTINGS,
   DEFAULT_COLOR_SETTINGS,
   DEFAULT_DEMO_SETTINGS,
   DEFAULT_LIGHTING_SETTINGS,
   DEFAULT_MARKER_SIZE_SETTINGS,
+  DEFAULT_TRANSPARENCY_SETTINGS,
   isValidHexColor,
   loadPersistedSettings,
   loadSavedUserDefaults,
@@ -53,6 +55,7 @@ import {
   savePersistedSettings,
   saveUserDefaultsToStorage,
   SETTINGS_STORAGE_KEY,
+  TRANSPARENCY_PRESETS,
 } from "@/lib/settings/config-store";
 import type { StorageLike } from "@/lib/settings/config-store";
 
@@ -372,7 +375,7 @@ describe("Multi-provider ADS-B normalization and latency headers", () => {
 });
 
 describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel clamping", () => {
-  it("syncs all 6 lighting uniforms and all 8 Color uniforms onto shallow-cloned ShaderMaterials", () => {
+  it("syncs all 6 lighting uniforms, 5 transparency uniforms, and all 8 Color uniforms onto shallow-cloned ShaderMaterials", () => {
     const shared = createSharedUniforms();
     const cloned = new ShaderMaterial({
       uniforms: {
@@ -382,6 +385,11 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
         uAtmosphereGlow: { value: 1 },
         uTrajectoryOpacity: { value: 1 },
         uSceneBrightness: { value: 1 },
+        uEarthOceanOpacity: { value: 1 },
+        uEarthContinentOpacity: { value: 1 },
+        uRearAircraftOpacity: { value: 0 },
+        uRearSatelliteOpacity: { value: 0 },
+        uRearOrbitOpacity: { value: 0 },
         uAircraftColor: { value: new Color("#000000") },
         uSatelliteColor: { value: new Color("#000000") },
         uRocketColor: { value: new Color("#000000") },
@@ -401,6 +409,11 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
     shared.uAtmosphereGlow.value = 1.9;
     shared.uTrajectoryOpacity.value = 0.25;
     shared.uSceneBrightness.value = 0.5;
+    shared.uEarthOceanOpacity.value = 0.22;
+    shared.uEarthContinentOpacity.value = 0.52;
+    shared.uRearAircraftOpacity.value = 0.68;
+    shared.uRearSatelliteOpacity.value = 0.62;
+    shared.uRearOrbitOpacity.value = 0.72;
     shared.uAircraftColor.value.set("#ff5500");
     shared.uCableColor.value.set("#00ffaa");
 
@@ -412,8 +425,93 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
     expect(cloned.uniforms["uAtmosphereGlow"]?.value).toBe(1.9);
     expect(cloned.uniforms["uTrajectoryOpacity"]?.value).toBe(0.25);
     expect(cloned.uniforms["uSceneBrightness"]?.value).toBe(0.5);
+    expect(cloned.uniforms["uEarthOceanOpacity"]?.value).toBe(0.22);
+    expect(cloned.uniforms["uEarthContinentOpacity"]?.value).toBe(0.52);
+    expect(cloned.uniforms["uRearAircraftOpacity"]?.value).toBe(0.68);
+    expect(cloned.uniforms["uRearSatelliteOpacity"]?.value).toBe(0.62);
+    expect(cloned.uniforms["uRearOrbitOpacity"]?.value).toBe(0.72);
     expect(cloned.uniforms["uAircraftColor"]?.value).toEqual(new Color("#ff5500"));
     expect(cloned.uniforms["uCableColor"]?.value).toEqual(new Color("#00ffaa"));
+  });
+
+  it("configures DEPTH, HOLOGRAPHIC (default), and X-RAY hybrid transparency profiles with clamping, migration, and Save/Reset persistence", () => {
+    expect(DEFAULT_TRANSPARENCY_SETTINGS.profile).toBe("holographic");
+    expect(DEFAULT_APP_SETTINGS.transparency).toEqual(DEFAULT_TRANSPARENCY_SETTINGS);
+
+    const depth = TRANSPARENCY_PRESETS.depth;
+    const holo = TRANSPARENCY_PRESETS.holographic;
+    const xray = TRANSPARENCY_PRESETS.xray;
+
+    // Monotonic transparency progression: DEPTH -> HOLOGRAPHIC -> X-RAY.
+    expect(depth.earthOceanOpacity).toBeGreaterThan(holo.earthOceanOpacity);
+    expect(holo.earthOceanOpacity).toBeGreaterThan(xray.earthOceanOpacity);
+    expect(depth.earthContinentOpacity).toBeGreaterThan(holo.earthContinentOpacity);
+    expect(holo.earthContinentOpacity).toBeGreaterThan(xray.earthContinentOpacity);
+    expect(depth.rearAircraftOpacity).toBeLessThan(holo.rearAircraftOpacity);
+    expect(holo.rearAircraftOpacity).toBeLessThan(xray.rearAircraftOpacity);
+    expect(depth.rearSatelliteOpacity).toBeLessThan(holo.rearSatelliteOpacity);
+    expect(holo.rearSatelliteOpacity).toBeLessThan(xray.rearSatelliteOpacity);
+    expect(depth.rearOrbitOpacity).toBeLessThan(holo.rearOrbitOpacity);
+    expect(holo.rearOrbitOpacity).toBeLessThan(xray.rearOrbitOpacity);
+
+    expect(applyTransparencyPreset("xray")).toEqual({ profile: "xray", ...xray });
+    expect(applyTransparencyPreset("depth")).toEqual({ profile: "depth", ...depth });
+
+    // Legacy settings without transparency migrate cleanly to HOLOGRAPHIC.
+    expect(sanitizeSettings(JSON.stringify({ language: "es" })).transparency).toEqual(
+      DEFAULT_TRANSPARENCY_SETTINGS,
+    );
+
+    // Out-of-range transparency values clamp cleanly into [0, 1].
+    const clamped = sanitizeSettings(
+      JSON.stringify({
+        transparency: {
+          profile: "custom",
+          earthOceanOpacity: 5.0,
+          earthContinentOpacity: -1.0,
+          rearAircraftOpacity: 1.5,
+          rearSatelliteOpacity: -0.2,
+          rearOrbitOpacity: 0.44,
+        },
+      }),
+    );
+    expect(clamped.transparency).toEqual({
+      profile: "custom",
+      earthOceanOpacity: 1,
+      earthContinentOpacity: 0,
+      rearAircraftOpacity: 1,
+      rearSatelliteOpacity: 0,
+      rearOrbitOpacity: 0.44,
+    });
+
+    // Save + Reset preserves custom transparency profile & values alongside language.
+    const storage = createMemoryStorage();
+    const savedXray = {
+      ...DEFAULT_APP_SETTINGS,
+      language: "es" as const,
+      transparency: applyTransparencyPreset("xray"),
+    };
+    saveUserDefaultsToStorage(savedXray, storage);
+    savePersistedSettings(
+      { ...savedXray, language: "en" as const, transparency: applyTransparencyPreset("depth") },
+      storage,
+    );
+    expect(resolveResetSettings(storage).transparency).toEqual(savedXray.transparency);
+    expect(resolveResetSettings(storage).language).toBe("es");
+
+    // Complete EN/ES/ZH translations exist for transparency controls.
+    for (const lang of ["en", "es", "zh"] as const) {
+      const s = getTranslations(lang).settings;
+      expect(s.transparencySection.length).toBeGreaterThan(0);
+      expect(s.profileDepth.length).toBeGreaterThan(0);
+      expect(s.profileHolographic.length).toBeGreaterThan(0);
+      expect(s.profileXray.length).toBeGreaterThan(0);
+      expect(s.earthOceanOpacity.length).toBeGreaterThan(0);
+      expect(s.earthContinentOpacity.length).toBeGreaterThan(0);
+      expect(s.rearAircraftOpacity.length).toBeGreaterThan(0);
+      expect(s.rearSatelliteOpacity.length).toBeGreaterThan(0);
+      expect(s.rearOrbitOpacity.length).toBeGreaterThan(0);
+    }
   });
 
   it("provides complete EN, ES, and ZH dictionaries and clamps draggable panel offsets inside viewport", () => {

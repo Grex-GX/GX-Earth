@@ -33,6 +33,7 @@ import {
   AIRCRAFT_MAX_RADIUS,
   AIRCRAFT_MIN_RADIUS,
   aircraftShellRadius,
+  computeRearEarthBlend,
   ecefToLocalUnit,
   isOccludedByEarthSphere,
   latLngToLocal,
@@ -724,6 +725,16 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
     expect(isOccludedByEarthSphere(cam, [0, 0, 1.02])).toBe(false);
     expect(isOccludedByEarthSphere(cam, [0, 0, -1.02])).toBe(true);
     expect(isOccludedByEarthSphere(cam, [1.3, 0, -0.5])).toBe(false);
+
+    // Hybrid rear-of-Earth blend factor matches the GLSL rear pass smoothly across angles and zooms.
+    expect(computeRearEarthBlend(cam, [0, 0, 1.026])).toBe(0);
+    expect(computeRearEarthBlend(cam, [1.3, 0, -0.5])).toBe(0);
+    expect(computeRearEarthBlend(cam, [0, 0, -1.026])).toBe(1);
+    expect(computeRearEarthBlend([0, 0, 5.6], [0, 0, -1.026])).toBe(1);
+    expect(computeRearEarthBlend([0, 0, 1.38], [0, 0, -1.026])).toBe(1);
+    const grazing = computeRearEarthBlend([0, 0, 5.0], [1.01, 0, 0]);
+    expect(grazing).toBeGreaterThan(0);
+    expect(grazing).toBeLessThan(1);
 
     // ADS-B true_heading fallback when track is absent.
     const nowMs = 1_760_000_000_000;
