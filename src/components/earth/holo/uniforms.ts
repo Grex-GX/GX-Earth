@@ -25,6 +25,7 @@ export type SharedUniforms = {
   uRearAircraftOpacity: { value: number };
   uRearSatelliteOpacity: { value: number };
   uRearOrbitOpacity: { value: number };
+  uDepthMode: { value: number };
   uAircraftColor: { value: Color };
   uSatelliteColor: { value: Color };
   uRocketColor: { value: Color };
@@ -51,7 +52,8 @@ type NumericUniformKey =
   | "uEarthContinentOpacity"
   | "uRearAircraftOpacity"
   | "uRearSatelliteOpacity"
-  | "uRearOrbitOpacity";
+  | "uRearOrbitOpacity"
+  | "uDepthMode";
 
 type ColorUniformKey =
   | "uAircraftColor"
@@ -80,6 +82,7 @@ const NUMERIC_UNIFORM_KEYS: ReadonlyArray<NumericUniformKey> = [
   "uRearAircraftOpacity",
   "uRearSatelliteOpacity",
   "uRearOrbitOpacity",
+  "uDepthMode",
 ];
 
 const COLOR_UNIFORM_KEYS: ReadonlyArray<ColorUniformKey> = [
@@ -176,6 +179,7 @@ export function createSharedUniforms(): SharedUniforms {
     uRearAircraftOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.rearAircraftOpacity },
     uRearSatelliteOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.rearSatelliteOpacity },
     uRearOrbitOpacity: { value: DEFAULT_TRANSPARENCY_SETTINGS.rearOrbitOpacity },
+    uDepthMode: { value: DEFAULT_TRANSPARENCY_SETTINGS.profile === "depth" ? 1 : 0 },
     uAircraftColor: { value: new Color(DEFAULT_COLOR_SETTINGS.aircraft) },
     uSatelliteColor: { value: new Color(DEFAULT_COLOR_SETTINGS.satellites) },
     uRocketColor: { value: new Color(DEFAULT_COLOR_SETTINGS.rockets) },

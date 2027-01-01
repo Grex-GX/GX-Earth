@@ -15,10 +15,12 @@ const EARTH_GEOGRAPHY_URL = "/earth/earth-geography.png";
 export function GeographicSurface({
   shared,
   segments,
+  showRearSurface = true,
   onLoaded,
 }: {
   shared: SharedUniforms;
   segments: number;
+  showRearSurface?: boolean | undefined;
   onLoaded: () => void;
 }): ReactElement | null {
   const [atlas, setAtlas] = useState<Texture | null>(null);
@@ -53,7 +55,7 @@ export function GeographicSurface({
   }
   return (
     <group>
-      <mesh renderOrder={1}>
+      <mesh renderOrder={1} visible={showRearSurface}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={geographicVertex}

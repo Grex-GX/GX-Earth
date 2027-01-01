@@ -22,6 +22,7 @@ export const geographicFragment = `
   uniform float uSceneBrightness;
   uniform float uEarthOceanOpacity;
   uniform float uEarthContinentOpacity;
+  uniform float uDepthMode;
   varying vec3 vPosition;
   varying vec3 vNormal;
   varying vec3 vView;
@@ -44,7 +45,8 @@ export const geographicFragment = `
     float textile = smoothstep(0.85, 1.0, grain) * land * 0.4;
     float scan = pow(0.5 + 0.5 * sin(p.y * 340.0 + uTime * 0.2), 18.0);
     float detail = 0.65 + 0.35 * uDetail;
-    float rear = mix(0.46, 1.0, front);
+    float depthMode = clamp(uDepthMode, 0.0, 1.0);
+    float rear = mix(mix(0.46, 0.2, depthMode), 1.0, front);
     float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
     float oceanOp = clamp(uEarthOceanOpacity, 0.0, 1.5);
     float contOp = clamp(uEarthContinentOpacity, 0.0, 1.5);
@@ -58,9 +60,11 @@ export const geographicFragment = `
     float frontAlpha = mix(oceanAlpha, landAlpha, land) + coast * 0.08 * contOp;
     float rearSurfaceScale = mix(0.55, 0.18, clamp(oceanOp, 0.0, 1.0)) * (0.25 + 0.75 * clamp(contOp, 0.0, 1.0));
     float backAlpha = (land * 0.52 + coast * 0.18 + 0.06 * oceanOp) * rearSurfaceScale;
-    float alpha = mix(backAlpha, frontAlpha, front);
+    float holoAlpha = mix(backAlpha, frontAlpha, front);
+    float depthAlpha = (mix(0.34 * oceanOp, 0.44 * contOp, land) + coast * 0.06 * contOp) * mix(0.42, 1.0, front);
+    float alpha = mix(holoAlpha, depthAlpha, depthMode);
     // City emission lives in CityLights, keeping populated places sharp at close zoom.
-    gl_FragColor = vec4((ocean + surface + lines) * rear * sceneGain, clamp(alpha, 0.0, 0.96));
+    gl_FragColor = vec4((ocean + surface + lines) * rear * sceneGain, clamp(alpha, 0.0, mix(0.96, 1.0, depthMode)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

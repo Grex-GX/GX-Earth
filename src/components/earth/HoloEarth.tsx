@@ -161,6 +161,7 @@ export function HoloEarth({
 }): ReactElement {
   const mask = useLandMask();
   const shared = useMemo(createSharedUniforms, []);
+  const isDepthMode = transparency.profile === "depth";
   const root = useRef<Group>(null);
   const spin = spinRef;
   const reported = useRef(false);
@@ -256,9 +257,10 @@ export function HoloEarth({
     shared.uSceneBrightness.value = lighting.sceneBrightness;
     shared.uEarthOceanOpacity.value = transparency.earthOceanOpacity;
     shared.uEarthContinentOpacity.value = transparency.earthContinentOpacity;
-    shared.uRearAircraftOpacity.value = transparency.rearAircraftOpacity;
-    shared.uRearSatelliteOpacity.value = transparency.rearSatelliteOpacity;
-    shared.uRearOrbitOpacity.value = transparency.rearOrbitOpacity;
+    shared.uRearAircraftOpacity.value = isDepthMode ? 0 : transparency.rearAircraftOpacity;
+    shared.uRearSatelliteOpacity.value = isDepthMode ? 0 : transparency.rearSatelliteOpacity;
+    shared.uRearOrbitOpacity.value = isDepthMode ? 0 : transparency.rearOrbitOpacity;
+    shared.uDepthMode.value = isDepthMode ? 1 : 0;
     if (root.current !== null) {
       syncSharedUniforms(root.current, shared);
     }
@@ -345,6 +347,7 @@ export function HoloEarth({
         <GeographicSurface
           shared={shared}
           segments={tier.segments}
+          showRearSurface={!isDepthMode}
           onLoaded={handleSurfaceLoaded}
         />
         <GeographicContours
@@ -385,19 +388,29 @@ export function HoloEarth({
           selectedId={selectedCableId}
           onSelectCable={onSelectCable}
         />
-        {/* Invisible depth-only occluder in the transparent queue at renderOrder 5.3:
-            runs AFTER rear holographic passes (0.45-0.56) and Earth surface (1.0-5.2),
-            and BEFORE foreground entities/orbits (5.4-5.58). */}
-        <mesh renderOrder={5.3} frustumCulled={false}>
+        {/* In DEPTH mode (v0.9.13 look), keep the occluder in the opaque queue so it runs
+            after SpaceEnvironment's nebula dome (-20) and hides all rear geography & entities
+            while letting the space background show softly through the glass oceans.
+            In HOLOGRAPHIC / X-RAY modes (v0.9.14), keep it in the transparent queue at 5.3 so
+            rear passes (0.45-0.56) and Earth surface (1.0-5.2) render before foreground (5.4-5.58). */}
+        <mesh
+          key={isDepthMode ? "depth-occluder-opaque" : "depth-occluder-holo"}
+          renderOrder={5.3}
+          frustumCulled={false}
+        >
           <sphereGeometry args={[EARTH_OCCLUSION_RADIUS, tier.segments, tier.segments]} />
-          <meshBasicMaterial
-            colorWrite={false}
-            depthWrite
-            depthTest
-            transparent
-            opacity={0}
-            side={FrontSide}
-          />
+          {isDepthMode ? (
+            <meshBasicMaterial colorWrite={false} depthWrite depthTest side={FrontSide} />
+          ) : (
+            <meshBasicMaterial
+              colorWrite={false}
+              depthWrite
+              depthTest
+              transparent
+              opacity={0}
+              side={FrontSide}
+            />
+          )}
         </mesh>
         <LiveAircraftLayer
           enabled={mode === "exploring" && flightsEnabled}
@@ -409,8 +422,8 @@ export function HoloEarth({
           gesture={gesture}
           selectedIcao={selectedFlightIcao}
           markerScale={markers.aircraftScale}
-          rearAircraftOpacity={transparency.rearAircraftOpacity}
-          rearOrbitOpacity={transparency.rearOrbitOpacity}
+          rearAircraftOpacity={isDepthMode ? 0 : transparency.rearAircraftOpacity}
+          rearOrbitOpacity={isDepthMode ? 0 : transparency.rearOrbitOpacity}
           onSelectFlight={onSelectFlight}
           onHoverFlight={onHoverFlight}
           onReticleLabel={onReticleLabel}
@@ -422,8 +435,8 @@ export function HoloEarth({
           spinRef={spin}
           selectedId={selectedSatelliteId}
           markerScale={markers.satelliteScale}
-          rearSatelliteOpacity={transparency.rearSatelliteOpacity}
-          rearOrbitOpacity={transparency.rearOrbitOpacity}
+          rearSatelliteOpacity={isDepthMode ? 0 : transparency.rearSatelliteOpacity}
+          rearOrbitOpacity={isDepthMode ? 0 : transparency.rearOrbitOpacity}
           onSelectSatellite={onSelectSatellite}
         />
         <LiveRocketsLayer
@@ -432,13 +445,16 @@ export function HoloEarth({
           launches={launches}
           spinRef={spin}
           selectedId={selectedLaunchId}
-          rearRocketOpacity={transparency.rearAircraftOpacity}
-          rearOrbitOpacity={transparency.rearOrbitOpacity}
+          rearRocketOpacity={isDepthMode ? 0 : transparency.rearAircraftOpacity}
+          rearOrbitOpacity={isDepthMode ? 0 : transparency.rearOrbitOpacity}
           onSelectLaunch={onSelectLaunch}
         />
       </group>
       <Atmosphere segments={tier.segments} compact={tier.segments < 90} shared={shared} />
-      <OrbitalSystem shared={shared} rearOrbitVisible={transparency.rearOrbitOpacity > 0.01} />
+      <OrbitalSystem
+        shared={shared}
+        rearOrbitVisible={!isDepthMode && transparency.rearOrbitOpacity > 0.01}
+      />
       {extras ? (
         <>
           <FloatingParticles count={tier.particles} shared={shared} />

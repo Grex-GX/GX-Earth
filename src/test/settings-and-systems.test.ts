@@ -76,6 +76,36 @@ function createMemoryStorage(): StorageLike {
   };
 }
 
+function buildRenderPasses(occluderTransparent: boolean): Array<{
+  name: string;
+  renderOrder: number;
+  transparent: boolean;
+}> {
+  return [
+    { name: "spaceNebulaDome", renderOrder: -20, transparent: false },
+    { name: "rearOrbit", renderOrder: 0.45, transparent: true },
+    { name: "rearSatOrbit", renderOrder: 0.46, transparent: true },
+    { name: "rearFlightTrail", renderOrder: 0.47, transparent: true },
+    { name: "rearRocketArc", renderOrder: 0.48, transparent: true },
+    { name: "rearAircraft", renderOrder: 0.5, transparent: true },
+    { name: "rearSatellite", renderOrder: 0.55, transparent: true },
+    { name: "rearRocket", renderOrder: 0.56, transparent: true },
+    { name: "earthBack", renderOrder: 1.0, transparent: true },
+    { name: "holoShell", renderOrder: 2.0, transparent: true },
+    { name: "dotLayer", renderOrder: 2.5, transparent: true },
+    { name: "earthFront", renderOrder: 3.0, transparent: true },
+    { name: "contours", renderOrder: 4.0, transparent: true },
+    { name: "cities", renderOrder: 5.0, transparent: true },
+    { name: "occluder", renderOrder: 5.3, transparent: occluderTransparent },
+    { name: "fgAircraft", renderOrder: 5.4, transparent: true },
+    { name: "fgSatellite", renderOrder: 5.45, transparent: true },
+    { name: "fgRocket", renderOrder: 5.46, transparent: true },
+    { name: "fgOrbitalModule", renderOrder: 5.47, transparent: true },
+    { name: "fgOrbit", renderOrder: 5.5, transparent: true },
+    { name: "fgRocketArc", renderOrder: 5.57, transparent: true },
+  ];
+}
+
 describe("Centralized v1.5 settings, exact defaults, colors and persistence", () => {
   it("enforces exact Earth & Glow, DEMO density, language and layer defaults", () => {
     expect(DEFAULT_LIGHTING_SETTINGS).toEqual({
@@ -390,6 +420,7 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
         uRearAircraftOpacity: { value: 0 },
         uRearSatelliteOpacity: { value: 0 },
         uRearOrbitOpacity: { value: 0 },
+        uDepthMode: { value: 0 },
         uAircraftColor: { value: new Color("#000000") },
         uSatelliteColor: { value: new Color("#000000") },
         uRocketColor: { value: new Color("#000000") },
@@ -414,6 +445,7 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
     shared.uRearAircraftOpacity.value = 0.68;
     shared.uRearSatelliteOpacity.value = 0.62;
     shared.uRearOrbitOpacity.value = 0.72;
+    shared.uDepthMode.value = 1;
     shared.uAircraftColor.value.set("#ff5500");
     shared.uCableColor.value.set("#00ffaa");
 
@@ -430,6 +462,7 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
     expect(cloned.uniforms["uRearAircraftOpacity"]?.value).toBe(0.68);
     expect(cloned.uniforms["uRearSatelliteOpacity"]?.value).toBe(0.62);
     expect(cloned.uniforms["uRearOrbitOpacity"]?.value).toBe(0.72);
+    expect(cloned.uniforms["uDepthMode"]?.value).toBe(1);
     expect(cloned.uniforms["uAircraftColor"]?.value).toEqual(new Color("#ff5500"));
     expect(cloned.uniforms["uCableColor"]?.value).toEqual(new Color("#00ffaa"));
   });
@@ -442,7 +475,14 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
     const holo = TRANSPARENCY_PRESETS.holographic;
     const xray = TRANSPARENCY_PRESETS.xray;
 
-    // Exact calibrated v0.9.14 holographic preset defaults for true through-Earth visibility.
+    // Exact calibrated v0.9.15 transparency presets: DEPTH matches v0.9.13, HOLOGRAPHIC/X-RAY keep v0.9.14 through-Earth look.
+    expect(depth).toEqual({
+      earthOceanOpacity: 1.0,
+      earthContinentOpacity: 1.0,
+      rearAircraftOpacity: 0.0,
+      rearSatelliteOpacity: 0.0,
+      rearOrbitOpacity: 0.0,
+    });
     expect(holo).toEqual({
       earthOceanOpacity: 0.4,
       earthContinentOpacity: 0.72,
@@ -450,12 +490,12 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
       rearSatelliteOpacity: 0.5,
       rearOrbitOpacity: 0.65,
     });
-    expect(depth.earthOceanOpacity).toBe(0.95);
     expect(xray.earthOceanOpacity).toBe(0.15);
 
-    // Queue-order regression guard: the invisible depth occluder MUST sit in the transparent
-    // render queue so Three.js runs rear passes (0.45-0.56) and Earth (1.0-5.2) before it.
-    const occluderMat = new MeshBasicMaterial({
+    // Queue-order regression guard for BOTH modes:
+    // 1. HOLOGRAPHIC / X-RAY: transparent occluder at 5.3 runs AFTER rear (0.45-0.56) & Earth (1.0-5.2), BEFORE fg (5.4-5.58).
+    // 2. DEPTH (v0.9.13): opaque occluder runs in opaqueQueue AFTER spaceNebulaDome (-20) and BEFORE every transparent layer.
+    const holoOccluderMat = new MeshBasicMaterial({
       colorWrite: false,
       depthWrite: true,
       depthTest: true,
@@ -463,42 +503,35 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
       opacity: 0,
       side: FrontSide,
     });
-    const passes = [
-      { name: "rearOrbit", renderOrder: 0.45, transparent: true },
-      { name: "rearSatOrbit", renderOrder: 0.46, transparent: true },
-      { name: "rearFlightTrail", renderOrder: 0.47, transparent: true },
-      { name: "rearRocketArc", renderOrder: 0.48, transparent: true },
-      { name: "rearAircraft", renderOrder: 0.5, transparent: true },
-      { name: "rearSatellite", renderOrder: 0.55, transparent: true },
-      { name: "rearRocket", renderOrder: 0.56, transparent: true },
-      { name: "earthBack", renderOrder: 1.0, transparent: true },
-      { name: "holoShell", renderOrder: 2.0, transparent: true },
-      { name: "dotLayer", renderOrder: 2.5, transparent: true },
-      { name: "earthFront", renderOrder: 3.0, transparent: true },
-      { name: "contours", renderOrder: 4.0, transparent: true },
-      { name: "cities", renderOrder: 5.0, transparent: true },
-      { name: "occluder", renderOrder: 5.3, transparent: occluderMat.transparent },
-      { name: "fgAircraft", renderOrder: 5.4, transparent: true },
-      { name: "fgSatellite", renderOrder: 5.45, transparent: true },
-      { name: "fgRocket", renderOrder: 5.46, transparent: true },
-      { name: "fgOrbitalModule", renderOrder: 5.47, transparent: true },
-      { name: "fgOrbit", renderOrder: 5.5, transparent: true },
-      { name: "fgRocketArc", renderOrder: 5.57, transparent: true },
-    ];
-    expect(occluderMat.transparent).toBe(true);
-    expect(occluderMat.colorWrite).toBe(false);
-    expect(occluderMat.depthWrite).toBe(true);
-    expect(occluderMat.depthTest).toBe(true);
-    const opaqueQueue = passes.filter((p) => !p.transparent);
-    const transparentQueue = passes
+    const depthOccluderMat = new MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      depthTest: true,
+      side: FrontSide,
+    });
+    expect(holoOccluderMat.transparent).toBe(true);
+    expect(holoOccluderMat.colorWrite).toBe(false);
+    expect(holoOccluderMat.depthWrite).toBe(true);
+    expect(holoOccluderMat.depthTest).toBe(true);
+    const holoPasses = buildRenderPasses(holoOccluderMat.transparent);
+    const holoTransparent = holoPasses
       .filter((p) => p.transparent)
       .toSorted((a, b) => a.renderOrder - b.renderOrder);
-    expect(opaqueQueue.length).toBe(0);
-    const occluderIdx = transparentQueue.findIndex((p) => p.name === "occluder");
-    expect(occluderIdx).toBeGreaterThan(transparentQueue.findIndex((p) => p.name === "rearRocket"));
-    expect(occluderIdx).toBeGreaterThan(transparentQueue.findIndex((p) => p.name === "earthFront"));
-    expect(occluderIdx).toBeLessThan(transparentQueue.findIndex((p) => p.name === "fgAircraft"));
-    occluderMat.dispose();
+    const holoOccluderIdx = holoTransparent.findIndex((p) => p.name === "occluder");
+    expect(holoOccluderIdx).toBeGreaterThan(holoTransparent.findIndex((p) => p.name === "rearRocket"));
+    expect(holoOccluderIdx).toBeGreaterThan(holoTransparent.findIndex((p) => p.name === "earthFront"));
+    expect(holoOccluderIdx).toBeLessThan(holoTransparent.findIndex((p) => p.name === "fgAircraft"));
+
+    expect(depthOccluderMat.transparent).toBe(false);
+    expect(depthOccluderMat.colorWrite).toBe(false);
+    expect(depthOccluderMat.depthWrite).toBe(true);
+    expect(depthOccluderMat.depthTest).toBe(true);
+    const depthOpaque = buildRenderPasses(depthOccluderMat.transparent)
+      .filter((p) => !p.transparent)
+      .toSorted((a, b) => a.renderOrder - b.renderOrder);
+    expect(depthOpaque.map((p) => p.name)).toEqual(["spaceNebulaDome", "occluder"]);
+    holoOccluderMat.dispose();
+    depthOccluderMat.dispose();
 
     // Monotonic transparency progression: DEPTH -> HOLOGRAPHIC -> X-RAY.
     expect(depth.earthOceanOpacity).toBeGreaterThan(holo.earthOceanOpacity);

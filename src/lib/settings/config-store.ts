@@ -66,11 +66,11 @@ export const TRANSPARENCY_PRESETS: Record<
   Omit<TransparencySettings, "profile">
 > = {
   depth: {
-    earthOceanOpacity: 0.95,
+    earthOceanOpacity: 1.0,
     earthContinentOpacity: 1.0,
     rearAircraftOpacity: 0.0,
     rearSatelliteOpacity: 0.0,
-    rearOrbitOpacity: 0.08,
+    rearOrbitOpacity: 0.0,
   },
   holographic: {
     earthOceanOpacity: 0.4,
