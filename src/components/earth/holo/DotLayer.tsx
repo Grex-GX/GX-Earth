@@ -58,7 +58,7 @@ export function DotLayer({
   );
 
   return (
-    <points geometry={geometry} frustumCulled={false}>
+    <points geometry={geometry} renderOrder={2.5} frustumCulled={false}>
       <shaderMaterial
         vertexShader={pointsVertex}
         fragmentShader={pointsFragment}

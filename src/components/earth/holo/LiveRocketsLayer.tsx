@@ -123,6 +123,85 @@ const rocketFragment = `
   }
 `;
 
+const rocketRearVertex = `
+  attribute float aSelected;
+  varying float vSelected;
+  varying float vBehindEarth;
+  void main() {
+    vSelected = aSelected;
+    vec3 centerWorld = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 segD = centerWorld - cameraPosition;
+    float segLenSq = max(dot(segD, segD), 1e-8);
+    float tClose = clamp(-dot(cameraPosition, segD) / segLenSq, 0.0, 1.0);
+    float closestR = length(cameraPosition + segD * tClose);
+    vBehindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
+    vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const rocketRearFragment = `
+  uniform vec3 uRocketColor;
+  uniform float uDetail;
+  uniform float uTone;
+  uniform float uRearAircraftOpacity;
+  varying float vSelected;
+  varying float vBehindEarth;
+  void main() {
+    if (uRearAircraftOpacity <= 0.01 || vBehindEarth <= 0.01) discard;
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    if (reveal <= 0.01) discard;
+    vec3 col = mix(uRocketColor, vec3(0.24, 0.78, 1.0), 0.42);
+    col = mix(col, vec3(0.84, 0.96, 1.0), vSelected * 0.65);
+    float alpha = mix(0.9, 1.0, vSelected) * vBehindEarth * clamp(uRearAircraftOpacity, 0.0, 1.0) * reveal * (0.65 + 0.35 * uTone);
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
+const arcRearVertex = `
+  attribute float aAlpha;
+  attribute float aHighlight;
+  varying float vAlpha;
+  varying float vHighlight;
+  varying vec3 vWorldPos;
+  void main() {
+    vAlpha = aAlpha;
+    vHighlight = aHighlight;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const arcRearFragment = `
+  uniform vec3 uTrajectoryColor;
+  uniform vec3 uRocketColor;
+  uniform float uDetail;
+  uniform float uTone;
+  uniform float uTrajectoryOpacity;
+  uniform float uRearOrbitOpacity;
+  varying float vAlpha;
+  varying float vHighlight;
+  varying vec3 vWorldPos;
+  void main() {
+    if (uTrajectoryOpacity <= 0.01 || uRearOrbitOpacity <= 0.01) discard;
+    vec3 segD = vWorldPos - cameraPosition;
+    float segLenSq = max(dot(segD, segD), 1e-8);
+    float tClose = clamp(-dot(cameraPosition, segD) / segLenSq, 0.0, 1.0);
+    float closestR = length(cameraPosition + segD * tClose);
+    float behindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
+    if (behindEarth <= 0.01) discard;
+    float reveal = smoothstep(0.45, 1.0, uDetail);
+    vec3 baseCol = mix(uTrajectoryColor * 0.68, vec3(0.18, 0.7, 0.95), 0.38);
+    vec3 col = mix(baseCol, mix(uRocketColor, vec3(0.24, 0.78, 1.0), 0.35), vHighlight);
+    float op = clamp(uTrajectoryOpacity, 0.0, 2.0) * clamp(uRearOrbitOpacity, 0.0, 1.0);
+    float alpha = vAlpha * reveal * mix(0.45, 0.78, vHighlight) * (0.55 + 0.45 * uTone) * op * behindEarth;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+    #include <colorspace_fragment>
+  }
+`;
+
 const arcVertex = `
   attribute float aAlpha;
   attribute float aHighlight;
@@ -171,6 +250,8 @@ export function LiveRocketsLayer({
   launches,
   spinRef,
   selectedId,
+  rearRocketOpacity = 0.55,
+  rearOrbitOpacity = 0.65,
   onSelectLaunch,
 }: {
   enabled: boolean;
@@ -178,10 +259,14 @@ export function LiveRocketsLayer({
   launches: ReadonlyArray<RocketLaunchRecord>;
   spinRef: RefObject<Group | null>;
   selectedId: string | null;
+  rearRocketOpacity?: number | undefined;
+  rearOrbitOpacity?: number | undefined;
   onSelectLaunch: (launchId: string | null) => void;
 }): ReactElement | null {
   const meshRef = useRef<InstancedMesh>(null);
+  const rearMeshRef = useRef<InstancedMesh>(null);
   const arcsRef = useRef<ThreeLineSegments>(null);
+  const rearArcsRef = useRef<ThreeLineSegments>(null);
   const livePosRef = useRef<Array<readonly [number, number, number]>>([]);
   const { camera, gl } = useThree();
 
@@ -258,6 +343,28 @@ export function LiveRocketsLayer({
       uDetail: shared.uDetail,
       uTone: shared.uTone,
       uTime: shared.uTime,
+    }),
+    [shared],
+  );
+
+  const rearRocketUniforms = useMemo(
+    () => ({
+      uRocketColor: colorUniform("#fbbf24"),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uRearAircraftOpacity: shared.uRearAircraftOpacity,
+    }),
+    [shared],
+  );
+
+  const rearArcUniforms = useMemo(
+    () => ({
+      uTrajectoryColor: colorUniform(HOLO_CYAN),
+      uRocketColor: colorUniform("#fbbf24"),
+      uDetail: shared.uDetail,
+      uTone: shared.uTone,
+      uTrajectoryOpacity: shared.uTrajectoryOpacity,
+      uRearOrbitOpacity: shared.uRearOrbitOpacity,
     }),
     [shared],
   );
@@ -471,6 +578,21 @@ export function LiveRocketsLayer({
     selectedAttr.needsUpdate = true;
     activeAttr.needsUpdate = true;
     upcomingAttr.needsUpdate = true;
+
+    const rearMesh = rearMeshRef.current;
+    if (rearMesh !== null) {
+      const showRear = rearRocketOpacity > 0.01 && capped.length > 0;
+      rearMesh.visible = showRear;
+      if (showRear) {
+        rearMesh.count = capped.length;
+        rearMesh.instanceMatrix.array.set(mesh.instanceMatrix.array.subarray(0, capped.length * 16));
+        rearMesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    const rearArcs = rearArcsRef.current;
+    if (rearArcs !== null) {
+      rearArcs.visible = rearOrbitOpacity > 0.01;
+    }
   });
 
   if (!enabled) {
@@ -479,6 +601,41 @@ export function LiveRocketsLayer({
 
   return (
     <group>
+      <instancedMesh
+        ref={rearMeshRef}
+        args={[glyphGeo, undefined, MAX_LAUNCHES]}
+        renderOrder={0.56}
+        frustumCulled={false}
+        visible={rearRocketOpacity > 0.01}
+      >
+        <shaderMaterial
+          vertexShader={rocketRearVertex}
+          fragmentShader={rocketRearFragment}
+          uniforms={rearRocketUniforms}
+          transparent
+          depthTest
+          depthWrite={false}
+          side={DoubleSide}
+          blending={NormalBlending}
+        />
+      </instancedMesh>
+      <lineSegments
+        ref={rearArcsRef}
+        geometry={arcsGeo}
+        renderOrder={0.48}
+        frustumCulled={false}
+        visible={rearOrbitOpacity > 0.01}
+      >
+        <shaderMaterial
+          vertexShader={arcRearVertex}
+          fragmentShader={arcRearFragment}
+          uniforms={rearArcUniforms}
+          transparent
+          depthTest
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </lineSegments>
       <instancedMesh
         ref={meshRef}
         args={[glyphGeo, undefined, MAX_LAUNCHES]}

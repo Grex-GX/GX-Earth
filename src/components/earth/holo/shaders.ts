@@ -44,7 +44,7 @@ export const geographicFragment = `
     float textile = smoothstep(0.85, 1.0, grain) * land * 0.4;
     float scan = pow(0.5 + 0.5 * sin(p.y * 340.0 + uTime * 0.2), 18.0);
     float detail = 0.65 + 0.35 * uDetail;
-    float rear = mix(0.2, 1.0, front);
+    float rear = mix(0.46, 1.0, front);
     float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
     float oceanOp = clamp(uEarthOceanOpacity, 0.0, 1.5);
     float contOp = clamp(uEarthContinentOpacity, 0.0, 1.5);
@@ -53,11 +53,14 @@ export const geographicFragment = `
                    (0.75 + textile * 0.3 * detail + scan * 0.01) * mix(0.45, 1.0, contOp);
     // The atlas supplies soft edge light; high-resolution vector lines supply the sharp core.
     vec3 lines = uBorderColor * (coast * 0.16 + border * 0.018) * mix(0.45, 1.0, contOp);
-    float oceanAlpha = 0.34 * oceanOp;
-    float landAlpha = 0.44 * contOp;
-    float alpha = (mix(oceanAlpha, landAlpha, land) + coast * 0.06 * contOp) * mix(0.42, 1.0, front);
+    float oceanAlpha = 0.88 * oceanOp;
+    float landAlpha = 0.84 * contOp;
+    float frontAlpha = mix(oceanAlpha, landAlpha, land) + coast * 0.08 * contOp;
+    float rearSurfaceScale = mix(0.55, 0.18, clamp(oceanOp, 0.0, 1.0)) * (0.25 + 0.75 * clamp(contOp, 0.0, 1.0));
+    float backAlpha = (land * 0.52 + coast * 0.18 + 0.06 * oceanOp) * rearSurfaceScale;
+    float alpha = mix(backAlpha, frontAlpha, front);
     // City emission lives in CityLights, keeping populated places sharp at close zoom.
-    gl_FragColor = vec4((ocean + surface + lines) * rear * sceneGain, clamp(alpha, 0.0, 1.0));
+    gl_FragColor = vec4((ocean + surface + lines) * rear * sceneGain, clamp(alpha, 0.0, 0.96));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -230,6 +233,8 @@ export const geographicLineFragment = `
   uniform float uTone;
   uniform float uBorderOpacity;
   uniform float uSceneBrightness;
+  uniform float uEarthOceanOpacity;
+  uniform float uEarthContinentOpacity;
   varying float vFront;
   varying float vDistance;
   void main() {
@@ -240,7 +245,9 @@ export const geographicLineFragment = `
     float coastScale = 0.35 + 0.65 * op;
     float lineOpacity = mix(coastScale, op, uBorder);
     float sceneGain = clamp(uSceneBrightness, 0.0, 2.0) * 1.45 / (1.0 + 0.22 * max(0.0, uSceneBrightness - 1.0));
-    float alpha = mix(coast, border, uBorder) * mix(0.16, 1.0, vFront) * uGlow * (0.65 + 0.35 * uTone) * lineOpacity;
+    float rearGeo = mix(0.42, 0.06, clamp(uEarthOceanOpacity, 0.0, 1.0)) * (0.35 + 0.65 * clamp(uEarthContinentOpacity, 0.0, 1.0));
+    float hemiVis = mix(rearGeo, 1.0, vFront);
+    float alpha = mix(coast, border, uBorder) * hemiVis * uGlow * (0.65 + 0.35 * uTone) * lineOpacity;
     vec3 col = mix(uBorderColor * 1.08, uBorderColor * 0.94, uBorder);
     gl_FragColor = vec4(col * sceneGain, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
@@ -422,9 +429,9 @@ export const orbitRearFragment = `
     float p = fract(vT - (uPhase - uTime * uSpeed));
     float trail = pow(1.0 - p, 12.0);
     float modeBoost = 0.36 + 0.64 * uDetail;
-    vec3 col = mix(uColor, vec3(0.08, 0.56, 0.82), 0.32) * (0.85 + trail * 0.45);
-    float a = (uBase + trail * 0.35) * modeBoost * (0.55 + 0.45 * uTone) * behindEarth * clamp(uRearOrbitOpacity, 0.0, 1.0) * 0.85;
-    gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+    vec3 col = mix(uColor, vec3(0.16, 0.72, 0.96), 0.35) * (0.95 + trail * 0.55);
+    float a = (max(uBase, 0.26) + trail * 0.52) * modeBoost * (0.65 + 0.35 * uTone) * behindEarth * clamp(uRearOrbitOpacity, 0.0, 1.0);
+    gl_FragColor = vec4(col, clamp(a, 0.0, 0.92));
   }
 `;
 

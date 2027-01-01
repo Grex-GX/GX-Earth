@@ -209,9 +209,9 @@ const satRearFragment = `
     if (uRearSatelliteOpacity <= 0.01 || vBehindEarth <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
-    vec3 col = mix(uSatelliteColor, vec3(0.2, 0.68, 0.92), 0.38);
-    col = mix(col, vec3(0.76, 0.96, 1.0), vSelected * 0.65);
-    float alpha = mix(0.85, 1.0, vSelected) * vBehindEarth * clamp(uRearSatelliteOpacity, 0.0, 1.0) * reveal * (0.55 + 0.45 * uTone);
+    vec3 col = mix(uSatelliteColor, vec3(0.24, 0.78, 1.0), 0.38);
+    col = mix(col, vec3(0.78, 0.97, 1.0), vSelected * 0.65);
+    float alpha = mix(0.92, 1.0, vSelected) * vBehindEarth * clamp(uRearSatelliteOpacity, 0.0, 1.0) * reveal * (0.65 + 0.35 * uTone);
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -246,9 +246,9 @@ const orbitRearFragment = `
     float behindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
     if (behindEarth <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
-    vec3 col = mix(uTrajectoryColor * 0.55, vec3(0.14, 0.62, 0.88), 0.35);
+    vec3 col = mix(uTrajectoryColor * 0.68, vec3(0.18, 0.7, 0.95), 0.38);
     float op = clamp(uTrajectoryOpacity, 0.0, 2.0) * clamp(uRearOrbitOpacity, 0.0, 1.0);
-    float alpha = vAlpha * reveal * 0.55 * (0.45 + 0.55 * uTone) * op * behindEarth;
+    float alpha = vAlpha * reveal * 0.75 * (0.55 + 0.45 * uTone) * op * behindEarth;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -603,7 +603,8 @@ export function LiveSatellitesLayer({
       rearMesh.visible = showRear;
       if (showRear) {
         rearMesh.count = count;
-        rearMesh.instanceMatrix = mesh.instanceMatrix;
+        rearMesh.instanceMatrix.array.set(mesh.instanceMatrix.array.subarray(0, count * 16));
+        rearMesh.instanceMatrix.needsUpdate = true;
       }
     }
 
@@ -693,7 +694,7 @@ export function LiveSatellitesLayer({
         args={[glyphGeo, undefined, store.maxCapacity]}
         renderOrder={0.55}
         frustumCulled={false}
-        visible={false}
+        visible={rearSatelliteOpacity > 0.01}
       >
         <shaderMaterial
           vertexShader={satRearVertex}
@@ -711,7 +712,7 @@ export function LiveSatellitesLayer({
         geometry={orbitGeo}
         renderOrder={0.46}
         frustumCulled={false}
-        visible={false}
+        visible={selectedId !== null && rearOrbitOpacity > 0.01}
       >
         <shaderMaterial
           vertexShader={orbitRearVertex}

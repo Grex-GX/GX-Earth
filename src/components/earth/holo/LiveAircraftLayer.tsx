@@ -255,10 +255,10 @@ const aircraftRearFragment = `
     if (uRearAircraftOpacity <= 0.01 || vBehindEarth <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
     if (reveal <= 0.01) discard;
-    vec3 col = mix(uAircraftColor, vec3(0.18, 0.72, 0.95), 0.35);
-    col = mix(col, vec3(0.75, 0.96, 1.0), vSelected * 0.65);
-    float toneScale = 0.55 + 0.45 * uTone;
-    float alpha = mix(0.85, 1.0, vSelected) * vBehindEarth * clamp(uRearAircraftOpacity, 0.0, 1.0) * reveal * toneScale;
+    vec3 col = mix(uAircraftColor, vec3(0.24, 0.78, 1.0), 0.38);
+    col = mix(col, vec3(0.78, 0.97, 1.0), vSelected * 0.65);
+    float toneScale = 0.65 + 0.35 * uTone;
+    float alpha = mix(0.92, 1.0, vSelected) * vBehindEarth * clamp(uRearAircraftOpacity, 0.0, 1.0) * reveal * toneScale;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -293,9 +293,9 @@ const trailRearFragment = `
     float behindEarth = 1.0 - smoothstep(0.984, 0.997, closestR);
     if (behindEarth <= 0.01) discard;
     float reveal = smoothstep(0.45, 1.0, uDetail);
-    vec3 col = mix(uTrajectoryColor * 0.55, vec3(0.14, 0.62, 0.88), 0.35);
+    vec3 col = mix(uTrajectoryColor * 0.68, vec3(0.18, 0.7, 0.95), 0.38);
     float op = clamp(uTrajectoryOpacity, 0.0, 2.0) * clamp(uRearOrbitOpacity, 0.0, 1.0);
-    float alpha = vAlpha * reveal * 0.62 * (0.45 + 0.55 * uTone) * op * behindEarth;
+    float alpha = vAlpha * reveal * 0.78 * (0.55 + 0.45 * uTone) * op * behindEarth;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
     #include <colorspace_fragment>
   }
@@ -787,14 +787,15 @@ export function LiveAircraftLayer({
       updateSelectedTrail(trailObj, trailGeo, store, selectedIcao, selectedIndex, visible);
     }
 
-    // Sync rear holographic pass by sharing instanceMatrix pointer (zero extra CPU matrix math).
+    // Sync rear holographic pass by copying only active matrices (avoids WebGL2 VAO attribute aliasing).
     const rearMesh = rearMeshRef.current;
     if (rearMesh !== null) {
       const showRear = rearAircraftOpacity > 0.01 && visible > 0;
       rearMesh.visible = showRear;
       if (showRear) {
         rearMesh.count = visible;
-        rearMesh.instanceMatrix = mesh.instanceMatrix;
+        rearMesh.instanceMatrix.array.set(mesh.instanceMatrix.array.subarray(0, visible * 16));
+        rearMesh.instanceMatrix.needsUpdate = true;
       }
     }
     const rearTrail = rearTrailRef.current;
@@ -853,7 +854,7 @@ export function LiveAircraftLayer({
         args={[chevronGeo, undefined, MAX_WIRE_FLIGHTS]}
         renderOrder={0.5}
         frustumCulled={false}
-        visible={false}
+        visible={rearAircraftOpacity > 0.01}
       >
         <shaderMaterial
           vertexShader={aircraftRearVertex}
@@ -871,7 +872,7 @@ export function LiveAircraftLayer({
         geometry={trailGeo}
         renderOrder={0.47}
         frustumCulled={false}
-        visible={false}
+        visible={selectedIcao !== null && rearOrbitOpacity > 0.01}
       >
         <shaderMaterial
           vertexShader={trailRearVertex}

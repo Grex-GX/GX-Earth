@@ -385,10 +385,19 @@ export function HoloEarth({
           selectedId={selectedCableId}
           onSelectCable={onSelectCable}
         />
-        {/* Invisible hardware depth occluder so satellites, orbits, aircraft, and arcs behind Earth are cleanly occluded */}
+        {/* Invisible depth-only occluder in the transparent queue at renderOrder 5.3:
+            runs AFTER rear holographic passes (0.45-0.56) and Earth surface (1.0-5.2),
+            and BEFORE foreground entities/orbits (5.4-5.58). */}
         <mesh renderOrder={5.3} frustumCulled={false}>
           <sphereGeometry args={[EARTH_OCCLUSION_RADIUS, tier.segments, tier.segments]} />
-          <meshBasicMaterial colorWrite={false} depthWrite depthTest side={FrontSide} />
+          <meshBasicMaterial
+            colorWrite={false}
+            depthWrite
+            depthTest
+            transparent
+            opacity={0}
+            side={FrontSide}
+          />
         </mesh>
         <LiveAircraftLayer
           enabled={mode === "exploring" && flightsEnabled}
@@ -423,6 +432,8 @@ export function HoloEarth({
           launches={launches}
           spinRef={spin}
           selectedId={selectedLaunchId}
+          rearRocketOpacity={transparency.rearAircraftOpacity}
+          rearOrbitOpacity={transparency.rearOrbitOpacity}
           onSelectLaunch={onSelectLaunch}
         />
       </group>

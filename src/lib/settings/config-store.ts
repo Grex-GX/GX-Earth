@@ -66,25 +66,25 @@ export const TRANSPARENCY_PRESETS: Record<
   Omit<TransparencySettings, "profile">
 > = {
   depth: {
-    earthOceanOpacity: 1.0,
+    earthOceanOpacity: 0.95,
     earthContinentOpacity: 1.0,
     rearAircraftOpacity: 0.0,
     rearSatelliteOpacity: 0.0,
     rearOrbitOpacity: 0.08,
   },
   holographic: {
-    earthOceanOpacity: 0.55,
-    earthContinentOpacity: 0.82,
-    rearAircraftOpacity: 0.35,
-    rearSatelliteOpacity: 0.3,
-    rearOrbitOpacity: 0.38,
+    earthOceanOpacity: 0.4,
+    earthContinentOpacity: 0.72,
+    rearAircraftOpacity: 0.55,
+    rearSatelliteOpacity: 0.5,
+    rearOrbitOpacity: 0.65,
   },
   xray: {
-    earthOceanOpacity: 0.22,
-    earthContinentOpacity: 0.52,
-    rearAircraftOpacity: 0.68,
-    rearSatelliteOpacity: 0.62,
-    rearOrbitOpacity: 0.72,
+    earthOceanOpacity: 0.15,
+    earthContinentOpacity: 0.42,
+    rearAircraftOpacity: 0.9,
+    rearSatelliteOpacity: 0.85,
+    rearOrbitOpacity: 0.95,
   },
 };
 

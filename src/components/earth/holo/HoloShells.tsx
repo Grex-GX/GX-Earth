@@ -53,7 +53,7 @@ export function HoloShells({
 
   return (
     <group>
-      <mesh scale={0.975}>
+      <mesh scale={0.975} renderOrder={2}>
         <sphereGeometry args={[1, segments, segments]} />
         <shaderMaterial
           vertexShader={shellVertex}
@@ -64,8 +64,8 @@ export function HoloShells({
           blending={AdditiveBlending}
         />
       </mesh>
-      {wire !== null ? (
-        <lineSegments geometry={wire}>
+      {wire === null ? null : (
+        <lineSegments geometry={wire} renderOrder={2.2}>
           <shaderMaterial
             vertexShader={lineVertex}
             fragmentShader={gridFragment}
@@ -75,7 +75,7 @@ export function HoloShells({
             blending={AdditiveBlending}
           />
         </lineSegments>
-      ) : null}
+      )}
     </group>
   );
 }

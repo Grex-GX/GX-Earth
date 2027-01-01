@@ -39,6 +39,8 @@ function Contour({
       uTone: shared.uTone,
       uBorderOpacity: shared.uBorderOpacity,
       uSceneBrightness: shared.uSceneBrightness,
+      uEarthOceanOpacity: shared.uEarthOceanOpacity,
+      uEarthContinentOpacity: shared.uEarthContinentOpacity,
       uBorder: { value: border ? 1 : 0 },
       uGlow: { value: glow },
     }),
