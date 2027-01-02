@@ -126,6 +126,8 @@ export function LayersDrawer({
   onToggleLaunches,
   cables,
   onToggleCables,
+  onEnableAllLayers,
+  onDisableAllLayers,
   direction = "up",
 }: {
   open: boolean;
@@ -144,6 +146,8 @@ export function LayersDrawer({
   onToggleLaunches: () => void;
   cables: SubmarineCablesController;
   onToggleCables: () => void;
+  onEnableAllLayers: () => void;
+  onDisableAllLayers: () => void;
   direction?: "up" | "down";
 }): ReactElement {
   const t = getTranslations(language);
@@ -154,6 +158,7 @@ export function LayersDrawer({
     (launches.enabled ? 1 : 0) +
     (cables.enabled ? 1 : 0);
   const anyEnabled = activeCount > 0;
+  const allEnabled = activeCount === 4;
 
   return (
     <div className="pointer-events-auto relative">
@@ -249,6 +254,31 @@ export function LayersDrawer({
               <span className={`size-1.5 rounded-full ${meta.dotClass}`} />
               <span>{meta.label}</span>
             </span>
+          </div>
+
+          <div
+            role="group"
+            aria-label={t.layers.title}
+            className="mt-2 grid grid-cols-2 gap-1.5"
+          >
+            <button
+              type="button"
+              data-testid="layers-enable-all"
+              disabled={allEnabled}
+              onClick={onEnableAllLayers}
+              className="touch-manipulation rounded-lg border border-hud/25 bg-space/55 px-2 py-1 font-mono text-[0.5rem] uppercase tracking-wider text-foreground/85 transition-colors hover:border-hud/60 hover:bg-hud/15 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t.layers.enableAll}
+            </button>
+            <button
+              type="button"
+              data-testid="layers-disable-all"
+              disabled={!anyEnabled}
+              onClick={onDisableAllLayers}
+              className="touch-manipulation rounded-lg border border-hud/25 bg-space/55 px-2 py-1 font-mono text-[0.5rem] uppercase tracking-wider text-foreground/85 transition-colors hover:border-hud/60 hover:bg-hud/15 hover:text-hud focus-visible:outline-2 focus-visible:outline-hud disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t.layers.disableAll}
+            </button>
           </div>
 
           <button

@@ -55,6 +55,8 @@ export function ExplorationOverlay({
   onToggleLaunches,
   cables,
   onToggleCables,
+  onEnableAllLayers,
+  onDisableAllLayers,
   selectedFlightIcao,
   selectedSatelliteId,
   selectedLaunchId,
@@ -81,6 +83,8 @@ export function ExplorationOverlay({
   onToggleLaunches: () => void;
   cables: SubmarineCablesController;
   onToggleCables: () => void;
+  onEnableAllLayers: () => void;
+  onDisableAllLayers: () => void;
   selectedFlightIcao: string | null;
   selectedSatelliteId: string | null;
   selectedLaunchId: string | null;
@@ -231,6 +235,8 @@ export function ExplorationOverlay({
             onToggleLaunches={onToggleLaunches}
             cables={cables}
             onToggleCables={onToggleCables}
+            onEnableAllLayers={onEnableAllLayers}
+            onDisableAllLayers={onDisableAllLayers}
             direction="down"
           />
         </div>
@@ -485,6 +491,8 @@ export function ExplorationOverlay({
             onToggleLaunches={onToggleLaunches}
             cables={cables}
             onToggleCables={onToggleCables}
+            onEnableAllLayers={onEnableAllLayers}
+            onDisableAllLayers={onDisableAllLayers}
             direction="up"
           />
           <div className="hidden desktop:block">

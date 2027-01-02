@@ -32,12 +32,17 @@ import {
 } from "@/lib/satellites/demo-satellites";
 import { SatelliteBufferStore } from "@/lib/satellites/satellite-store";
 import {
+  applyDataModeSwitch,
+  applyGlobalDataLayers,
+  applySingleLayerVisibility,
   applyTransparencyPreset,
   DEFAULT_APP_SETTINGS,
   DEFAULT_COLOR_SETTINGS,
+  DEFAULT_DATA_LAYER_VISIBILITY,
   DEFAULT_DEMO_SETTINGS,
   DEFAULT_LIGHTING_SETTINGS,
   DEFAULT_MARKER_SIZE_SETTINGS,
+  DEFAULT_ROTATION_SETTINGS,
   DEFAULT_TRANSPARENCY_SETTINGS,
   isValidHexColor,
   loadPersistedSettings,
@@ -47,7 +52,9 @@ import {
   MAX_DEMO_ROCKETS_SETTING,
   MAX_DEMO_SATELLITES_SETTING,
   MAX_MARKER_SCALE,
+  MAX_ROTATION_SPEED_PERCENT,
   MIN_MARKER_SCALE,
+  MIN_ROTATION_SPEED_PERCENT,
   normalizeHexColor,
   resolveResetSettings,
   sanitizeSettings,
@@ -149,6 +156,15 @@ describe("Centralized v1.5 settings, exact defaults, colors and persistence", ()
       defaultDataMode: "demo" as const,
       language: "es" as const,
       layers: { ...DEFAULT_APP_SETTINGS.layers, aircraft: true, borders: false },
+      modeLayers: {
+        real: { ...DEFAULT_DATA_LAYER_VISIBILITY },
+        demo: { ...DEFAULT_DATA_LAYER_VISIBILITY, aircraft: true },
+      },
+      rotation: {
+        autoRotate: true,
+        speedPercent: 185,
+        direction: "clockwise" as const,
+      },
       demo: { aircraftCount: 2400, satelliteCount: 820, rocketCount: 64, cableCount: 72 },
       lighting: {
         cityIntensity: 1.45,
@@ -626,5 +642,163 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
     });
     expect(clamped.x).toBe(652);
     expect(clamped.y).toBe(-32);
+  });
+
+  it("persists and clamps configurable Earth rotation settings and keeps Save/Reset consistent", () => {
+    expect(DEFAULT_ROTATION_SETTINGS).toEqual({
+      autoRotate: true,
+      speedPercent: 100,
+      direction: "counterclockwise",
+    });
+    expect(MIN_ROTATION_SPEED_PERCENT).toBe(0);
+    expect(MAX_ROTATION_SPEED_PERCENT).toBe(300);
+
+    const clampedHigh = sanitizeSettings(
+      JSON.stringify({
+        rotation: { autoRotate: false, speedPercent: 999, direction: "clockwise" },
+      }),
+    );
+    expect(clampedHigh.rotation).toEqual({
+      autoRotate: false,
+      speedPercent: 300,
+      direction: "clockwise",
+    });
+
+    const clampedLow = sanitizeSettings(
+      JSON.stringify({
+        rotation: { speedPercent: -25 },
+      }),
+    );
+    expect(clampedLow.rotation).toEqual({
+      autoRotate: true,
+      speedPercent: 0,
+      direction: "counterclockwise",
+    });
+
+    const legacy = sanitizeSettings(JSON.stringify({ language: "en" }));
+    expect(legacy.rotation).toEqual(DEFAULT_ROTATION_SETTINGS);
+
+    const storage = createMemoryStorage();
+    const customSaved = {
+      ...DEFAULT_APP_SETTINGS,
+      language: "es" as const,
+      rotation: { autoRotate: true, speedPercent: 220, direction: "clockwise" as const },
+    };
+    saveUserDefaultsToStorage(customSaved, storage);
+    savePersistedSettings(
+      {
+        ...customSaved,
+        rotation: { autoRotate: false, speedPercent: 35, direction: "counterclockwise" as const },
+      },
+      storage,
+    );
+    expect(resolveResetSettings(storage).rotation).toEqual(customSaved.rotation);
+    expect(resolveResetSettings(storage).language).toBe("es");
+  });
+
+  it("manages ENABLE ALL / DISABLE ALL independently across REAL and DEMO without overwriting saved defaults", () => {
+    const storage = createMemoryStorage();
+    const savedBase = {
+      ...DEFAULT_APP_SETTINGS,
+      dataMode: "real" as const,
+      layers: { ...DEFAULT_APP_SETTINGS.layers, aircraft: true, borders: false },
+      modeLayers: {
+        real: { aircraft: true, satellites: false, rockets: false, cables: false },
+        demo: { aircraft: false, satellites: true, rockets: false, cables: true },
+      },
+    };
+    saveUserDefaultsToStorage(savedBase, storage);
+
+    let state = applySingleLayerVisibility(DEFAULT_APP_SETTINGS, "aircraft", true);
+    state = applySingleLayerVisibility(state, "cables", true);
+    expect(state.dataMode).toBe("real");
+    expect(state.modeLayers.real).toEqual({
+      aircraft: true,
+      satellites: false,
+      rockets: false,
+      cables: true,
+    });
+
+    // Switching to DEMO isolates REAL states and leaves earth overlays untouched.
+    state = applyDataModeSwitch(state, "demo");
+    expect(state.dataMode).toBe("demo");
+    expect(state.layers.aircraft).toBe(false);
+    expect(state.layers.cables).toBe(false);
+    expect(state.layers.cityLights).toBe(true);
+    expect(state.layers.borders).toBe(true);
+    expect(state.layers.trajectories).toBe(true);
+
+    // ENABLE ALL in DEMO enables all 4 DEMO data layers without switching mode or altering REAL.
+    state = applyGlobalDataLayers(state, true);
+    expect(state.dataMode).toBe("demo");
+    expect(state.modeLayers.demo).toEqual({
+      aircraft: true,
+      satellites: true,
+      rockets: true,
+      cables: true,
+    });
+    expect(state.modeLayers.real).toEqual({
+      aircraft: true,
+      satellites: false,
+      rockets: false,
+      cables: true,
+    });
+
+    // Switching back to REAL restores REAL's individual states intact.
+    state = applyDataModeSwitch(state, "real");
+    expect(state.layers.aircraft).toBe(true);
+    expect(state.layers.satellites).toBe(false);
+    expect(state.layers.rockets).toBe(false);
+    expect(state.layers.cables).toBe(true);
+
+    // DISABLE ALL in REAL clears REAL layers while leaving DEMO all-enabled and saved defaults untouched.
+    state = applyGlobalDataLayers(state, false);
+    expect(state.modeLayers.real).toEqual({
+      aircraft: false,
+      satellites: false,
+      rockets: false,
+      cables: false,
+    });
+    expect(state.modeLayers.demo).toEqual({
+      aircraft: true,
+      satellites: true,
+      rockets: true,
+      cables: true,
+    });
+    expect(state.layers.cityLights).toBe(true);
+    expect(state.layers.borders).toBe(true);
+    expect(state.layers.trajectories).toBe(true);
+    expect(loadSavedUserDefaults(storage)?.modeLayers).toEqual(savedBase.modeLayers);
+
+    // Legacy payloads without modeLayers migrate active layers cleanly to their active mode.
+    const migrated = sanitizeSettings(
+      JSON.stringify({
+        dataMode: "demo",
+        layers: { aircraft: false, satellites: true, rockets: true, cables: false },
+      }),
+    );
+    expect(migrated.modeLayers.demo).toEqual({
+      aircraft: false,
+      satellites: true,
+      rockets: true,
+      cables: false,
+    });
+    expect(migrated.modeLayers.real).toEqual(DEFAULT_DATA_LAYER_VISIBILITY);
+
+    // Verify all new EN/ES/ZH translation keys exist.
+    for (const lang of ["en", "es", "zh"] as const) {
+      const dict = getTranslations(lang);
+      expect(dict.layers.enableAll.length).toBeGreaterThan(0);
+      expect(dict.layers.disableAll.length).toBeGreaterThan(0);
+      expect(dict.settings.rotationSection.length).toBeGreaterThan(0);
+      expect(dict.settings.resetRotation.length).toBeGreaterThan(0);
+      expect(dict.settings.autoRotation.length).toBeGreaterThan(0);
+      expect(dict.settings.rotationSpeed.length).toBeGreaterThan(0);
+      expect(dict.settings.rotationDirection.length).toBeGreaterThan(0);
+      expect(dict.settings.directionCounterclockwise.length).toBeGreaterThan(0);
+      expect(dict.settings.directionClockwise.length).toBeGreaterThan(0);
+      expect(dict.settings.pauseRotation.length).toBeGreaterThan(0);
+      expect(dict.settings.resumeRotation.length).toBeGreaterThan(0);
+    }
   });
 });

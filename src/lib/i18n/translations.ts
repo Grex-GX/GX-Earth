@@ -39,6 +39,8 @@ export type TranslationDictionary = {
     statusConnecting: string;
     statusOffline: string;
     statusUnavailable: string;
+    enableAll: string;
+    disableAll: string;
     footerHint: string;
   };
   settings: {
@@ -48,6 +50,15 @@ export type TranslationDictionary = {
     tabDemo: string;
     language: string;
     defaultDataMode: string;
+    rotationSection: string;
+    resetRotation: string;
+    autoRotation: string;
+    rotationSpeed: string;
+    rotationDirection: string;
+    directionCounterclockwise: string;
+    directionClockwise: string;
+    pauseRotation: string;
+    resumeRotation: string;
     handTrackingSection: string;
     autoExpandPanel: string;
     showReticle: string;
@@ -229,6 +240,8 @@ const EN: TranslationDictionary = {
     statusConnecting: "CONNECTING",
     statusOffline: "OFFLINE",
     statusUnavailable: "FEED UNAVAILABLE",
+    enableAll: "Enable all",
+    disableAll: "Disable all",
     footerHint: "L layers · S settings · D dev · F focus",
   },
   settings: {
@@ -238,6 +251,15 @@ const EN: TranslationDictionary = {
     tabDemo: "DEMO",
     language: "Language",
     defaultDataMode: "Default data mode",
+    rotationSection: "Earth rotation",
+    resetRotation: "Reset",
+    autoRotation: "Automatic rotation",
+    rotationSpeed: "Rotation speed",
+    rotationDirection: "Rotation direction",
+    directionCounterclockwise: "Counterclockwise",
+    directionClockwise: "Clockwise",
+    pauseRotation: "Pause rotation",
+    resumeRotation: "Resume rotation",
     handTrackingSection: "Hand tracking",
     autoExpandPanel: "Auto-expand hand panel",
     showReticle: "Show targeting reticle",
@@ -419,6 +441,8 @@ const ES: TranslationDictionary = {
     statusConnecting: "CONECTANDO",
     statusOffline: "SIN CONEXIÓN",
     statusUnavailable: "NO DISPONIBLE",
+    enableAll: "Activar todas",
+    disableAll: "Desactivar todas",
     footerHint: "L capas · S ajustes · D dev · F enfocar",
   },
   settings: {
@@ -428,6 +452,15 @@ const ES: TranslationDictionary = {
     tabDemo: "DEMO",
     language: "Idioma",
     defaultDataMode: "Modo predeterminado",
+    rotationSection: "Rotación terrestre",
+    resetRotation: "Restablecer",
+    autoRotation: "Rotación automática",
+    rotationSpeed: "Velocidad de rotación",
+    rotationDirection: "Dirección de rotación",
+    directionCounterclockwise: "Antihorario",
+    directionClockwise: "Horario",
+    pauseRotation: "Pausar rotación",
+    resumeRotation: "Reanudar rotación",
     handTrackingSection: "Seguimiento manual",
     autoExpandPanel: "Abrir panel automáticamente",
     showReticle: "Mostrar retícula central",
@@ -609,6 +642,8 @@ const ZH: TranslationDictionary = {
     statusConnecting: "连接中",
     statusOffline: "离线",
     statusUnavailable: "数据不可用",
+    enableAll: "全部开启",
+    disableAll: "全部关闭",
     footerHint: "L 图层 · S 设置 · D 开发 · F 聚焦",
   },
   settings: {
@@ -618,6 +653,15 @@ const ZH: TranslationDictionary = {
     tabDemo: "演示",
     language: "语言",
     defaultDataMode: "默认数据模式",
+    rotationSection: "地球自转",
+    resetRotation: "重置",
+    autoRotation: "自动自转",
+    rotationSpeed: "自转速度",
+    rotationDirection: "自转方向",
+    directionCounterclockwise: "逆时针",
+    directionClockwise: "顺时针",
+    pauseRotation: "暂停自转",
+    resumeRotation: "恢复自转",
     handTrackingSection: "手势追踪",
     autoExpandPanel: "自动展开手势面板",
     showReticle: "显示中心准星",

@@ -223,6 +223,21 @@ function Index() {
     settingsController.toggleLayer("cables");
   }, [cablesEnabled, settingsController]);
 
+  const handleEnableAllLayers = useCallback((): void => {
+    settingsController.setAllDataLayers(true);
+  }, [settingsController]);
+
+  const handleDisableAllLayers = useCallback((): void => {
+    setSelectedFlightIcao(null);
+    setSelectedSatelliteId(null);
+    setSelectedLaunchId(null);
+    setSelectedCableId(null);
+    setHoveredFlight(null);
+    setFocusCommand(null);
+    setReticleLabel(null);
+    settingsController.setAllDataLayers(false);
+  }, [settingsController]);
+
   const handleFocusGeoPoint = useCallback((lat: number, lng: number, distance = 1.85): void => {
     focusSeqRef.current += 1;
     const localPoint = latLngToLocal(lat, lng, 1.004);
@@ -421,6 +436,8 @@ function Index() {
         trajectoriesVisible={settings.layers.trajectories}
         lighting={settings.lighting}
         transparency={settings.transparency}
+        rotation={settings.rotation}
+        rotationPaused={settingsController.rotationPaused}
         markers={settings.markers}
         colors={settings.colors}
         diagnosticsRef={diagnosticsRef}
@@ -467,6 +484,8 @@ function Index() {
           onToggleLaunches={handleToggleLaunches}
           cables={cables}
           onToggleCables={handleToggleCables}
+          onEnableAllLayers={handleEnableAllLayers}
+          onDisableAllLayers={handleDisableAllLayers}
           selectedFlightIcao={selectedFlightIcao}
           selectedSatelliteId={selectedSatelliteId}
           selectedLaunchId={selectedLaunchId}

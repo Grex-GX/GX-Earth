@@ -21,7 +21,40 @@ export const MAX_MARKER_SCALE = 2.0;
 export const DEFAULT_AIRCRAFT_MARKER_SCALE = 1.0;
 export const DEFAULT_SATELLITE_MARKER_SCALE = 1.0;
 
+export const MIN_ROTATION_SPEED_PERCENT = 0;
+export const MAX_ROTATION_SPEED_PERCENT = 300;
+export const DEFAULT_ROTATION_SPEED_PERCENT = 100;
+
 export type AppLanguage = "en" | "es" | "zh";
+
+export type DataLayerKey = "aircraft" | "satellites" | "rockets" | "cables";
+
+export const DATA_LAYER_KEYS: ReadonlyArray<DataLayerKey> = [
+  "aircraft",
+  "satellites",
+  "rockets",
+  "cables",
+];
+
+export type DataLayerVisibility = {
+  aircraft: boolean;
+  satellites: boolean;
+  rockets: boolean;
+  cables: boolean;
+};
+
+export type ModeLayerVisibility = {
+  real: DataLayerVisibility;
+  demo: DataLayerVisibility;
+};
+
+export type RotationDirection = "counterclockwise" | "clockwise";
+
+export type RotationSettings = {
+  autoRotate: boolean;
+  speedPercent: number;
+  direction: RotationDirection;
+};
 
 export type LayerVisibilitySettings = {
   aircraft: boolean;
@@ -173,6 +206,8 @@ export type AppSettings = {
   defaultDataMode: DataMode;
   language: AppLanguage;
   layers: LayerVisibilitySettings;
+  modeLayers: ModeLayerVisibility;
+  rotation: RotationSettings;
   demo: DemoSimulationSettings;
   lighting: EarthLightingSettings;
   transparency: TransparencySettings;
@@ -240,6 +275,24 @@ export const DEFAULT_DEVELOPER_SETTINGS: DeveloperSettings = {
   showCameraMetrics: true,
 };
 
+export const DEFAULT_DATA_LAYER_VISIBILITY: DataLayerVisibility = {
+  aircraft: false,
+  satellites: false,
+  rockets: false,
+  cables: false,
+};
+
+export const DEFAULT_MODE_LAYER_VISIBILITY: ModeLayerVisibility = {
+  real: { ...DEFAULT_DATA_LAYER_VISIBILITY },
+  demo: { ...DEFAULT_DATA_LAYER_VISIBILITY },
+};
+
+export const DEFAULT_ROTATION_SETTINGS: RotationSettings = {
+  autoRotate: true,
+  speedPercent: DEFAULT_ROTATION_SPEED_PERCENT,
+  direction: "counterclockwise",
+};
+
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   dataMode: "real",
   defaultDataMode: "real",
@@ -253,6 +306,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     borders: true,
     trajectories: true,
   },
+  modeLayers: {
+    real: { ...DEFAULT_DATA_LAYER_VISIBILITY },
+    demo: { ...DEFAULT_DATA_LAYER_VISIBILITY },
+  },
+  rotation: { ...DEFAULT_ROTATION_SETTINGS },
   demo: { ...DEFAULT_DEMO_SETTINGS },
   lighting: { ...DEFAULT_LIGHTING_SETTINGS },
   transparency: { ...DEFAULT_TRANSPARENCY_SETTINGS },
@@ -325,6 +383,33 @@ const partialSettingsSchema = z.object({
       cityLights: z.boolean().optional(),
       borders: z.boolean().optional(),
       trajectories: z.boolean().optional(),
+    })
+    .optional(),
+  modeLayers: z
+    .object({
+      real: z
+        .object({
+          aircraft: z.boolean().optional(),
+          satellites: z.boolean().optional(),
+          rockets: z.boolean().optional(),
+          cables: z.boolean().optional(),
+        })
+        .optional(),
+      demo: z
+        .object({
+          aircraft: z.boolean().optional(),
+          satellites: z.boolean().optional(),
+          rockets: z.boolean().optional(),
+          cables: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  rotation: z
+    .object({
+      autoRotate: z.boolean().optional(),
+      speedPercent: z.number().finite().optional(),
+      direction: z.enum(["counterclockwise", "clockwise"]).optional(),
     })
     .optional(),
   demo: z
@@ -419,6 +504,11 @@ export function cloneAppSettings(source: AppSettings): AppSettings {
     defaultDataMode: source.defaultDataMode,
     language: source.language,
     layers: { ...source.layers },
+    modeLayers: {
+      real: { ...source.modeLayers.real },
+      demo: { ...source.modeLayers.demo },
+    },
+    rotation: { ...source.rotation },
     demo: { ...source.demo },
     lighting: { ...source.lighting },
     transparency: { ...source.transparency },
@@ -477,23 +567,60 @@ export function sanitizeSettings(rawJson: string | null): AppSettings {
   const d = parsed.data;
   const def = DEFAULT_APP_SETTINGS;
   const defaultMode = d.defaultDataMode ?? def.defaultDataMode;
+  const activeMode = d.dataMode ?? defaultMode;
+  const legacyActiveData: DataLayerVisibility = {
+    aircraft: d.layers?.aircraft ?? def.layers.aircraft,
+    satellites: d.layers?.satellites ?? def.layers.satellites,
+    rockets: d.layers?.rockets ?? def.layers.rockets,
+    cables: d.layers?.cables ?? def.layers.cables,
+  };
+  const realFallback =
+    activeMode === "real" ? legacyActiveData : DEFAULT_DATA_LAYER_VISIBILITY;
+  const demoFallback =
+    activeMode === "demo" ? legacyActiveData : DEFAULT_DATA_LAYER_VISIBILITY;
+  const realLayers: DataLayerVisibility = {
+    aircraft: d.modeLayers?.real?.aircraft ?? realFallback.aircraft,
+    satellites: d.modeLayers?.real?.satellites ?? realFallback.satellites,
+    rockets: d.modeLayers?.real?.rockets ?? realFallback.rockets,
+    cables: d.modeLayers?.real?.cables ?? realFallback.cables,
+  };
+  const demoLayers: DataLayerVisibility = {
+    aircraft: d.modeLayers?.demo?.aircraft ?? demoFallback.aircraft,
+    satellites: d.modeLayers?.demo?.satellites ?? demoFallback.satellites,
+    rockets: d.modeLayers?.demo?.rockets ?? demoFallback.rockets,
+    cables: d.modeLayers?.demo?.cables ?? demoFallback.cables,
+  };
+  const activeDataLayers = activeMode === "real" ? realLayers : demoLayers;
   const legacyCableCount =
     d.demo?.cableDensity === undefined
       ? undefined
       : clampInt((d.demo.cableDensity / 100) * DEFAULT_DEMO_CABLES, 0, MAX_DEMO_CABLES_SETTING);
 
   return {
-    dataMode: d.dataMode ?? defaultMode,
+    dataMode: activeMode,
     defaultDataMode: defaultMode,
     language: d.language ?? def.language,
     layers: {
-      aircraft: d.layers?.aircraft ?? def.layers.aircraft,
-      satellites: d.layers?.satellites ?? def.layers.satellites,
-      rockets: d.layers?.rockets ?? def.layers.rockets,
-      cables: d.layers?.cables ?? def.layers.cables,
+      aircraft: activeDataLayers.aircraft,
+      satellites: activeDataLayers.satellites,
+      rockets: activeDataLayers.rockets,
+      cables: activeDataLayers.cables,
       cityLights: d.layers?.cityLights ?? def.layers.cityLights,
       borders: d.layers?.borders ?? def.layers.borders,
       trajectories: d.layers?.trajectories ?? def.layers.trajectories,
+    },
+    modeLayers: {
+      real: realLayers,
+      demo: demoLayers,
+    },
+    rotation: {
+      autoRotate: d.rotation?.autoRotate ?? DEFAULT_ROTATION_SETTINGS.autoRotate,
+      speedPercent: clampInt(
+        d.rotation?.speedPercent ?? DEFAULT_ROTATION_SETTINGS.speedPercent,
+        MIN_ROTATION_SPEED_PERCENT,
+        MAX_ROTATION_SPEED_PERCENT,
+      ),
+      direction: d.rotation?.direction ?? DEFAULT_ROTATION_SETTINGS.direction,
     },
     demo: {
       aircraftCount: clampInt(
@@ -735,14 +862,104 @@ export function savePersistedSettings(settings: AppSettings, storage?: StorageLi
   }
 }
 
+export function isDataLayerKey(key: keyof LayerVisibilitySettings): key is DataLayerKey {
+  return key === "aircraft" || key === "satellites" || key === "rockets" || key === "cables";
+}
+
+function extractDataLayers(layers: LayerVisibilitySettings): DataLayerVisibility {
+  return {
+    aircraft: layers.aircraft,
+    satellites: layers.satellites,
+    rockets: layers.rockets,
+    cables: layers.cables,
+  };
+}
+
+export function applyDataModeSwitch(prev: AppSettings, nextMode: DataMode): AppSettings {
+  if (prev.dataMode === nextMode) {
+    return prev;
+  }
+  const savedCurrent = extractDataLayers(prev.layers);
+  const nextModeLayers: ModeLayerVisibility = {
+    real: prev.dataMode === "real" ? savedCurrent : { ...prev.modeLayers.real },
+    demo: prev.dataMode === "demo" ? savedCurrent : { ...prev.modeLayers.demo },
+  };
+  const restored = nextMode === "real" ? nextModeLayers.real : nextModeLayers.demo;
+  return {
+    ...prev,
+    dataMode: nextMode,
+    modeLayers: nextModeLayers,
+    layers: {
+      ...prev.layers,
+      aircraft: restored.aircraft,
+      satellites: restored.satellites,
+      rockets: restored.rockets,
+      cables: restored.cables,
+    },
+  };
+}
+
+export function applySingleLayerVisibility(
+  prev: AppSettings,
+  key: keyof LayerVisibilitySettings,
+  visible: boolean,
+): AppSettings {
+  const nextLayers: LayerVisibilitySettings = { ...prev.layers, [key]: visible };
+  if (!isDataLayerKey(key)) {
+    return {
+      ...prev,
+      layers: nextLayers,
+    };
+  }
+  const updatedModeData = extractDataLayers(nextLayers);
+  return {
+    ...prev,
+    layers: nextLayers,
+    modeLayers: {
+      real: prev.dataMode === "real" ? updatedModeData : { ...prev.modeLayers.real },
+      demo: prev.dataMode === "demo" ? updatedModeData : { ...prev.modeLayers.demo },
+    },
+  };
+}
+
+export function applyGlobalDataLayers(prev: AppSettings, visible: boolean): AppSettings {
+  const nextData: DataLayerVisibility = {
+    aircraft: visible,
+    satellites: visible,
+    rockets: visible,
+    cables: visible,
+  };
+  return {
+    ...prev,
+    layers: {
+      ...prev.layers,
+      aircraft: visible,
+      satellites: visible,
+      rockets: visible,
+      cables: visible,
+    },
+    modeLayers: {
+      real: prev.dataMode === "real" ? nextData : { ...prev.modeLayers.real },
+      demo: prev.dataMode === "demo" ? nextData : { ...prev.modeLayers.demo },
+    },
+  };
+}
+
 export type AppSettingsController = {
   settings: AppSettings;
   hasSavedDefaults: boolean;
+  rotationPaused: boolean;
   setDataMode: (mode: DataMode) => void;
   setDefaultDataMode: (mode: DataMode) => void;
   setLanguage: (lang: AppLanguage) => void;
   setLayerVisible: (key: keyof LayerVisibilitySettings, visible: boolean) => void;
   toggleLayer: (key: keyof LayerVisibilitySettings) => void;
+  setAllDataLayers: (visible: boolean) => void;
+  setRotationAutoRotate: (enabled: boolean) => void;
+  setRotationSpeed: (speedPercent: number) => void;
+  setRotationDirection: (direction: RotationDirection) => void;
+  toggleRotationPaused: () => void;
+  resetRotation: () => void;
   setDemoSetting: (key: keyof DemoSimulationSettings, value: number) => void;
   setLightingSetting: (key: keyof EarthLightingSettings, value: number) => void;
   setTransparencyProfile: (preset: TransparencyPresetId) => void;
@@ -771,6 +988,7 @@ export function useAppSettings(): AppSettingsController {
   const [savedDefaults, setSavedDefaults] = useState<AppSettings | null>(() =>
     loadSavedUserDefaults(),
   );
+  const [rotationPaused, setRotationPaused] = useState(false);
   const settingsRef = useRef<AppSettings>(settings);
   settingsRef.current = settings;
 
@@ -779,7 +997,7 @@ export function useAppSettings(): AppSettingsController {
   }, [settings]);
 
   const setDataMode = useCallback((mode: DataMode): void => {
-    setSettings((prev) => ({ ...prev, dataMode: mode }));
+    setSettings((prev) => applyDataModeSwitch(prev, mode));
   }, []);
 
   const setDefaultDataMode = useCallback((mode: DataMode): void => {
@@ -792,20 +1010,56 @@ export function useAppSettings(): AppSettingsController {
 
   const setLayerVisible = useCallback(
     (key: keyof LayerVisibilitySettings, visible: boolean): void => {
-      setSettings((prev) => ({
-        ...prev,
-        layers: { ...prev.layers, [key]: visible },
-      }));
+      setSettings((prev) => applySingleLayerVisibility(prev, key, visible));
     },
     [],
   );
 
   const toggleLayer = useCallback((key: keyof LayerVisibilitySettings): void => {
+    setSettings((prev) => applySingleLayerVisibility(prev, key, !prev.layers[key]));
+  }, []);
+
+  const setAllDataLayers = useCallback((visible: boolean): void => {
+    setSettings((prev) => applyGlobalDataLayers(prev, visible));
+  }, []);
+
+  const setRotationAutoRotate = useCallback((enabled: boolean): void => {
     setSettings((prev) => ({
       ...prev,
-      layers: { ...prev.layers, [key]: !prev.layers[key] },
+      rotation: { ...prev.rotation, autoRotate: enabled },
+    }));
+    if (enabled) {
+      setRotationPaused(false);
+    }
+  }, []);
+
+  const setRotationSpeed = useCallback((speedPercent: number): void => {
+    const clamped = clampInt(speedPercent, MIN_ROTATION_SPEED_PERCENT, MAX_ROTATION_SPEED_PERCENT);
+    setSettings((prev) => ({
+      ...prev,
+      rotation: { ...prev.rotation, speedPercent: clamped },
     }));
   }, []);
+
+  const setRotationDirection = useCallback((direction: RotationDirection): void => {
+    setSettings((prev) => ({
+      ...prev,
+      rotation: { ...prev.rotation, direction },
+    }));
+  }, []);
+
+  const toggleRotationPaused = useCallback((): void => {
+    setRotationPaused((prev) => !prev);
+  }, []);
+
+  const resetRotation = useCallback((): void => {
+    const base = savedDefaults === null ? DEFAULT_ROTATION_SETTINGS : savedDefaults.rotation;
+    setSettings((prev) => ({
+      ...prev,
+      rotation: { ...base },
+    }));
+    setRotationPaused(false);
+  }, [savedDefaults]);
 
   const setDemoSetting = useCallback(
     (key: keyof DemoSimulationSettings, value: number): void => {
@@ -1004,16 +1258,24 @@ export function useAppSettings(): AppSettingsController {
     setSettings(
       savedDefaults === null ? cloneDefaultSettings() : cloneAppSettings(savedDefaults),
     );
+    setRotationPaused(false);
   }, [savedDefaults]);
 
   return {
     settings,
     hasSavedDefaults: savedDefaults !== null,
+    rotationPaused,
     setDataMode,
     setDefaultDataMode,
     setLanguage,
     setLayerVisible,
     toggleLayer,
+    setAllDataLayers,
+    setRotationAutoRotate,
+    setRotationSpeed,
+    setRotationDirection,
+    toggleRotationPaused,
+    resetRotation,
     setDemoSetting,
     setLightingSetting,
     setTransparencyProfile,

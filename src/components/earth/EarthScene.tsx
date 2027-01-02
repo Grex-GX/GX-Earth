@@ -16,6 +16,7 @@ import type {
   ColorSettings,
   EarthLightingSettings,
   MarkerSizeSettings,
+  RotationSettings,
   TransparencySettings,
 } from "@/lib/settings/config-store";
 import { CameraRig } from "./CameraRig";
@@ -42,6 +43,8 @@ export function EarthScene({
   trajectoriesVisible,
   lighting,
   transparency,
+  rotation,
+  rotationPaused,
   markers,
   colors,
   diagnosticsRef,
@@ -75,6 +78,8 @@ export function EarthScene({
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
   transparency: TransparencySettings;
+  rotation: RotationSettings;
+  rotationPaused: boolean;
   markers: MarkerSizeSettings;
   colors: ColorSettings;
   diagnosticsRef?: SceneDiagnosticsRef | undefined;
@@ -160,6 +165,8 @@ export function EarthScene({
         trajectoriesVisible={trajectoriesVisible}
         lighting={lighting}
         transparency={transparency}
+        rotation={rotation}
+        rotationPaused={rotationPaused}
         markers={markers}
         colors={colors}
         diagnosticsRef={diagnosticsRef}

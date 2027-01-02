@@ -3,6 +3,8 @@ import {
   ChevronDown,
   ChevronUp,
   GripHorizontal,
+  Pause,
+  Play,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -18,7 +20,9 @@ import {
   MAX_DEMO_ROCKETS_SETTING,
   MAX_DEMO_SATELLITES_SETTING,
   MAX_MARKER_SCALE,
+  MAX_ROTATION_SPEED_PERCENT,
   MIN_MARKER_SCALE,
+  MIN_ROTATION_SPEED_PERCENT,
 } from "@/lib/settings/config-store";
 import type {
   AppLanguage,
@@ -219,8 +223,14 @@ export function SettingsDrawer({
   const savedTimerRef = useRef<number | null>(null);
   const {
     settings,
+    rotationPaused,
     setLanguage,
     setDefaultDataMode,
+    setRotationAutoRotate,
+    setRotationSpeed,
+    setRotationDirection,
+    toggleRotationPaused,
+    resetRotation,
     toggleLayer,
     setDemoSetting,
     setLightingSetting,
@@ -482,6 +492,96 @@ export function SettingsDrawer({
                       {t.layers.demoMode}
                     </button>
                   </div>
+                </div>
+
+                <div className="space-y-2 border-t border-hud/12 pt-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="hud-label text-[0.5rem]">{t.settings.rotationSection}</p>
+                    <button
+                      type="button"
+                      data-testid="reset-rotation-btn"
+                      onClick={resetRotation}
+                      className="font-mono text-[0.5rem] text-muted-foreground transition-colors hover:text-hud"
+                    >
+                      {t.settings.resetRotation}
+                    </button>
+                  </div>
+                  <SwitchRow
+                    label={t.settings.autoRotation}
+                    checked={settings.rotation.autoRotate}
+                    testId="toggle-auto-rotation"
+                    onToggle={() => {
+                      setRotationAutoRotate(!settings.rotation.autoRotate);
+                    }}
+                  />
+                  <RangeRow
+                    label={t.settings.rotationSpeed}
+                    valueText={`${String(settings.rotation.speedPercent)}%`}
+                    min={MIN_ROTATION_SPEED_PERCENT}
+                    max={MAX_ROTATION_SPEED_PERCENT}
+                    step={5}
+                    value={settings.rotation.speedPercent}
+                    testId="slider-rotation-speed"
+                    onChange={setRotationSpeed}
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="hud-label text-[0.5rem]">
+                      {t.settings.rotationDirection}
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={t.settings.rotationDirection}
+                      className="inline-flex rounded-full border border-hud/25 bg-space/60 p-0.5 font-mono text-[0.5rem]"
+                    >
+                      <button
+                        type="button"
+                        data-testid="rotation-dir-ccw"
+                        aria-pressed={settings.rotation.direction === "counterclockwise"}
+                        onClick={() => {
+                          setRotationDirection("counterclockwise");
+                        }}
+                        className={`rounded-full px-2 py-0.5 transition-colors ${
+                          settings.rotation.direction === "counterclockwise"
+                            ? "bg-hud/25 text-hud"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {t.settings.directionCounterclockwise}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="rotation-dir-cw"
+                        aria-pressed={settings.rotation.direction === "clockwise"}
+                        onClick={() => {
+                          setRotationDirection("clockwise");
+                        }}
+                        className={`rounded-full px-2 py-0.5 transition-colors ${
+                          settings.rotation.direction === "clockwise"
+                            ? "bg-hud/25 text-hud"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {t.settings.directionClockwise}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="toggle-pause-rotation"
+                    aria-pressed={rotationPaused}
+                    disabled={!settings.rotation.autoRotate || settings.rotation.speedPercent === 0}
+                    onClick={toggleRotationPaused}
+                    className={`flex w-full items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-mono text-[0.54rem] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                      rotationPaused
+                        ? "border-amber-300/50 bg-amber-400/15 text-amber-200 hover:border-amber-300"
+                        : "border-hud/20 bg-space/50 text-foreground/85 hover:border-hud/55 hover:text-hud"
+                    }`}
+                  >
+                    {rotationPaused ? <Play className="size-3" /> : <Pause className="size-3" />}
+                    <span>
+                      {rotationPaused ? t.settings.resumeRotation : t.settings.pauseRotation}
+                    </span>
+                  </button>
                 </div>
 
                 <div className="space-y-1.5 border-t border-hud/12 pt-2">

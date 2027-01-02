@@ -18,7 +18,10 @@ import {
   viewportKind,
 } from "@/lib/earth-config";
 import type { ExperienceMode } from "@/lib/earth-config";
-import { automaticRotationDelta } from "@/lib/earth-motion";
+import {
+  computeTargetRotationVelocity,
+  stepSmoothRotationVelocity,
+} from "@/lib/earth-motion";
 import { Atmosphere } from "./Atmosphere";
 import { CityLights } from "./holo/CityLights";
 import { DotLayer } from "./holo/DotLayer";
@@ -47,6 +50,7 @@ import type {
   ColorSettings,
   EarthLightingSettings,
   MarkerSizeSettings,
+  RotationSettings,
   TransparencySettings,
 } from "@/lib/settings/config-store";
 import type { QualityTier } from "./useQualityTier";
@@ -108,6 +112,8 @@ export function HoloEarth({
   trajectoriesVisible,
   lighting,
   transparency,
+  rotation,
+  rotationPaused,
   markers,
   colors,
   diagnosticsRef,
@@ -143,6 +149,8 @@ export function HoloEarth({
   trajectoriesVisible: boolean;
   lighting: EarthLightingSettings;
   transparency: TransparencySettings;
+  rotation: RotationSettings;
+  rotationPaused: boolean;
   markers: MarkerSizeSettings;
   colors: ColorSettings;
   diagnosticsRef?: SceneDiagnosticsRef | undefined;
@@ -162,6 +170,16 @@ export function HoloEarth({
   const mask = useLandMask();
   const shared = useMemo(createSharedUniforms, []);
   const isDepthMode = transparency.profile === "depth";
+  const spinVelocityRef = useRef<number>(
+    computeTargetRotationVelocity(EARTH_SPIN, {
+      autoRotate: rotation.autoRotate,
+      speedPercent: rotation.speedPercent,
+      direction: rotation.direction,
+      paused: rotationPaused,
+      interacting: false,
+      reducedMotion: tier.reducedMotion,
+    }),
+  );
   const root = useRef<Group>(null);
   const spin = spinRef;
   const reported = useRef(false);
@@ -322,12 +340,22 @@ export function HoloEarth({
       }
     }
     if (spin.current !== null) {
-      spin.current.rotation.y += automaticRotationDelta(
+      const hardStop = interacting.current || spinPaused || tier.reducedMotion;
+      const targetVelocity = computeTargetRotationVelocity(EARTH_SPIN, {
+        autoRotate: rotation.autoRotate,
+        speedPercent: rotation.speedPercent,
+        direction: rotation.direction,
+        paused: rotationPaused,
+        interacting: hardStop,
+        reducedMotion: tier.reducedMotion,
+      });
+      spinVelocityRef.current = stepSmoothRotationVelocity(
+        spinVelocityRef.current,
+        targetVelocity,
         dt,
-        EARTH_SPIN,
-        interacting.current || spinPaused,
-        tier.reducedMotion,
+        hardStop,
       );
+      spin.current.rotation.y += spinVelocityRef.current * dt;
     }
     if (
       mask !== null &&
