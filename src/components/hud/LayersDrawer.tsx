@@ -7,6 +7,7 @@ import {
   Plane,
   Rocket,
   Satellite,
+  X,
 } from "lucide-react";
 import type { ReactElement } from "react";
 
@@ -117,6 +118,8 @@ export function LayersDrawer({
   demoSettings,
   language = "en",
   panelOffset = null,
+  panelZIndex,
+  onFocusPanel,
   onPanelOffsetChange,
   flights,
   onToggleFlights,
@@ -137,6 +140,8 @@ export function LayersDrawer({
   demoSettings: DemoSimulationSettings;
   language?: AppLanguage;
   panelOffset?: PanelOffset | null;
+  panelZIndex?: number | undefined;
+  onFocusPanel?: ((panelId: PanelId) => void) | undefined;
   onPanelOffsetChange?: (panelId: PanelId, offset: PanelOffset) => void;
   flights: LiveFlightsController;
   onToggleFlights: () => void;
@@ -190,6 +195,8 @@ export function LayersDrawer({
         <DraggablePanel
           panelId="layers"
           offset={panelOffset}
+          zIndex={panelZIndex}
+          onFocus={onFocusPanel}
           onOffsetChange={(id, next) => {
             onPanelOffsetChange?.(id, next);
           }}
@@ -213,38 +220,49 @@ export function LayersDrawer({
                 <GripHorizontal className="size-3.5 text-hud/60" />
                 <p className="hud-label text-hud">{t.layers.title}</p>
               </div>
-              <div
-                role="group"
-                aria-label="Data mode"
-                className="inline-flex rounded-full border border-hud/25 bg-space/60 p-0.5 font-mono text-[0.55rem]"
-              >
+              <div className="flex items-center gap-1.5">
+                <div
+                  role="group"
+                  aria-label="Data mode"
+                  className="inline-flex rounded-full border border-hud/25 bg-space/60 p-0.5 font-mono text-[0.55rem]"
+                >
+                  <button
+                    type="button"
+                    data-testid="mode-real-btn"
+                    aria-pressed={dataMode === "real"}
+                    onClick={() => {
+                      onChangeDataMode("real");
+                    }}
+                    className={`rounded-full px-2 py-0.5 transition-colors ${
+                      dataMode === "real" ? "bg-hud/25 text-hud" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t.layers.realMode}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mode-demo-btn"
+                    aria-pressed={dataMode === "demo"}
+                    onClick={() => {
+                      onChangeDataMode("demo");
+                    }}
+                    className={`rounded-full px-2 py-0.5 transition-colors ${
+                      dataMode === "demo"
+                        ? "bg-amber-400/20 text-amber-200"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t.layers.demoMode}
+                  </button>
+                </div>
                 <button
                   type="button"
-                  data-testid="mode-real-btn"
-                  aria-pressed={dataMode === "real"}
-                  onClick={() => {
-                    onChangeDataMode("real");
-                  }}
-                  className={`rounded-full px-2 py-0.5 transition-colors ${
-                    dataMode === "real" ? "bg-hud/25 text-hud" : "text-muted-foreground hover:text-foreground"
-                  }`}
+                  data-testid="layers-close-btn"
+                  aria-label={t.nav.close}
+                  onClick={onToggleOpen}
+                  className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hud/10 hover:text-hud"
                 >
-                  {t.layers.realMode}
-                </button>
-                <button
-                  type="button"
-                  data-testid="mode-demo-btn"
-                  aria-pressed={dataMode === "demo"}
-                  onClick={() => {
-                    onChangeDataMode("demo");
-                  }}
-                  className={`rounded-full px-2 py-0.5 transition-colors ${
-                    dataMode === "demo"
-                      ? "bg-amber-400/20 text-amber-200"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {t.layers.demoMode}
+                  <X className="size-3" />
                 </button>
               </div>
             </div>

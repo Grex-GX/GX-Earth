@@ -5,6 +5,8 @@ import type { ReactElement } from "react";
 import type { SubmarineCablesController } from "@/lib/cables/useSubmarineCables";
 import {
   createSceneDiagnostics,
+  formatMetricFps,
+  formatMetricLatencyMs,
   readMemoryUsageMb,
 } from "@/lib/diagnostics/scene-diagnostics";
 import type {
@@ -26,7 +28,7 @@ import {
   MAX_DEMO_ROCKETS_SETTING,
   MAX_DEMO_SATELLITES_SETTING,
 } from "@/lib/settings/config-store";
-import type { AppSettingsController } from "@/lib/settings/config-store";
+import type { AppSettingsController, PanelId } from "@/lib/settings/config-store";
 import { DraggablePanel } from "./DraggablePanel";
 
 function formatTimestamp(ms: number | null): string {
@@ -37,13 +39,25 @@ function formatTimestamp(ms: number | null): string {
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")}Z`;
 }
 
-function Metric({ label, value }: { label: string; value: string }): ReactElement {
+function Metric({
+  label,
+  value,
+  testId,
+}: {
+  label: string;
+  value: string;
+  testId?: string;
+}): ReactElement {
   return (
     <div className="rounded-lg border border-hud/10 bg-space/45 px-2 py-1">
       <p className="font-mono text-[0.46rem] uppercase tracking-wider text-muted-foreground">
         {label}
       </p>
-      <p translate="no" className="notranslate truncate font-mono text-[0.64rem] text-foreground">
+      <p
+        data-testid={testId}
+        translate="no"
+        className="notranslate truncate font-mono text-[0.64rem] text-foreground"
+      >
         {value}
       </p>
     </div>
@@ -88,16 +102,20 @@ function ProviderRow({
 export function DeveloperTelemetryStrip({
   diagnosticsRef,
   controller,
+  networkLatencyMs,
 }: {
   diagnosticsRef: SceneDiagnosticsRef;
   controller: AppSettingsController;
+  networkLatencyMs: number | null;
 }): ReactElement {
   const [diag, setDiag] = useState<SceneDiagnostics>(createSceneDiagnostics);
 
   useEffect(() => {
-    const id = window.setInterval(() => {
+    const sync = (): void => {
       setDiag({ ...diagnosticsRef.current });
-    }, 500);
+    };
+    sync();
+    const id = window.setInterval(sync, 500);
     return () => {
       window.clearInterval(id);
     };
@@ -109,8 +127,9 @@ export function DeveloperTelemetryStrip({
       className="hud-pill pointer-events-none fixed left-1/2 top-4 z-30 hidden -translate-x-1/2 items-center gap-3 rounded-full px-3.5 py-1 font-mono text-[0.56rem] text-foreground/90 desktop:flex"
     >
       <span className="text-amber-300">DEV</span>
-      <span>{`${String(diag.fps)} FPS`}</span>
-      <span>{`${diag.frameTimeMs.toFixed(1)} ms`}</span>
+      <span>{`RND ${formatMetricFps(diag.renderingFps)}`}</span>
+      <span>{`HAND ${formatMetricFps(diag.handTrackingFps)}`}</span>
+      <span>{`NET ${formatMetricLatencyMs(networkLatencyMs)}`}</span>
       <span>{`${String(diag.drawCalls)} DC`}</span>
       <span>{`${diag.triangles.toLocaleString("en-US")} TRI`}</span>
       {controller.settings.developer.showCameraMetrics ? (
@@ -127,6 +146,9 @@ export function DeveloperPanel({
   onClose,
   controller,
   diagnosticsRef,
+  networkLatencyMs,
+  panelZIndex,
+  onFocusPanel,
   flights,
   satellites,
   launches,
@@ -136,6 +158,9 @@ export function DeveloperPanel({
   onClose: () => void;
   controller: AppSettingsController;
   diagnosticsRef: SceneDiagnosticsRef;
+  networkLatencyMs: number | null;
+  panelZIndex?: number | undefined;
+  onFocusPanel?: ((panelId: PanelId) => void) | undefined;
   flights: LiveFlightsController;
   satellites: LiveSatellitesController;
   launches: LiveLaunchesController;
@@ -204,6 +229,8 @@ export function DeveloperPanel({
     <DraggablePanel
       panelId="developer"
       offset={settings.panelLayout.developer}
+      zIndex={panelZIndex}
+      onFocus={onFocusPanel}
       onOffsetChange={setPanelOffset}
       className="pointer-events-auto fixed left-10 top-24 z-30 hidden desktop:block"
     >
@@ -237,13 +264,32 @@ export function DeveloperPanel({
 
         <div className="mt-2.5 space-y-1.5">
           <p className="hud-label text-[0.5rem]">{t.developer.perfSection}</p>
-          <div className="grid grid-cols-4 gap-1.5">
-            <Metric label={t.developer.fps} value={String(diag.fps)} />
-            <Metric label={t.developer.frameTime} value={`${diag.frameTimeMs.toFixed(1)}ms`} />
+          <div className="grid grid-cols-3 gap-1.5">
+            <Metric
+              testId="dev-rendering-fps"
+              label={t.developer.renderingFps}
+              value={formatMetricFps(diag.renderingFps)}
+            />
+            <Metric
+              testId="dev-hand-tracking-fps"
+              label={t.developer.handTrackingFps}
+              value={formatMetricFps(diag.handTrackingFps)}
+            />
+            <Metric
+              testId="dev-network-latency"
+              label={t.developer.networkLatency}
+              value={formatMetricLatencyMs(networkLatencyMs)}
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <Metric
+              label={t.developer.frameTime}
+              value={diag.frameTimeMs === null ? "N/A" : `${diag.frameTimeMs.toFixed(1)} ms`}
+            />
             <Metric label={t.developer.dpr} value={diag.dpr.toFixed(2)} />
             <Metric
               label={t.developer.memory}
-              value={memory === null ? "N/A" : `${String(Math.round(memory.usedMb))}MB`}
+              value={memory === null ? "N/A" : `${String(Math.round(memory.usedMb))} MB`}
             />
           </div>
         </div>

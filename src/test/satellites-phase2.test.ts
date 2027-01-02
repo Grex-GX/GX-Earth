@@ -279,9 +279,17 @@ describe("Phase B satellite orbital propagation and DEMO catalog", () => {
       computeSatelliteInstanceScale(1.4, false, 1.0) * 0.5,
       6,
     );
+    expect(computeSatelliteInstanceScale(1.4, false, 1.5)).toBeCloseTo(
+      computeSatelliteInstanceScale(1.4, false, 1.0) * 1.5,
+      6,
+    );
     expect(computeSatelliteInstanceScale(1.4, false, 2.0)).toBeCloseTo(
       computeSatelliteInstanceScale(1.4, false, 1.0) * 2.0,
       6,
+    );
+    // Selected satellite at extreme close zoom + 200% stays capped against clipping/oversizing.
+    expect(computeSatelliteInstanceScale(0.18, true, 2.0)).toBeLessThanOrEqual(
+      0.18 * 0.052 + 1e-6,
     );
   });
 

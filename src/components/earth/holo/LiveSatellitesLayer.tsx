@@ -82,6 +82,7 @@ export const SATELLITE_POWER_BASE = 0.0135;
 export const SATELLITE_POWER_EXPONENT = 0.45;
 export const SATELLITE_ANGULAR_CAP = 0.026;
 export const SATELLITE_WORLD_CAP = 0.028;
+export const SATELLITE_SELECTED_MAX_ANGULAR = 0.052;
 const SATELLITE_NEAR_CLIP_DIST = 0.1;
 const SATELLITE_NEAR_FADE_DIST = 0.16;
 export const SATELLITE_SELECTED_MIN_DIST = 0.04;
@@ -103,7 +104,7 @@ export function computeSatelliteInstanceScale(
     const raw = SATELLITE_POWER_BASE * safeDist ** SATELLITE_POWER_EXPONENT;
     const angularCap = safeDist * SATELLITE_ANGULAR_CAP;
     const base = Math.min(raw, angularCap, SATELLITE_WORLD_CAP) * clampedMult;
-    return base * 1.45;
+    return Math.min(base * 1.45, safeDist * SATELLITE_SELECTED_MAX_ANGULAR);
   }
 
   if (!Number.isFinite(distToCamera) || distToCamera <= SATELLITE_NEAR_CLIP_DIST) {

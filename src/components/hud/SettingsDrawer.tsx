@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Save,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -28,6 +29,7 @@ import type {
   AppLanguage,
   AppSettingsController,
   ColorSettings,
+  PanelId,
   TransparencyPresetId,
 } from "@/lib/settings/config-store";
 import { DraggablePanel } from "./DraggablePanel";
@@ -211,11 +213,17 @@ export function SettingsDrawer({
   open,
   onToggleOpen,
   controller,
+  panelZIndex,
+  onFocusPanel,
+  sideBySideWithLayers = false,
   direction = "up",
 }: {
   open: boolean;
   onToggleOpen: () => void;
   controller: AppSettingsController;
+  panelZIndex?: number | undefined;
+  onFocusPanel?: ((panelId: PanelId) => void) | undefined;
+  sideBySideWithLayers?: boolean;
   direction?: "up" | "down";
 }): ReactElement {
   const [tab, setTab] = useState<SettingsTab>("appearance");
@@ -325,10 +333,14 @@ export function SettingsDrawer({
         <DraggablePanel
           panelId="settings"
           offset={settings.panelLayout.settings}
+          zIndex={panelZIndex}
+          onFocus={onFocusPanel}
           onOffsetChange={setPanelOffset}
           className={`absolute z-30 ${
             direction === "up"
-              ? "bottom-11 left-0 desktop:bottom-12 landscape-phone:bottom-10"
+              ? sideBySideWithLayers && settings.panelLayout.settings === null
+                ? "bottom-11 left-0 desktop:bottom-12 min-[1024px]:left-48 landscape-phone:bottom-10"
+                : "bottom-11 left-0 desktop:bottom-12 landscape-phone:bottom-10"
               : "left-1/2 top-10 -translate-x-1/2"
           }`}
         >
@@ -373,6 +385,15 @@ export function SettingsDrawer({
                 >
                   <RotateCcw className="size-2.5" />
                   {t.nav.reset}
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-close-btn"
+                  aria-label={t.nav.close}
+                  onClick={onToggleOpen}
+                  className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hud/10 hover:text-hud"
+                >
+                  <X className="size-3" />
                 </button>
               </div>
             </div>

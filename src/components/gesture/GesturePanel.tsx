@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { DraggablePanel } from "@/components/hud/DraggablePanel";
+import type { SceneDiagnosticsRef } from "@/lib/diagnostics/scene-diagnostics";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
 import type { GestureName } from "@/lib/gestures/gesture-machine";
 import {
@@ -119,14 +120,20 @@ export function GesturePanel({
   defaultOpen = false,
   language = "en",
   panelOffset = null,
+  panelZIndex,
+  onFocusPanel,
   onPanelOffsetChange,
+  diagnosticsRef,
 }: {
   input: GestureInput;
   onOpenChange?: (open: boolean) => void;
   defaultOpen?: boolean;
   language?: AppLanguage;
   panelOffset?: PanelOffset | null;
+  panelZIndex?: number | undefined;
+  onFocusPanel?: ((panelId: PanelId) => void) | undefined;
   onPanelOffsetChange?: (panelId: PanelId, offset: PanelOffset) => void;
+  diagnosticsRef?: SceneDiagnosticsRef | undefined;
 }): ReactElement {
   const { state, videoRef, skeletonRef, onSkeletonFrame, start, stop } = useHandTracker(input);
   const [open, setOpen] = useState(defaultOpen);
@@ -142,6 +149,37 @@ export function GesturePanel({
   useEffect(() => {
     onOpenChange?.(open);
   }, [open, onOpenChange]);
+
+  // Publish real Hand Tracking FPS & inference latency into the centralized Developer diagnostics.
+  useEffect(() => {
+    if (diagnosticsRef === undefined) {
+      return () => {};
+    }
+    const diag = diagnosticsRef.current;
+    diag.handTrackingActive = running;
+    diag.handTrackingFps = running && state.fps > 0 ? state.fps : null;
+    diag.handTrackingInferenceMs = running && state.latencyMs > 0 ? state.latencyMs : null;
+    return () => {
+      if (!running) {
+        const cur = diagnosticsRef.current;
+        cur.handTrackingActive = false;
+        cur.handTrackingFps = null;
+        cur.handTrackingInferenceMs = null;
+      }
+    };
+  }, [diagnosticsRef, running, state.fps, state.latencyMs]);
+
+  useEffect(() => {
+    if (diagnosticsRef === undefined) {
+      return () => {};
+    }
+    return () => {
+      const cur = diagnosticsRef.current;
+      cur.handTrackingActive = false;
+      cur.handTrackingFps = null;
+      cur.handTrackingInferenceMs = null;
+    };
+  }, [diagnosticsRef]);
 
   useEffect(() => {
     if (state.selections <= 0) {
@@ -261,6 +299,8 @@ export function GesturePanel({
       <DraggablePanel
         panelId="gesture"
         offset={panelOffset}
+        zIndex={panelZIndex}
+        onFocus={onFocusPanel}
         onOffsetChange={(id, next) => {
           onPanelOffsetChange?.(id, next);
         }}
@@ -283,14 +323,10 @@ export function GesturePanel({
               </p>
             </div>
             <span
-              data-testid="tracker-perf"
-              data-delegate={state.delegate ?? "none"}
-              translate="no"
-              className="notranslate font-mono text-[0.62rem] text-muted-foreground"
+              data-testid="tracker-status-pill"
+              className="font-mono text-[0.54rem] uppercase tracking-wider text-muted-foreground"
             >
-              {running
-                ? `${state.fps} FPS${state.latencyMs > 0 ? ` · ${state.latencyMs}ms` : ""}`
-                : "OFF"}
+              {running ? "LIVE" : "OFF"}
             </span>
           </div>
 

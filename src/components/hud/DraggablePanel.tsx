@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
+import type {
+  CSSProperties,
+  PointerEvent as ReactPointerEvent,
+  ReactElement,
+  ReactNode,
+} from "react";
 
 import type { PanelId, PanelOffset } from "@/lib/settings/config-store";
 
@@ -103,12 +108,16 @@ type DragSession = {
 export function DraggablePanel({
   panelId,
   offset,
+  zIndex,
+  onFocus,
   onOffsetChange,
   className = "",
   children,
 }: {
   panelId: PanelId;
   offset: PanelOffset | null;
+  zIndex?: number | undefined;
+  onFocus?: ((panelId: PanelId) => void) | undefined;
   onOffsetChange: (panelId: PanelId, next: PanelOffset) => void;
   className?: string;
   children: ReactNode;
@@ -125,14 +134,17 @@ export function DraggablePanel({
     }
   }, [offset]);
 
-  // Keep moved panels strictly inside the viewport across desktop window resizes.
+  // Keep moved panels strictly inside the viewport across mount and desktop window resizes.
   useEffect(() => {
-    const handleResize = (): void => {
+    const clampCurrent = (): void => {
       const el = containerRef.current;
       if (el === null || window.innerWidth < 768) {
         return;
       }
       const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
       setLiveOffset((prev) =>
         clampPanelOffsetToViewport({
           desiredOffset: prev,
@@ -146,9 +158,10 @@ export function DraggablePanel({
         }),
       );
     };
-    window.addEventListener("resize", handleResize);
+    clampCurrent();
+    window.addEventListener("resize", clampCurrent);
     return () => {
-      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("resize", clampCurrent);
     };
   }, []);
 
@@ -216,17 +229,25 @@ export function DraggablePanel({
   };
 
   const isDesktop = "window" in globalThis && window.innerWidth >= 768;
-  const style =
-    isDesktop && (liveOffset.x !== 0 || liveOffset.y !== 0)
-      ? { transform: `translate3d(${String(liveOffset.x)}px, ${String(liveOffset.y)}px, 0)` }
-      : undefined;
+  const hasOffset = isDesktop && (liveOffset.x !== 0 || liveOffset.y !== 0);
+  const style: CSSProperties = {};
+  if (hasOffset) {
+    style.transform = `translate3d(${String(liveOffset.x)}px, ${String(liveOffset.y)}px, 0)`;
+  }
+  if (zIndex !== undefined) {
+    style.zIndex = zIndex;
+  }
+  const hasStyle = hasOffset || zIndex !== undefined;
 
   return (
     <div
       ref={containerRef}
       data-draggable-panel={panelId}
       data-dragging={dragging ? "true" : undefined}
-      style={style}
+      style={hasStyle ? style : undefined}
+      onPointerDownCapture={() => {
+        onFocus?.(panelId);
+      }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}

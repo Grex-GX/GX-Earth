@@ -375,6 +375,7 @@ export const AIRCRAFT_POWER_BASE = 0.0102;
 export const AIRCRAFT_POWER_EXPONENT = 0.42;
 export const AIRCRAFT_ANGULAR_CAP = 0.022;
 export const AIRCRAFT_WORLD_CAP = 0.024;
+export const AIRCRAFT_SELECTED_MAX_ANGULAR = 0.048;
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -401,7 +402,7 @@ export function computeAircraftInstanceScale(
   const raw = AIRCRAFT_POWER_BASE * safeDist ** AIRCRAFT_POWER_EXPONENT;
   const angularCap = safeDist * AIRCRAFT_ANGULAR_CAP;
   const base = Math.min(raw, angularCap, AIRCRAFT_WORLD_CAP) * clampedMult;
-  return isSelected ? base * 1.45 : base;
+  return isSelected ? Math.min(base * 1.45, safeDist * AIRCRAFT_SELECTED_MAX_ANGULAR) : base;
 }
 
 function buildTrailGeometry(): BufferGeometry {

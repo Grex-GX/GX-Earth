@@ -6,13 +6,20 @@ import type { HoveredFlight } from "@/components/earth/holo/LiveAircraftLayer";
 import { GesturePanel } from "@/components/gesture/GesturePanel";
 import type { SubmarineCablesController } from "@/lib/cables/useSubmarineCables";
 import type { DataMode } from "@/lib/data-mode";
+import { computeNetworkLatencyMs } from "@/lib/diagnostics/scene-diagnostics";
 import type { SceneDiagnosticsRef } from "@/lib/diagnostics/scene-diagnostics";
 import type { LiveFlightsController } from "@/lib/flights/useLiveFlights";
 import type { GestureInput } from "@/lib/gestures/gesture-input";
+import {
+  bringPanelToFront,
+  computePanelZIndex,
+  DEFAULT_PANEL_Z_ORDER,
+  findTopmostOpenPanel,
+} from "@/lib/hud/panel-state";
 import { getTranslations } from "@/lib/i18n/translations";
 import type { LiveLaunchesController } from "@/lib/rockets/useLiveLaunches";
 import type { LiveSatellitesController } from "@/lib/satellites/useLiveSatellites";
-import type { AppSettingsController } from "@/lib/settings/config-store";
+import type { AppSettingsController, PanelId } from "@/lib/settings/config-store";
 import { CableEntityCard } from "./CableEntityCard";
 import { DeveloperPanel, DeveloperTelemetryStrip } from "./DeveloperPanel";
 import { DraggablePanel } from "./DraggablePanel";
@@ -102,6 +109,7 @@ export function ExplorationOverlay({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [developerOpen, setDeveloperOpen] = useState(false);
   const [gestureOpen, setGestureOpen] = useState(false);
+  const [panelOrder, setPanelOrder] = useState<Array<PanelId>>(() => [...DEFAULT_PANEL_Z_ORDER]);
   const { settings, setPanelOffset } = settingsController;
   const t = getTranslations(settings.language);
   const dataMode = settings.dataMode;
@@ -114,36 +122,75 @@ export function ExplorationOverlay({
     selectedSatelliteId !== null ||
     selectedLaunchId !== null ||
     selectedCableId !== null;
+  const networkLatencyMs = computeNetworkLatencyMs({
+    dataMode,
+    isOnline,
+    providers: [
+      {
+        enabled: flights.enabled,
+        responseTimeMs: flights.responseTimeMs,
+        observedAtMs: flights.observedAtMs,
+      },
+      {
+        enabled: satellites.enabled,
+        responseTimeMs: satellites.responseTimeMs,
+        observedAtMs: satellites.observedAtMs,
+      },
+      {
+        enabled: launches.enabled,
+        responseTimeMs: launches.responseTimeMs,
+        observedAtMs: launches.observedAtMs,
+      },
+    ],
+  });
+
+  const focusPanel = useCallback((panelId: PanelId): void => {
+    setPanelOrder((prev) => bringPanelToFront(prev, panelId));
+  }, []);
 
   const handleToggleLayers = useCallback((): void => {
     setLayersOpen((prev) => {
-      if (!prev) {
-        setSettingsOpen(false);
+      const next = !prev;
+      if (next) {
+        focusPanel("layers");
       }
-      return !prev;
+      return next;
     });
-  }, []);
+  }, [focusPanel]);
 
   const handleToggleSettings = useCallback((): void => {
     setSettingsOpen((prev) => {
-      if (!prev) {
-        setLayersOpen(false);
+      const next = !prev;
+      if (next) {
+        focusPanel("settings");
       }
-      return !prev;
+      return next;
     });
-  }, []);
+  }, [focusPanel]);
+
+  const handleToggleDeveloper = useCallback((): void => {
+    setDeveloperOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        focusPanel("developer");
+      }
+      return next;
+    });
+  }, [focusPanel]);
 
   const handleToggleTrajectories = useCallback((): void => {
     settingsController.toggleLayer("trajectories");
   }, [settingsController]);
 
-  const handleGestureOpenChange = useCallback((open: boolean): void => {
-    setGestureOpen(open);
-    if (open) {
-      setLayersOpen(false);
-      setSettingsOpen(false);
-    }
-  }, []);
+  const handleGestureOpenChange = useCallback(
+    (open: boolean): void => {
+      setGestureOpen(open);
+      if (open) {
+        focusPanel("gesture");
+      }
+    },
+    [focusPanel],
+  );
 
   // Desktop keyboard shortcuts: L (Layers), S/C (Settings), D (Developer), F (Focus), Shift+F (Follow), Esc.
   useEffect(() => {
@@ -157,19 +204,17 @@ export function ExplorationOverlay({
       const key = event.key.toLowerCase();
       if (key === "l") {
         event.preventDefault();
-        setSettingsOpen(false);
-        setLayersOpen((prev) => !prev);
+        handleToggleLayers();
         return;
       }
       if (key === "s" || key === "c") {
         event.preventDefault();
-        setLayersOpen(false);
-        setSettingsOpen((prev) => !prev);
+        handleToggleSettings();
         return;
       }
       if (key === "d" && settings.developer.enabled) {
         event.preventDefault();
-        setDeveloperOpen((prev) => !prev);
+        handleToggleDeveloper();
         return;
       }
       if (key === "f" && hasSelectedEntity) {
@@ -181,11 +226,24 @@ export function ExplorationOverlay({
         onFocusEntity();
         return;
       }
-      if (key === "escape" && !hasSelectedEntity && (layersOpen || settingsOpen || developerOpen)) {
+      if (key === "escape" && !hasSelectedEntity) {
+        const topmost = findTopmostOpenPanel(panelOrder, {
+          layers: layersOpen,
+          settings: settingsOpen,
+          developer: developerOpen,
+          gesture: false,
+        });
+        if (topmost === null) {
+          return;
+        }
         event.preventDefault();
-        setLayersOpen(false);
-        setSettingsOpen(false);
-        setDeveloperOpen(false);
+        if (topmost === "layers") {
+          setLayersOpen(false);
+        } else if (topmost === "settings") {
+          setSettingsOpen(false);
+        } else if (topmost === "developer") {
+          setDeveloperOpen(false);
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -196,9 +254,13 @@ export function ExplorationOverlay({
     shortcutsEnabled,
     settings.developer.enabled,
     hasSelectedEntity,
+    panelOrder,
     layersOpen,
     settingsOpen,
     developerOpen,
+    handleToggleLayers,
+    handleToggleSettings,
+    handleToggleDeveloper,
     onFocusEntity,
     onToggleFollowEntity,
   ]);
@@ -261,6 +323,7 @@ export function ExplorationOverlay({
         <DeveloperTelemetryStrip
           diagnosticsRef={diagnosticsRef}
           controller={settingsController}
+          networkLatencyMs={networkLatencyMs}
         />
       ) : null}
 
@@ -314,7 +377,10 @@ export function ExplorationOverlay({
           defaultOpen={settings.preferences.handTracking.autoExpandPanel}
           language={settings.language}
           panelOffset={settings.panelLayout.gesture}
+          panelZIndex={computePanelZIndex(panelOrder, "gesture")}
+          onFocusPanel={focusPanel}
           onPanelOffsetChange={setPanelOffset}
+          diagnosticsRef={diagnosticsRef}
         />
       </div>
 
@@ -323,6 +389,8 @@ export function ExplorationOverlay({
         <DraggablePanel
           panelId="entity"
           offset={settings.panelLayout.entity}
+          zIndex={computePanelZIndex(panelOrder, "entity")}
+          onFocus={focusPanel}
           onOffsetChange={setPanelOffset}
           className="hidden desktop:fixed desktop:bottom-8 desktop:right-10 desktop:z-20 desktop:block"
         >
@@ -457,6 +525,9 @@ export function ExplorationOverlay({
         }}
         controller={settingsController}
         diagnosticsRef={diagnosticsRef}
+        networkLatencyMs={networkLatencyMs}
+        panelZIndex={computePanelZIndex(panelOrder, "developer")}
+        onFocusPanel={focusPanel}
         flights={flights}
         satellites={satellites}
         launches={launches}
@@ -482,6 +553,8 @@ export function ExplorationOverlay({
             demoSettings={settings.demo}
             language={settings.language}
             panelOffset={settings.panelLayout.layers}
+            panelZIndex={computePanelZIndex(panelOrder, "layers")}
+            onFocusPanel={focusPanel}
             onPanelOffsetChange={setPanelOffset}
             flights={flights}
             onToggleFlights={onToggleFlights}
@@ -500,6 +573,9 @@ export function ExplorationOverlay({
               open={settingsOpen}
               onToggleOpen={handleToggleSettings}
               controller={settingsController}
+              panelZIndex={computePanelZIndex(panelOrder, "settings")}
+              onFocusPanel={focusPanel}
+              sideBySideWithLayers={layersOpen}
               direction="up"
             />
           </div>
@@ -508,9 +584,7 @@ export function ExplorationOverlay({
               type="button"
               data-testid="developer-toggle-pill"
               aria-expanded={developerOpen}
-              onClick={() => {
-                setDeveloperOpen((prev) => !prev);
-              }}
+              onClick={handleToggleDeveloper}
               className={`hud-label hud-pill pointer-events-auto hidden h-10 items-center gap-1.5 rounded-full px-3.5 text-[0.62rem] transition-all hover:border-amber-300/60 hover:text-amber-200 desktop:flex ${
                 developerOpen ? "border-amber-300/55 text-amber-200" : "text-foreground/85"
               }`}

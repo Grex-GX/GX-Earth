@@ -291,8 +291,8 @@ export function HoloEarth({
         const geo = localToLatLng(camPos.x, camPos.y, camPos.z);
         const yawOffsetDeg = ((spin.current?.rotation.y ?? 0) * 180) / Math.PI;
         const diag = diagnosticsRef.current;
-        diag.fps = avgFrameMs > 0 ? Math.round(1000 / avgFrameMs) : 0;
-        diag.frameTimeMs = Math.round(avgFrameMs * 10) / 10;
+        diag.renderingFps = avgFrameMs > 0 ? Math.round(1000 / avgFrameMs) : null;
+        diag.frameTimeMs = avgFrameMs > 0 ? Math.round(avgFrameMs * 10) / 10 : null;
         diag.drawCalls = state.gl.info.render.calls;
         diag.triangles = state.gl.info.render.triangles;
         diag.geometries = state.gl.info.memory.geometries;

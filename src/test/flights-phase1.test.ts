@@ -615,9 +615,15 @@ describe("Phase A global stratification and DEMO aircraft simulation", () => {
     expect(selectedMaxScale).toBeCloseTo(maxZoomScale * 1.45, 6);
     expect(selectedMaxPx).toBeLessThan(55);
 
+    // Selected aircraft at extreme close zoom + 200% stays capped against clipping/oversizing.
+    const selectedClose200 = computeAircraftInstanceScale(0.18, true, 2.0);
+    expect(selectedClose200).toBeLessThanOrEqual(0.18 * 0.048 + 1e-6);
+
     const halfScale = computeAircraftInstanceScale(1.66, false, 0.5);
+    const midUpScale = computeAircraftInstanceScale(1.66, false, 1.5);
     const doubleScale = computeAircraftInstanceScale(1.66, false, 2.0);
     expect(halfScale).toBeCloseTo(globalScale * 0.5, 6);
+    expect(midUpScale).toBeCloseTo(globalScale * 1.5, 6);
     expect(doubleScale).toBeCloseTo(globalScale * 2.0, 6);
     expect(computeAircraftInstanceScale(1.66, false, 99)).toBeCloseTo(doubleScale, 6);
     expect(computeAircraftInstanceScale(1.66, false, 0.01)).toBeCloseTo(halfScale, 6);

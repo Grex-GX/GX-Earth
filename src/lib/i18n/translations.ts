@@ -171,6 +171,9 @@ export type TranslationDictionary = {
     renderingSection: string;
     experimentalSection: string;
     fps: string;
+    renderingFps: string;
+    handTrackingFps: string;
+    networkLatency: string;
     frameTime: string;
     memory: string;
     dpr: string;
@@ -372,6 +375,9 @@ const EN: TranslationDictionary = {
     renderingSection: "Rendering",
     experimentalSection: "Experimental",
     fps: "FPS",
+    renderingFps: "Rendering FPS",
+    handTrackingFps: "Hand Tracking FPS",
+    networkLatency: "Network Latency",
     frameTime: "Frame time",
     memory: "JS Heap",
     dpr: "DPR",
@@ -573,6 +579,9 @@ const ES: TranslationDictionary = {
     renderingSection: "Renderizado",
     experimentalSection: "Experimental",
     fps: "FPS",
+    renderingFps: "FPS de renderizado",
+    handTrackingFps: "FPS de manos",
+    networkLatency: "Latencia de red",
     frameTime: "Tiempo frame",
     memory: "Memoria JS",
     dpr: "DPR",
@@ -774,6 +783,9 @@ const ZH: TranslationDictionary = {
     renderingSection: "渲染统计",
     experimentalSection: "实验控制",
     fps: "帧率",
+    renderingFps: "渲染帧率",
+    handTrackingFps: "手势追踪帧率",
+    networkLatency: "网络延迟",
     frameTime: "帧耗时",
     memory: "JS 内存",
     dpr: "DPR",

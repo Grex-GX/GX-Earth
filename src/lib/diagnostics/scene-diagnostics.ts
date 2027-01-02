@@ -1,3 +1,5 @@
+import type { DataMode } from "@/lib/data-mode";
+
 export type AircraftRegionSnapshot = {
   na: number;
   eu: number;
@@ -17,8 +19,11 @@ export type SatelliteRegimeSnapshot = {
 };
 
 export type SceneDiagnostics = {
-  fps: number;
-  frameTimeMs: number;
+  renderingFps: number | null;
+  frameTimeMs: number | null;
+  handTrackingFps: number | null;
+  handTrackingInferenceMs: number | null;
+  handTrackingActive: boolean;
   drawCalls: number;
   triangles: number;
   geometries: number;
@@ -55,8 +60,11 @@ export type SceneDiagnosticsRef = {
 
 export function createSceneDiagnostics(): SceneDiagnostics {
   return {
-    fps: 0,
-    frameTimeMs: 0,
+    renderingFps: null,
+    frameTimeMs: null,
+    handTrackingFps: null,
+    handTrackingInferenceMs: null,
+    handTrackingActive: false,
     drawCalls: 0,
     triangles: 0,
     geometries: 0,
@@ -86,6 +94,57 @@ export function createSceneDiagnostics(): SceneDiagnostics {
     satellitesPropagationMs: 0,
     satelliteRegimes: { leo: 0, meo: 0, geo: 0, heo: 0 },
   };
+}
+
+export type ProviderLatencySample = {
+  enabled: boolean;
+  responseTimeMs: number | null;
+  observedAtMs: number | null;
+};
+
+export function computeNetworkLatencyMs(params: {
+  dataMode: DataMode;
+  isOnline: boolean;
+  providers: ReadonlyArray<ProviderLatencySample>;
+}): number | null {
+  if (params.dataMode !== "real" || !params.isOnline) {
+    return null;
+  }
+  let bestLatency: number | null = null;
+  let bestObservedAt = -1;
+  for (const provider of params.providers) {
+    if (
+      !provider.enabled ||
+      provider.responseTimeMs === null ||
+      !Number.isFinite(provider.responseTimeMs) ||
+      provider.responseTimeMs < 0
+    ) {
+      continue;
+    }
+    const observed =
+      provider.observedAtMs !== null && Number.isFinite(provider.observedAtMs)
+        ? provider.observedAtMs
+        : 0;
+    if (bestLatency === null || observed >= bestObservedAt) {
+      bestLatency = Math.round(provider.responseTimeMs);
+      bestObservedAt = observed;
+    }
+  }
+  return bestLatency;
+}
+
+export function formatMetricFps(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) {
+    return "N/A";
+  }
+  return `${String(Math.round(value))} FPS`;
+}
+
+export function formatMetricLatencyMs(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) {
+    return "N/A";
+  }
+  return `${String(Math.round(value))} ms`;
 }
 
 export type MemoryUsageSnapshot = {

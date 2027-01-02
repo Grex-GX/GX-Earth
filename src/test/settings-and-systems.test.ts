@@ -11,6 +11,19 @@ import {
 } from "@/lib/cables/demo-cables";
 import { sliceCablesByDensity } from "@/lib/cables/useSubmarineCables";
 import {
+  computeNetworkLatencyMs,
+  createSceneDiagnostics,
+  formatMetricFps,
+  formatMetricLatencyMs,
+} from "@/lib/diagnostics/scene-diagnostics";
+import {
+  bringPanelToFront,
+  computePanelZIndex,
+  DEFAULT_PANEL_Z_ORDER,
+  findTopmostOpenPanel,
+  toggleIndependentPanel,
+} from "@/lib/hud/panel-state";
+import {
   DEMO_AIRCRAFT_COUNT,
   generateDemoFlightsSnapshot,
   MAX_DEMO_AIRCRAFT,
@@ -799,6 +812,89 @@ describe("Real-time lighting, 8-color uniform sync, i18n, and draggable panel cl
       expect(dict.settings.directionClockwise.length).toBeGreaterThan(0);
       expect(dict.settings.pauseRotation.length).toBeGreaterThan(0);
       expect(dict.settings.resumeRotation.length).toBeGreaterThan(0);
+      expect(dict.developer.renderingFps.length).toBeGreaterThan(0);
+      expect(dict.developer.handTrackingFps.length).toBeGreaterThan(0);
+      expect(dict.developer.networkLatency.length).toBeGreaterThan(0);
     }
+  });
+
+  it("separates Rendering FPS, Hand Tracking FPS, and Network Latency while distinguishing unavailable from zero", () => {
+    const fresh = createSceneDiagnostics();
+    expect(fresh.renderingFps).toBeNull();
+    expect(fresh.frameTimeMs).toBeNull();
+    expect(fresh.handTrackingFps).toBeNull();
+    expect(fresh.handTrackingInferenceMs).toBeNull();
+    expect(fresh.handTrackingActive).toBe(false);
+
+    expect(formatMetricFps(null)).toBe("N/A");
+    expect(formatMetricFps(0)).toBe("0 FPS");
+    expect(formatMetricFps(59.6)).toBe("60 FPS");
+    expect(formatMetricLatencyMs(null)).toBe("N/A");
+    expect(formatMetricLatencyMs(0)).toBe("0 ms");
+    expect(formatMetricLatencyMs(142.4)).toBe("142 ms");
+
+    // DEMO mode and offline always report unavailable (null), never synthetic 0 ms.
+    expect(
+      computeNetworkLatencyMs({
+        dataMode: "demo",
+        isOnline: true,
+        providers: [{ enabled: true, responseTimeMs: 42, observedAtMs: 100 }],
+      }),
+    ).toBeNull();
+    expect(
+      computeNetworkLatencyMs({
+        dataMode: "real",
+        isOnline: false,
+        providers: [{ enabled: true, responseTimeMs: 42, observedAtMs: 100 }],
+      }),
+    ).toBeNull();
+    expect(
+      computeNetworkLatencyMs({
+        dataMode: "real",
+        isOnline: true,
+        providers: [
+          { enabled: false, responseTimeMs: 42, observedAtMs: 100 },
+          { enabled: true, responseTimeMs: null, observedAtMs: null },
+        ],
+      }),
+    ).toBeNull();
+
+    // Picks the most recently observed enabled REAL provider latency.
+    expect(
+      computeNetworkLatencyMs({
+        dataMode: "real",
+        isOnline: true,
+        providers: [
+          { enabled: true, responseTimeMs: 210, observedAtMs: 1000 },
+          { enabled: true, responseTimeMs: 84.6, observedAtMs: 2500 },
+          { enabled: false, responseTimeMs: 12, observedAtMs: 9999 },
+        ],
+      }),
+    ).toBe(85);
+  });
+
+  it("keeps HUD panels independent, tracks focus z-order, and closes only the topmost panel on Escape", () => {
+    let vis = { layers: false, settings: false, developer: false, gesture: false };
+    vis = toggleIndependentPanel(vis, "layers");
+    vis = toggleIndependentPanel(vis, "settings");
+    vis = toggleIndependentPanel(vis, "developer");
+    vis = toggleIndependentPanel(vis, "gesture");
+    expect(vis).toEqual({ layers: true, settings: true, developer: true, gesture: true });
+
+    let order = [...DEFAULT_PANEL_Z_ORDER];
+    order = bringPanelToFront(order, "layers");
+    expect(computePanelZIndex(order, "layers")).toBeGreaterThan(
+      computePanelZIndex(order, "settings"),
+    );
+    expect(findTopmostOpenPanel(order, vis)).toBe("layers");
+
+    order = bringPanelToFront(order, "developer");
+    expect(findTopmostOpenPanel(order, vis)).toBe("developer");
+
+    vis = toggleIndependentPanel(vis, "developer");
+    expect(vis.layers).toBe(true);
+    expect(vis.settings).toBe(true);
+    expect(vis.gesture).toBe(true);
+    expect(findTopmostOpenPanel(order, vis)).toBe("layers");
   });
 });
